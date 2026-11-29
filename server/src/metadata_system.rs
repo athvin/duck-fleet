@@ -255,7 +255,7 @@ impl ColumnId {
                 nullable: true,
                 sensitivity: Sensitivity::Metadata,
                 units: None,
-                description: "Session labels attached to this compute request.",
+                description: "Session labels visible to anyone authorized to see the row.",
             },
             Self::RequestId => ColumnDef {
                 id: self,
@@ -1034,6 +1034,7 @@ static RELATIONS: &[RelationDef] = &[
         time_column: ColumnId::AcceptedAt,
         columns: columns!(
             RequestId,
+            Tags,
             LogicalRequestId,
             RetryOf,
             SessionId,
@@ -1113,6 +1114,7 @@ static RELATIONS: &[RelationDef] = &[
         time_column: ColumnId::AcceptedAt,
         columns: columns!(
             RequestId,
+            Tags,
             LogicalRequestId,
             RetryOf,
             SessionId,
@@ -1177,6 +1179,7 @@ static RELATIONS: &[RelationDef] = &[
         time_column: ColumnId::ObservedAt,
         columns: columns!(
             RequestId,
+            Tags,
             NamespaceId,
             OwnerPrincipalId,
             OwnerPrincipalName,
@@ -1638,6 +1641,7 @@ impl AuthorizedSource {
             }
             .into(),
             NodeNewlyAdded => "(b.node_created_at >= b.requested_at)".into(),
+            Tags => "b.tags::text".into(),
             HistoryId => "b.history_id".into(),
             NamespaceId => "b.namespace_id".into(),
             OwnerPrincipalId => source.owner.clone(),
@@ -1805,6 +1809,7 @@ const PROFILE_COLUMNS: &[ColumnId] = &[
     ColumnId::BytesWritten,
 ];
 const USAGE_DIMENSIONS: &[ColumnId] = &[
+    ColumnId::Tags,
     ColumnId::OwnerPrincipalName,
     ColumnId::SelectedMode,
     ColumnId::SelectedPool,
@@ -1830,6 +1835,7 @@ fn json_fields(ids: &[ColumnId], alias: &'static str, sql_visible: &str) -> Vec<
 pub(crate) fn history_capture_json(sql_visible: &str) -> String {
     let mut fields = json_fields(DIMENSIONS, "d", sql_visible);
     fields.extend(json_fields(PROFILE_COLUMNS, "h", sql_visible));
+    fields.extend(json_fields(&[ColumnId::Tags], "h", sql_visible));
     format!("jsonb_build_object({})::text", fields.join(","))
 }
 pub(crate) fn usage_capture_json(sql_visible: &str) -> String {

@@ -99,6 +99,46 @@ events; summing history durations after such a join can double-count them. Missi
 usage is not proof that work was free. Model and fingerprint grouping requires
 SQL-read permission over all visible rows.
 
+## Session tags
+
+Send a top-level `tags` object with `POST /v1/sessions`. Each session accepts up to
+16 string pairs. Keys must contain 1–64 UTF-8 bytes and values may contain up to
+256 UTF-8 bytes. Control characters are refused. Anyone who can read a history
+or usage row can see its labels. Keep secrets out of tags.
+
+```json
+{"compute":{"pool":"small"},"tags":{"team":"finance","pipeline":"daily"}}
+```
+
+In a pgwire connection, set the labels before the first warehouse statement.
+`RESET duckfleet.tags` clears them before the session opens.
+
+```sql
+SET duckfleet.tags TO '{"team":"finance","pipeline":"daily"}';
+```
+
+Filter by key and value, or supply only a key to match any row carrying that key.
+
+```sh
+duckfleet history --tag-key team --tag-value finance --format json
+duckfleet usage --tag-key pipeline --tag-value daily
+```
+
+System SQL supports `tags ->> 'key'` in projections, filters, and grouping. A
+missing key yields SQL NULL. To report engine time by team for a calendar month,
+bind its UTC start and the start of the next month to this query.
+
+```sql
+SELECT tags ->> 'team' AS team, SUM(engine_elapsed_ms) AS engine_ms
+FROM query_history
+WHERE accepted_at >= $1 AND accepted_at < $2
+GROUP BY tags ->> 'team';
+
+SELECT SUM(amount_micro_usd) AS team_micro_usd
+FROM usage
+WHERE observed_at >= $1 AND observed_at < $2 AND tags ->> 'team' = 'finance';
+```
+
 ## Isolated compute history
 
 Every authorized isolated pod request gets one row, even if it never executes a

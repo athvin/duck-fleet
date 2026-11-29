@@ -15,6 +15,14 @@
           "description": "Durable request identifier."
         },
         {
+          "name": "tags",
+          "type": "JSON_TEXT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Session labels visible to anyone authorized to see the row."
+        },
+        {
           "name": "logical_request_id",
           "type": "VARCHAR",
           "nullable": true,
@@ -590,6 +598,14 @@
           "description": "Durable request identifier."
         },
         {
+          "name": "tags",
+          "type": "JSON_TEXT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Session labels visible to anyone authorized to see the row."
+        },
+        {
           "name": "logical_request_id",
           "type": "VARCHAR",
           "nullable": true,
@@ -1045,6 +1061,14 @@
           "description": "Durable request identifier."
         },
         {
+          "name": "tags",
+          "type": "JSON_TEXT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Session labels visible to anyone authorized to see the row."
+        },
+        {
           "name": "namespace_id",
           "type": "VARCHAR",
           "nullable": true,
@@ -1353,7 +1377,7 @@
           "nullable": true,
           "sensitivity": "Metadata",
           "units": null,
-          "description": "Session labels attached to this compute request."
+          "description": "Session labels visible to anyone authorized to see the row."
         },
         {
           "name": "requested_cpu",

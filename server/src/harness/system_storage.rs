@@ -132,12 +132,15 @@ fn session(
         resources: Resources::default(),
         authority: crate::compute::Authority::Writer,
     };
-    let dimensions = api(metadata::capture_session(
+    let mut dimensions = api(metadata::capture_session(
         &original,
         &placement,
         "v1.5.4",
         Some("fixture-revision"),
     ))?;
+    dimensions
+        .tags
+        .insert("team".into(), actor.principal.clone());
     let s = SessionRegistration {
         session_id: Uuid::new_v4(),
         epoch: epoch.clone(),
@@ -667,6 +670,23 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
         "HTTP capture differs from system source"
     );
     let mut tx = gateway.transaction()?;
+    let tagged = api(history::list_in(
+        &mut tx,
+        &alice_access,
+        history::Filter {
+            tag_key: Some("team".into()),
+            tag_value: Some("system-bob".into()),
+            ..Default::default()
+        },
+    ))?;
+    anyhow::ensure!(
+        tagged["queries"]
+            .as_array()
+            .is_some_and(|rows| rows.len() == 1
+                && rows[0]["query_id"] == bob_id.to_string()
+                && rows[0]["tags"]["team"] == "system-bob"),
+        "tagged history list mismatch"
+    );
     let hidden = api(history::detail_in(&mut tx, &alice_access, bob_id))?;
     tx.commit()?;
     anyhow::ensure!(
@@ -740,6 +760,34 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
             );
         }
     }
+    for relation in ["query_history", "usage"] {
+        let sql = format!(
+            "SELECT tags ->> $1 AS team, COUNT(*) AS n FROM {relation} WHERE request_id IN ($2,$3) AND tags ->> $1 = $4 GROUP BY tags ->> $1"
+        );
+        let statement = api(system_sql::compile(
+            &sql,
+            &[
+                json!("team"),
+                json!(alice_id.to_string()),
+                json!(bob_id.to_string()),
+                json!("system-bob"),
+            ],
+            None,
+        ))?;
+        let system_sql::Statement::Select(plan) = statement else {
+            anyhow::bail!("expected grouped tag query");
+        };
+        let rendered = api(system_sql::render(
+            &plan,
+            &bootstrap,
+            &api(StorageSchema::validated(schema))?,
+        ))?;
+        let row = gateway.query_one(rendered.query.sql(), &rendered.query.params())?;
+        anyhow::ensure!(
+            row.get::<_, &str>(0) == "system-bob" && row.get::<_, i64>(1) == 1,
+            "tag grouping on {relation} failed"
+        );
+    }
     resource_bounds(
         admin,
         &mut gateway,
@@ -754,13 +802,16 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
         &mut tx,
         &alice_access,
         usage::Filter {
+            tag_key: Some("team".into()),
+            tag_value: Some("system-alice".into()),
             execution_id: Some(alice_id.to_string()),
             ..Default::default()
         },
     ))?;
     tx.commit()?;
     anyhow::ensure!(
-        events["events"][0]["selected_pool"] == "small"
+        events["events"][0]["tags"]["team"] == "system-alice"
+            && events["events"][0]["selected_pool"] == "small"
             && events["events"][0]["model_id"] == "model.system-alice"
             && events["events"][0]["rate_micro_usd_per_unit_hour"] == 100_000,
         "usage snapshot missing"

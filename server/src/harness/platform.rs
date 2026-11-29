@@ -230,6 +230,15 @@ pub(super) fn remove_job_fixture_schema(client: &mut Client) -> Result<()> {
     let current: i32 = client
         .query_one("SELECT MAX(version) FROM platform_schema_migrations", &[])?
         .get(0);
+    if current >= 11 {
+        for table in ["requests", "query_history", "reservations", "usage_events"] {
+            client.batch_execute(&format!("ALTER TABLE {table} DROP COLUMN tags"))?;
+        }
+        client.execute(
+            "DELETE FROM platform_schema_migrations WHERE version=11",
+            &[],
+        )?;
+    }
     if current >= 10 {
         client.batch_execute(
             "DROP TABLE compute_history; DELETE FROM platform_schema_migrations WHERE version=10;",

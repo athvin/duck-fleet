@@ -11,6 +11,8 @@ use serde_json::Value;
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SessionDimensions {
+    #[serde(default)]
+    pub tags: std::collections::BTreeMap<String, String>,
     pub requested_mode: Option<String>,
     pub requested_pool: Option<String>,
     pub requested_cpu: Option<i64>,
@@ -32,6 +34,7 @@ pub(crate) fn capture_session(
 ) -> Result<SessionDimensions, ApiError> {
     let requested = original.canonical_intent()?;
     Ok(SessionDimensions {
+        tags: Default::default(),
         requested_mode: original.mode.map(|m| m.name().to_owned()),
         requested_pool: original.pool.clone(),
         requested_cpu: original.cpu.map(i64::from),
@@ -97,10 +100,11 @@ pub(crate) fn record_dimensions(
     tx.execute("UPDATE requests SET requested_mode=$2,requested_pool=$3,requested_cpu=$4,requested_memory_bytes=$5,requested_disk_bytes=$6,
  selected_mode=$7,selected_pool=$8,selected_cpu=$9,selected_memory_bytes=$10,selected_disk_bytes=$11,
  engine_version=$12,registry_revision=$13,query_fingerprint=$14,query_fingerprint_version=$15,normalization_status=$16,
- model_id=$17,invocation_id=$18,model_run_id=$19,execution_timeout_seconds=$20,open_span_id=$21 WHERE request_id=$1",
+ model_id=$17,invocation_id=$18,model_run_id=$19,execution_timeout_seconds=$20,open_span_id=$21,tags=$22::text::jsonb WHERE request_id=$1",
  &[&id,&d.requested_mode,&d.requested_pool,&d.requested_cpu,&d.requested_memory_bytes,&d.requested_disk_bytes,
  &d.selected_mode,&d.selected_pool,&d.selected_cpu,&d.selected_memory_bytes,&d.selected_disk_bytes,&d.engine_version,&d.registry_revision,
- &shape.fingerprint,&i64::from(shape.version),&shape.status.as_str(),&model,&invocation,&run,&i64::try_from(timeout)?,&open_span])?;
+ &shape.fingerprint,&i64::from(shape.version),&shape.status.as_str(),&model,&invocation,&run,&i64::try_from(timeout)?,&open_span,&serde_json::to_string(&d.tags)?])?;
+    tx.execute("UPDATE query_history h SET tags=r.tags FROM requests r WHERE h.query_id=$1 AND r.request_id=h.query_id",&[&id])?;
     Ok(())
 }
 #[derive(Debug, Default, PartialEq)]
