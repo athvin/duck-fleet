@@ -270,11 +270,15 @@ impl Isolation {
     /// No path here falls back to a persistent worker. A caller asking for isolation
     /// is asking for a guarantee, and quietly serving it from shared compute would
     /// void that guarantee while looking like success.
-    pub async fn start<F: Future<Output = Result<(), ApiError>> + Send>(
+    pub async fn start<
+        F: Future<Output = Result<(), ApiError>> + Send,
+        C: Future<Output = Result<(), ApiError>> + Send,
+    >(
         &self,
         wanted: Resources,
         lifecycle_id: uuid::Uuid,
         authority: Authority,
+        creation: impl Fn(Option<String>) -> C + Send + Sync,
         observe: impl Fn(Observation) -> F + Send,
     ) -> Result<Pod, ApiError> {
         self.ceiling.admit(wanted)?;
@@ -284,16 +288,16 @@ impl Isolation {
                 tracing::error!(%error, "could not build a session pod from the template");
                 ApiError::internal()
             })?;
-        self.create_waiting_out_quota(&spec).await?;
-        match self.await_ready(&name, observe).await {
-            Ok(endpoint) => Ok(Pod { name, endpoint }),
-            Err(error) => {
-                // The pod is not usable. Request cleanup; owner/deadline backstops
-                // still apply if the API cannot acknowledge deletion now.
-                self.stop(&name).await;
-                Err(error)
-            }
-        }
+        let pod = self
+            .create_waiting_out_quota(&spec, || creation(None))
+            .await?;
+        let uid = pod["metadata"]["uid"]
+            .as_str()
+            .ok_or_else(ApiError::internal)?;
+        creation(Some(uid.to_owned())).await?;
+        // The gateway handles every start failure through confirmed retirement.
+        let endpoint = self.await_ready(&name, uid, observe).await?;
+        Ok(Pod { name, endpoint })
     }
 
     /// The caller journals this deterministic name before entering. A retry
@@ -346,7 +350,8 @@ impl Isolation {
             }
             // A lost CREATE acknowledgement is reconciled by this name on the
             // next attempt. Never switch names after an ambiguous network call.
-            self.create_waiting_out_quota(&spec).await?;
+            self.create_waiting_out_quota(&spec, || async { Ok(()) })
+                .await?;
         }
         let pod = self
             .kube
@@ -367,7 +372,7 @@ impl Isolation {
             ));
         }
         let uid = uid.to_owned();
-        let endpoint = self.await_ready(name, observe).await?;
+        let endpoint = self.await_ready(name, &uid, observe).await?;
         Ok(JobPod {
             pod: Pod {
                 name: name.into(),
@@ -419,14 +424,19 @@ impl Isolation {
     /// (#93), absorbed server-side so every client benefits. A refusal no emptiness
     /// could cure is relayed at once: `quota_never_fits` proves the request alone
     /// exceeds the limit, and waiting on it would only delay the honest answer.
-    async fn create_waiting_out_quota(&self, spec: &serde_json::Value) -> Result<(), ApiError> {
+    async fn create_waiting_out_quota<F: Future<Output = Result<(), ApiError>> + Send>(
+        &self,
+        spec: &serde_json::Value,
+        before_attempt: impl Fn() -> F + Send,
+    ) -> Result<serde_json::Value, ApiError> {
         const POLL: Duration = Duration::from_secs(2);
         let started = Instant::now();
         // The ready budget bounds everything, as it does for the provisioning grace.
         let deadline = started + self.quota_wait.min(self.ready);
         loop {
+            before_attempt().await?;
             let error = match self.kube.create_pod(spec).await {
-                Ok(_) => return Ok(()),
+                Ok(pod) => return Ok(pod),
                 Err(error) => error,
             };
             let transient_quota = crate::kube::quota_message(&error)
@@ -470,6 +480,7 @@ impl Isolation {
     async fn await_ready<F: Future<Output = Result<(), ApiError>> + Send>(
         &self,
         name: &str,
+        uid: &str,
         observe: impl Fn(Observation) -> F + Send,
     ) -> Result<String, ApiError> {
         let mut previous = Observation::default();
@@ -491,6 +502,12 @@ impl Isolation {
                         "the session pod disappeared before it was ready; no statement ran",
                     )
                 })?;
+            if pod["metadata"]["uid"] != uid {
+                return Err(ApiError::new(
+                    failure::SESSION_LOST,
+                    "isolated pod was replaced before readiness",
+                ));
+            }
             let mut event = pod_observation(&pod);
             if event.node == previous.node {
                 event.node_created.clone_from(&previous.node_created);
@@ -569,26 +586,15 @@ impl Isolation {
         }
     }
 
-    /// Best effort by design: layers 2 to 4 exist precisely because this can fail, so
-    /// a failure is logged. Suitable for cleanup before any query was accepted;
-    /// callers recovering durable work must instead use stop_confirmed.
-    pub async fn stop(&self, name: &str) {
-        if let Err(error) = self.kube.delete_pod(name).await {
-            tracing::error!(
-                error = format!("{error:#}"),
-                pod = name,
-                "could not delete a session pod"
-            );
-        }
-    }
-
-    pub async fn endpoint(&self, name: &str) -> Result<String, ApiError> {
+    /// Resolve the ready address of the bound pod. Group sessions also require
+    /// the immutable UID obtained from Kubernetes at creation.
+    pub async fn endpoint(&self, name: &str, uid: Option<&str>) -> Result<String, ApiError> {
         let pod = self
             .kube
             .pod(name)
             .await
             .map_err(|_| ApiError::internal())?
-            .filter(ready)
+            .filter(|p| ready(p) && uid.is_none_or(|id| p["metadata"]["uid"] == id))
             .ok_or_else(|| ApiError::new(failure::SESSION_LOST, "owning pod is not ready"))?;
         let address = pod["status"]["podIP"]
             .as_str()
@@ -1088,7 +1094,10 @@ mod tests {
             ceiling: Ceiling::default(),
         };
         assert_eq!(
-            isolation.endpoint("duckfleet-session-route").await.unwrap(),
+            isolation
+                .endpoint("duckfleet-session-route", None)
+                .await
+                .unwrap(),
             "http://10.42.0.17:8080"
         );
     }

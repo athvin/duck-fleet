@@ -10,7 +10,7 @@ pub(crate) fn migrate(tx: &mut Transaction<'_>) -> anyhow::Result<()> {
         generation TEXT PRIMARY KEY, namespace_id TEXT NOT NULL, principal_key TEXT NOT NULL,
         invocation_id TEXT NOT NULL, group_name TEXT NOT NULL, placement JSONB NOT NULL,
         expires_at TIMESTAMPTZ NOT NULL, idle_until TIMESTAMPTZ,
-        fenced_at TIMESTAMPTZ, pod_name TEXT, active_span TEXT, active_session TEXT
+        fenced_at TIMESTAMPTZ, pod_name TEXT, pod_uid TEXT, create_until TIMESTAMPTZ, active_span TEXT, active_session TEXT
     );
     CREATE UNIQUE INDEX compute_groups_live ON compute_groups(namespace_id,principal_key,invocation_id,group_name) WHERE fenced_at IS NULL;
     CREATE INDEX compute_groups_pod ON compute_groups(pod_name) WHERE pod_name IS NOT NULL;
@@ -31,7 +31,8 @@ fn unavailable() -> ApiError {
     )
 }
 
-fn db_error(_: postgres::Error) -> ApiError {
+fn db_error(error: postgres::Error) -> ApiError {
+    tracing::warn!(%error, "updating isolated compute group failed");
     ApiError::internal()
 }
 
@@ -134,7 +135,7 @@ pub(crate) fn update_lease(
 pub(crate) enum Admission {
     Busy,
     Start(String),
-    Reuse(String),
+    Reuse { pod: String, uid: String },
 }
 
 #[derive(Clone)]
@@ -188,7 +189,7 @@ pub(crate) fn admit(
 ) -> Result<Admission, ApiError> {
     let generation = member.generation.to_string();
     let placement = serde_json::to_string(placement).map_err(|_| ApiError::internal())?;
-    let row = tx.query_opt("SELECT pod_name,active_span,placement=$6::text::jsonb FROM compute_groups WHERE generation=$1 AND namespace_id=$2 AND principal_key=$3 AND invocation_id=$4 AND group_name=$5 AND fenced_at IS NULL AND LEAST(expires_at,idle_until)>clock_timestamp() FOR UPDATE",
+    let row = tx.query_opt("SELECT pod_name,active_span,placement=$6::text::jsonb,pod_uid FROM compute_groups WHERE generation=$1 AND namespace_id=$2 AND principal_key=$3 AND invocation_id=$4 AND group_name=$5 AND fenced_at IS NULL AND LEAST(expires_at,idle_until)>clock_timestamp() FOR UPDATE",
         &[&generation,&actor.namespace_id,&owner(actor),&member.invocation.to_string(),&member.group,&placement]).map_err(db_error)?.ok_or_else(unavailable)?;
     if !row.get::<_, bool>(2) {
         return Err(ApiError::bad(
@@ -196,6 +197,12 @@ pub(crate) fn admit(
         ));
     }
     if row.get::<_, Option<&str>>(1).is_some() {
+        return Ok(Admission::Busy);
+    }
+    // Even a fenced generation can still be stopping an in-flight statement.
+    // Do not issue another allocation until Kubernetes confirms its absence.
+    if tx.query_one("SELECT EXISTS(SELECT 1 FROM compute_groups g JOIN compute_history h ON h.pod_name=g.pod_name WHERE g.namespace_id=$1 AND g.principal_key=$2 AND g.invocation_id=$3 AND g.group_name=$4 AND g.generation<>$5 AND h.ended_at IS NULL)",
+        &[&actor.namespace_id,&owner(actor),&member.invocation.to_string(),&member.group,&generation]).map_err(db_error)?.get(0) {
         return Ok(Admission::Busy);
     }
     let old: Option<String> = row.get(0);
@@ -207,8 +214,34 @@ pub(crate) fn admit(
     Ok(if old.is_none() {
         Admission::Start(pod)
     } else {
-        Admission::Reuse(pod)
+        Admission::Reuse {
+            pod,
+            uid: row.get::<_, Option<String>>(3).ok_or_else(unavailable)?,
+        }
     })
+}
+
+/// A CREATE can lose its acknowledgement. Keep the reaper from confirming an
+/// absent pod while a bounded request is still being delivered to Kubernetes.
+pub(crate) fn creation(db: &mut Client, span: Uuid, uid: Option<String>) -> Result<(), ApiError> {
+    let updated = match uid {
+        None => db.execute("UPDATE compute_groups SET create_until=clock_timestamp()+interval '30 seconds' WHERE active_span=$1 AND fenced_at IS NULL AND expires_at>clock_timestamp() AND pod_uid IS NULL", &[&span.to_string()]),
+        Some(uid) => db.execute("UPDATE compute_groups SET create_until=NULL,pod_uid=$2 WHERE active_span=$1 AND (pod_uid IS NULL OR pod_uid=$2)", &[&span.to_string(),&uid]),
+    }.map_err(db_error)?;
+    if updated != 1 {
+        return Err(unavailable());
+    }
+    Ok(())
+}
+
+/// Fencing is durable before issuing DELETE. The UID precondition on deletion
+/// protects a replacement object with the same name.
+pub(crate) fn retiring(
+    db: &mut Client,
+    pod: &str,
+) -> Result<Option<(Option<String>, bool)>, ApiError> {
+    db.query_opt("UPDATE compute_groups SET fenced_at=COALESCE(fenced_at,clock_timestamp()) WHERE pod_name=$1 RETURNING pod_uid,create_until IS NULL OR create_until<=clock_timestamp()", &[&pod])
+        .map(|row|row.map(|r|(r.get(0),r.get(1)))).map_err(db_error)
 }
 
 pub(crate) fn opened(

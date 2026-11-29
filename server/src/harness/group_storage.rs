@@ -35,8 +35,19 @@ pub(super) fn check(db: &mut Client, alice: &authz::Actor, bob: &authz::Actor) -
     let Admission::Start(pod) = admission else {
         anyhow::bail!("first member must start a pod")
     };
+    api(crate::compute_history::begin(
+        &mut tx,
+        &pod,
+        &first.to_string(),
+        alice,
+        placement.resources,
+        &json!({}),
+        &Default::default(),
+    ))?;
     api(groups::opened(&mut tx, first, session))?;
     tx.commit()?;
+    api(groups::creation(db, first, None))?;
+    api(groups::creation(db, first, Some("immutable-pod".into())))?;
     let mut tx = db.transaction()?;
     anyhow::ensure!(matches!(
         api(groups::admit(
@@ -50,7 +61,7 @@ pub(super) fn check(db: &mut Client, alice: &authz::Actor, bob: &authz::Actor) -
     member.model = "test.two".into();
     let mut tx = db.transaction()?;
     anyhow::ensure!(
-        matches!(api(groups::admit(&mut tx,alice,&member,&placement,second,r#"{"team":"data"}"#))?,Admission::Reuse(other) if other==pod)
+        matches!(api(groups::admit(&mut tx,alice,&member,&placement,second,r#"{"team":"data"}"#))?,Admission::Reuse{pod:other,uid} if other==pod && uid=="immutable-pod")
     );
     let next = Uuid::new_v4();
     api(groups::opened(&mut tx, second, next))?;
@@ -64,6 +75,41 @@ pub(super) fn check(db: &mut Client, alice: &authz::Actor, bob: &authz::Actor) -
     let fresh = api(groups::declare(db, alice, invocation, "tests", &placement))?;
     anyhow::ensure!(fresh != generation.to_string());
     let fresh = Uuid::parse_str(&fresh)?;
+    member.generation = fresh;
+    let mut tx = db.transaction()?;
+    anyhow::ensure!(matches!(
+        api(groups::admit(
+            &mut tx,
+            alice,
+            &member,
+            &placement,
+            Uuid::new_v4(),
+            "{}"
+        ))?,
+        Admission::Busy
+    ));
+    api(crate::compute_history::confirmed_absent(
+        &mut tx, &pod, None,
+    ))?;
+    let after = Uuid::new_v4();
+    anyhow::ensure!(matches!(
+        api(groups::admit(
+            &mut tx, alice, &member, &placement, after, "{}"
+        ))?,
+        Admission::Start(_)
+    ));
+    tx.commit()?;
+    api(groups::creation(db, after, None))?;
+    let next_pod = format!("{}{after}", crate::isolated::PREFIX);
+    anyhow::ensure!(api(groups::retiring(db, &next_pod))? == Some((None, false)));
+    anyhow::ensure!(groups::creation(db, after, None).is_err());
+    api(groups::creation(db, after, Some("late-create".into())))?;
+    anyhow::ensure!(
+        api(groups::retiring(db, &next_pod))? == Some((Some("late-create".to_owned()), true))
+    );
+    let fresh = Uuid::parse_str(&api(groups::declare(
+        db, alice, invocation, "tests", &placement,
+    ))?)?;
     db.execute("UPDATE compute_groups SET expires_at=clock_timestamp()-interval '1 second' WHERE generation=$1",&[&fresh.to_string()])?;
     api(groups::expired(db))?;
     anyhow::ensure!(groups::update_lease(db, alice, fresh, false).is_err());

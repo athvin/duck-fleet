@@ -39,22 +39,14 @@ pub(super) async fn exercise(ctx: &Ctx) -> Result<()> {
     let from = (chrono::Utc::now() - chrono::Duration::minutes(2)).to_rfc3339();
     let until = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
     let members = async {
-        let first = request_json(
-            &client,
-            Method::POST,
-            "/v1/sessions",
-            Some(&request("test.group.first")),
-        )
-        .await?;
+        let first = open_member(&client, &request("test.group.first")).await?;
         let session = first["session_id"].as_str().context("first session")?;
         let pod = first["placement"]["worker_id"]
             .as_str()
             .context("first pod")?;
         let pending = client.clone();
         let second = request("test.group.second");
-        let mut waiting = tokio::spawn(async move {
-            request_json(&pending, Method::POST, "/v1/sessions", Some(&second)).await
-        });
+        let mut waiting = tokio::spawn(async move { open_member(&pending, &second).await });
         ensure!(
             tokio::time::timeout(Duration::from_millis(450), &mut waiting)
                 .await
@@ -172,4 +164,16 @@ pub(super) async fn exercise(ctx: &Ctx) -> Result<()> {
         started.elapsed().as_secs_f64()
     );
     Ok(())
+}
+
+async fn open_member(client: &crate::client::Client, body: &Value) -> Result<Value> {
+    let bytes = client
+        .request(
+            Method::POST,
+            "/v1/sessions",
+            Some(body),
+            crate::client::OPEN_TIMEOUT,
+        )
+        .await?;
+    Ok(serde_json::from_slice(&bytes)?)
 }

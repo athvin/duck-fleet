@@ -48,7 +48,7 @@ enum Cleanup {
 
 struct SessionAllocation {
     open_span: Uuid,
-    reused: Option<String>,
+    reused: Option<(String, String)>,
     grouped: bool,
 }
 
@@ -1158,7 +1158,7 @@ impl Gateway {
                 "unknown or expired session",
             ));
         };
-        let grouped = owner.grouped;
+        let grouped = owner.group_pod_uid.is_some();
         let worker_id = owner.worker_id;
         let owner_id = owner.principal_id;
         let placement: Placement =
@@ -1172,7 +1172,7 @@ impl Gateway {
                 .ok_or_else(|| {
                     ApiError::new(failure::SESSION_LOST, "isolated worker is not configured")
                 })?
-                .endpoint(&worker_id)
+                .endpoint(&worker_id, owner.group_pod_uid.as_deref())
                 .await?
         } else {
             registry
@@ -1553,6 +1553,7 @@ impl Gateway {
         let id = lifecycle_id.to_owned();
         let kind = failure_kind.map(str::to_owned);
         self.control_db(move |db| {
+            crate::compute_groups::retiring(db, &id)?;
             crate::compute_history::confirmed_absent(db, &id, kind.as_deref())?;
             crate::compute_lifecycle::finish(db, &id, kind.as_deref())
         })
@@ -1569,7 +1570,16 @@ impl Gateway {
             .await
             .entry(pod.clone())
             .or_insert_with(Instant::now);
-        if isolation.stop_confirmed(&pod).await && self.finish_lifecycle(&pod, None).await {
+        let name = pod.clone();
+        let confirmed = match self
+            .control_db(move |db| crate::compute_groups::retiring(db, &name))
+            .await
+        {
+            Ok(Some((_, false))) | Err(_) => return,
+            Ok(Some((Some(uid), true))) => isolation.stop_job_confirmed(&pod, Some(&uid)).await,
+            Ok(Some((None, true))) | Ok(None) => isolation.stop_confirmed(&pod).await,
+        };
+        if confirmed && self.finish_lifecycle(&pod, None).await {
             self.recover_retired(pod).await;
         }
     }
@@ -1805,7 +1815,7 @@ impl Gateway {
                 "compute groups require an isolated SQL session",
             ));
         }
-        let _group_waiter = member
+        let group_waiter = member
             .as_ref()
             .map(|_| {
                 self.group_waiters.try_acquire().map_err(|_| {
@@ -1857,8 +1867,8 @@ impl Gateway {
                 }).await?;
                 match admission {
                     crate::compute_groups::Admission::Start(_) => break,
-                    crate::compute_groups::Admission::Reuse(pod) => {
-                        reused = Some(pod);
+                    crate::compute_groups::Admission::Reuse { pod, uid } => {
+                        reused = Some((pod, uid));
                         break;
                     }
                     crate::compute_groups::Admission::Busy if Instant::now() >= deadline => {
@@ -1873,6 +1883,7 @@ impl Gateway {
                 }
             }
         }
+        drop(group_waiter);
         let started = Instant::now();
         if let Err(error) = self
             .control_db(move |db| {
@@ -2004,8 +2015,8 @@ impl Gateway {
                     .isolation
                     .as_ref()
                     .ok_or_else(crate::compute::unavailable)?;
-                let started = if let Some(name) = reused {
-                    let endpoint = isolation.endpoint(&name).await?;
+                let started = if let Some((name, uid)) = reused {
+                    let endpoint = isolation.endpoint(&name, Some(&uid)).await?;
                     crate::isolated::Pod { name, endpoint }
                 } else {
                     let lifecycle_id = format!("{}{open_span}", crate::isolated::PREFIX);
@@ -2030,6 +2041,15 @@ impl Gateway {
                             placement.resources,
                             open_span,
                             placement.authority,
+                            |uid| async move {
+                                if grouped {
+                                    self.control_db(move |db| {
+                                        crate::compute_groups::creation(db, open_span, uid)
+                                    })
+                                    .await?;
+                                }
+                                Ok(())
+                            },
                             |event| self.observe_pod(&lifecycle_id, event),
                         )
                         .await
