@@ -82,6 +82,10 @@ pub(crate) enum ColumnId {
     EngineElapsedMs,
     QueueWaitMs,
     PreparationMs,
+    SessionCapacityWaitMs,
+    SessionPodStartupMs,
+    SessionPodReadyWaitMs,
+    SessionNodeNewlyAdded,
     LifecycleMs,
     ResultRows,
     SessionSequence,
@@ -584,6 +588,42 @@ impl ColumnId {
                 sensitivity: Sensitivity::Metadata,
                 units: Some("milliseconds"),
                 description: "Grant minus selected database timestamps.",
+            },
+            Self::SessionCapacityWaitMs => ColumnDef {
+                id: self,
+                name: "session_capacity_wait_ms",
+                ty: SystemType::Int64,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: Some("milliseconds"),
+                description: "Isolated session pod request to scheduling, including quota and capacity wait. Zero for an already allocated group pod.",
+            },
+            Self::SessionPodStartupMs => ColumnDef {
+                id: self,
+                name: "session_pod_startup_ms",
+                ty: SystemType::Int64,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: Some("milliseconds"),
+                description: "Isolated pod scheduling to readiness. Zero for an already allocated group pod.",
+            },
+            Self::SessionPodReadyWaitMs => ColumnDef {
+                id: self,
+                name: "session_pod_ready_wait_ms",
+                ty: SystemType::Int64,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: Some("milliseconds"),
+                description: "One-time isolated session wait from pod request to observed readiness. Count once per session.",
+            },
+            Self::SessionNodeNewlyAdded => ColumnDef {
+                id: self,
+                name: "session_node_newly_added",
+                ty: SystemType::Bool,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Whether the isolated session needed a node registered since its pod request. NULL when node observations are unavailable.",
             },
             Self::LifecycleMs => ColumnDef {
                 id: self,
@@ -1108,6 +1148,10 @@ static RELATIONS: &[RelationDef] = &[
             EngineElapsedMs,
             QueueWaitMs,
             PreparationMs,
+            SessionCapacityWaitMs,
+            SessionPodStartupMs,
+            SessionPodReadyWaitMs,
+            SessionNodeNewlyAdded,
             LifecycleMs,
             ResultRows,
             SessionSequence,
@@ -1631,6 +1675,15 @@ impl AuthorizedSource {
                 &owner,
             ));
         }
+        if self.relation == Relation::History
+            && self
+                .uses
+                .projected
+                .union(&self.uses.evaluated)
+                .any(|id| SESSION_WAITS.contains(id))
+        {
+            from.push_str(&pod_wait_join(Some(&self.schema), "b", ns, &owner));
+        }
         let (range, ids) = match &self.bounds {
             SourceBounds::TimeRange { from, until } => (Some((*from, *until)), None),
             SourceBounds::RequestIds(ids) => (None, Some(ids)),
@@ -1702,6 +1755,10 @@ impl AuthorizedSource {
             PreparationMs => {
                 "(EXTRACT(EPOCH FROM (b.execution_granted_at-b.selected_at))*1000)::BIGINT".into()
             }
+            SessionCapacityWaitMs
+            | SessionPodStartupMs
+            | SessionPodReadyWaitMs
+            | SessionNodeNewlyAdded => format!("pw.{}", id.definition().name),
             LifecycleMs => {
                 "(EXTRACT(EPOCH FROM (b.finished_at-b.accepted_at))*1000)::BIGINT".into()
             }
@@ -1887,9 +1944,46 @@ fn json_fields(ids: &[ColumnId], alias: &'static str, sql_visible: &str) -> Vec<
         })
         .collect()
 }
+const SESSION_WAITS: &[ColumnId] = &[
+    ColumnId::SessionCapacityWaitMs,
+    ColumnId::SessionPodStartupMs,
+    ColumnId::SessionPodReadyWaitMs,
+    ColumnId::SessionNodeNewlyAdded,
+];
+
+/// The lookup uses the physical pod primary key and verifies both the session span
+/// and owner. A later group member has no physical provisioning time of its own.
+pub(crate) fn pod_wait_join(
+    schema: Option<&StorageSchema>,
+    history: &'static str,
+    namespace: usize,
+    owner: &str,
+) -> String {
+    let table = |name: &str| schema.map_or_else(|| name.to_owned(), |s| s.table(name));
+    let original = format!("c.open_span_id={history}.open_span_id");
+    let duration = |start: &str, end: &str| {
+        format!(
+            "CASE WHEN NOT ({original}) THEN 0::BIGINT WHEN {start} IS NOT NULL AND {end} IS NOT NULL THEN FLOOR(GREATEST(0,EXTRACT(EPOCH FROM ({end}-{start}))*1000))::BIGINT END"
+        )
+    };
+    let capacity = duration("c.requested_at", "c.started_at");
+    let startup = duration(
+        "CASE WHEN c.started_at IS NOT NULL THEN GREATEST(c.started_at,c.requested_at) END",
+        "c.ready_at",
+    );
+    let ready = duration("c.requested_at", "c.ready_at");
+    format!(" LEFT JOIN LATERAL (SELECT {capacity} AS session_capacity_wait_ms,{startup} AS session_pod_startup_ms,
+        {ready} AS session_pod_ready_wait_ms, CASE WHEN {original} THEN c.node_created_at>=c.requested_at ELSE false END AS session_node_newly_added
+        FROM {} c WHERE c.pod_name={history}.worker_id AND c.namespace_id=${namespace}
+        AND c.owner_principal_id IS NOT DISTINCT FROM {owner}
+        AND {history}.pool_scope='isolated' AND ({original} OR EXISTS(SELECT 1 FROM {} m WHERE m.generation=c.group_generation AND m.open_span_id={history}.open_span_id AND m.session_id={history}.session_id))) pw ON TRUE",
+        table("compute_history"),table("compute_group_members"))
+}
+
 pub(crate) fn history_capture_json(sql_visible: &str) -> String {
     let mut fields = json_fields(DIMENSIONS, "d", sql_visible);
     fields.extend(json_fields(PROFILE_COLUMNS, "h", sql_visible));
+    fields.extend(json_fields(SESSION_WAITS, "pw", sql_visible));
     fields.extend(json_fields(
         &[ColumnId::Tags, ColumnId::EngineErrorClass],
         "h",

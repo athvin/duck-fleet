@@ -131,6 +131,9 @@ fn policy(profile: bool) -> metadata::PrivacySql {
         &policy.owner,
     ));
     policy
+        .from
+        .push_str(&metadata::pod_wait_join(None, "h", 1, &policy.owner));
+    policy
 }
 fn columns(policy: &metadata::PrivacySql) -> String {
     let sql = &policy.sql_visible;

@@ -225,6 +225,31 @@ For these older rows, readiness and retirement describe the worker process. Pod
 allocation times and node facts were never recorded. Both sources follow the
 configured history retention period and immutable principal ownership rules.
 
+### Pod wait on statement rows
+
+Each isolated statement repeats its session's `session_capacity_wait_ms`
+(request to scheduling) and `session_pod_startup_ms` (scheduling to Ready).
+`session_pod_ready_wait_ms` spans request to Ready and is also available for
+retained worker lifecycles with both endpoint timestamps. The older worker
+source lacks the scheduling split. `session_node_newly_added` follows the
+node-registration observation in compute history. A later member reusing
+an already allocated pod has zero physical provisioning wait and a warm node.
+Persistent rows have NULL in all four fields.
+
+**Count the pod wait once per session.** Group isolated statements by session,
+take the maximum of their repeated pod wait, and sum their engine durations.
+The resulting session subtotal covers observed provisioning and engine time.
+A caller can also spend time in dbt, opening its worker connection, between
+statements, and receiving results.
+
+```sql
+SELECT session_id, MAX(session_pod_ready_wait_ms) AS pod_wait_ms,
+       SUM(engine_elapsed_ms) AS engine_ms
+FROM duckfleet_system.query_history
+WHERE accepted_at >= $1 AND accepted_at < $2 AND invocation_id = $3
+GROUP BY session_id ORDER BY session_id;
+```
+
 ### Historical 16-model qualification
 
 The er-dev invocation `01a225c8-e953-7090-85bf-9ae6a4b3ef16` ran on
