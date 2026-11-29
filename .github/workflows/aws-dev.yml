@@ -27,7 +27,7 @@ on:
         required: false
         default: none
         type: choice
-        options: [none, scale-1, scale-10, scale-100, fanout]
+        options: [none, scale-1, scale-10, scale-100, fanout, https-default]
       upgrade_legacy_database:
         description: Stop compute and run the one-time bundled PostgreSQL role/ownership upgrade
         required: false
@@ -144,7 +144,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: athvin/duck-fleet-demo-dbt
-          ref: ${{ inputs.demo_trial == 'fanout' && '3af20f85d9d933f14aec46502e9a9fb39ed45cb0' || 'c5d7cb0791d2cf9cb94d0dd82c98af77fe47f010' }}
+          ref: ${{ inputs.demo_trial == 'fanout' && '351a6a3b7e8f7a37cddf24266ad2197f929742fe' || '057ee81df8f5f5b7a2f8202135bb8f197b73d68d' }}
           path: demo-project
           persist-credentials: false
       - name: Measure the selected demo on er-dev
