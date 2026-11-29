@@ -1048,9 +1048,9 @@ pub(crate) fn finish_common_in(tx: &mut Transaction<'_>, finish: &Finish<'_>) ->
     )?;
     tx.execute("UPDATE requests SET engine_started_at=$2,state_version=state_version+1 WHERE request_id=$1",&[&id,&finish.engine_started_at])?;
     let context=tx.query_one("UPDATE query_history SET status=$2,finished_at=clock_timestamp(),elapsed_ms=$3,result_rows=$4,error=$5,failure_kind=$6,retry_safe=$7,
-        engine_started_at=$8,profile=$9,profile_status=$10,metrics=$11 WHERE query_id=$1 RETURNING context",
+        engine_started_at=$8,profile=$9,profile_status=$10,metrics=$11,engine_error_class=COALESCE(engine_error_class,$12) WHERE query_id=$1 RETURNING context",
         &[&id,&finish.status,&finish.elapsed_ms,&finish.result_rows,&finish.error,&finish.failure.map(|f|f.kind),&finish.failure.map(|f|f.retry_safe),
-          &finish.engine_started_at,&finish.profile,&finish.profile_status,&finish.metrics.to_string()])?.get::<_,String>(0);
+          &finish.engine_started_at,&finish.profile,&finish.profile_status,&finish.metrics.to_string(),&crate::engine_diagnostic::history_class(finish.error,finish.failure)])?.get::<_,String>(0);
     crate::metadata::record_metrics(tx, &id, finish.metrics, finish.profile_status == "captured")?;
     metering::settle_saved_in(
         tx,

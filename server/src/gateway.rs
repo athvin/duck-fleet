@@ -504,6 +504,7 @@ pub(crate) struct Gateway {
     authn: Arc<Authn>,
     gateway_id: String,
     gateway_epoch: Uuid,
+    recover_sibling_routes: bool,
     /// Pure routing fixtures inject a resolved policy; production always reads
     /// the current database policy and persists external-operation audits.
     #[cfg(test)]
@@ -1222,7 +1223,7 @@ impl Gateway {
         if self.resolved_access.is_some() {
             return Ok(());
         }
-        if !self.routes.lock().await.contains_key(&id) {
+        if self.recover_sibling_routes && !self.routes.lock().await.contains_key(&id) {
             self.recover_route(id, identity).await?;
         }
         Ok(())
@@ -3464,6 +3465,8 @@ pub(crate) async fn serve(token: String) -> anyhow::Result<()> {
         gateway_id: std::env::var("DUCKFLEET_POD_UID")
             .unwrap_or_else(|_| Uuid::new_v4().to_string()),
         gateway_epoch: Uuid::new_v4(),
+        recover_sibling_routes: std::env::var("DUCKFLEET_HIGH_AVAILABILITY").as_deref()
+            == Ok("true"),
         system,
         token: token.clone(),
         pools: Arc::new(RwLock::new(Arc::new(registry))),
@@ -3838,6 +3841,7 @@ mod tests {
             authn: Authn::new(token.clone(), dsn.into()),
             gateway_id: "test-gateway".into(),
             gateway_epoch: Uuid::new_v4(),
+            recover_sibling_routes: false,
             system: crate::system_query::Service::new(
                 dsn,
                 token.clone(),

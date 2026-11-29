@@ -175,6 +175,14 @@
           "description": "Stable classified failure kind."
         },
         {
+          "name": "engine_error_class",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Stable DuckDB error category without query text or identifiers."
+        },
+        {
           "name": "retry_safe",
           "type": "BOOLEAN",
           "nullable": true,

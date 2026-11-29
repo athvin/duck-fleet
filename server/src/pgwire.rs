@@ -1226,6 +1226,8 @@ async fn run_system_statement<P: Platform>(
 fn sqlstate(kind: &str) -> &'static str {
     match kind {
         "sql_error" => "42601",
+        "out_of_memory" => "53200",
+        "out_of_temp_disk" => "53100",
         "system_query_unsupported" => "0A000",
         "system_query_too_wide" | "invalid_request" => "22023",
         "system_query_timeout" => "57014",

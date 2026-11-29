@@ -122,14 +122,20 @@ pub async fn run(
             )
         }
         Subject::Model { id, samples } => {
-            let path = format!(
-                "/v1/queries?status=succeeded&limit={samples}&model_id={}",
-                encode(&id)
-            );
-            let page = get(&client, &path).await?;
             let mut records = Vec::new();
-            for record in page["queries"].as_array().into_iter().flatten() {
-                records.push(detailed(&client, record).await?);
+            for filter in [
+                "status=succeeded",
+                "failure_kind=out_of_memory",
+                "failure_kind=out_of_temp_disk",
+            ] {
+                let path = format!(
+                    "/v1/queries?{filter}&limit={samples}&model_id={}",
+                    encode(&id)
+                );
+                let page = get(&client, &path).await?;
+                for record in page["queries"].as_array().into_iter().flatten() {
+                    records.push(detailed(&client, record).await?);
+                }
             }
             (json!({"model_id": id}), records)
         }
@@ -204,6 +210,7 @@ pub fn advise(subject: Value, records: &[Value], thresholds: &Thresholds) -> Val
 #[derive(Clone, Debug)]
 struct Observation {
     query_id: String,
+    exhausted: Option<&'static str>,
     mode: String,
     pool: Option<String>,
     cpu: u64,
@@ -228,7 +235,12 @@ struct Profile {
 
 impl Observation {
     fn from_record(record: &Value) -> Result<Self, String> {
-        if record["status"] != "succeeded" {
+        let exhausted = match record["failure_kind"].as_str() {
+            Some("out_of_memory") => Some("memory"),
+            Some("out_of_temp_disk") => Some("temp disk"),
+            _ => None,
+        };
+        if record["status"] != "succeeded" && exhausted.is_none() {
             return Err(format!(
                 "status {} is not a completed run",
                 record["status"]
@@ -273,6 +285,7 @@ impl Observation {
                 }
             });
         Ok(Observation {
+            exhausted,
             query_id: record["query_id"].as_str().unwrap_or_default().to_owned(),
             pool: resolved["pool"].as_str().map(str::to_owned),
             cpu: number(&resources["cpu"])
@@ -392,7 +405,24 @@ fn assess(group: &[Observation], thresholds: &Thresholds, mixed: bool) -> Value 
     }
     let share = |part: f64| if total > 0.0 { part / total } else { 0.0 };
     let gib = |bytes: u64| format!("{:.1}Gi", bytes as f64 / (1u64 << 30) as f64);
-    let (kind, summary, next, tradeoff) = if share(queue) >= thresholds.queue_share {
+    let disk_failures = group
+        .iter()
+        .filter(|o| o.exhausted == Some("temp disk"))
+        .count();
+    let memory_failures = group
+        .iter()
+        .filter(|o| o.exhausted == Some("memory"))
+        .count();
+    let (kind, summary, next, tradeoff) = if disk_failures + memory_failures > 0 {
+        let (kind, resource) = if disk_failures > 0 {
+            ("try_more_disk", "disk")
+        } else {
+            ("try_more_memory", "memory")
+        };
+        (kind,format!("the engine exhausted temp disk in {disk_failures} sample(s) and memory in {memory_failures} sample(s) at this allocation"),
+         format!("increase the explicit {resource} allocation and rerun the node with the same input"),
+         "a larger allocation can increase reserved cost and requires an authorized, placeable size".to_owned())
+    } else if share(queue) >= thresholds.queue_share {
         (
             "investigate_queueing",
             format!(
@@ -714,6 +744,17 @@ mod tests {
             r["kind"].as_str().unwrap(),
             r["confidence"].as_str().unwrap(),
         )
+    }
+
+    #[test]
+    fn a_resource_failure_can_explain_pressure_without_a_profile() {
+        let mut failed = record("isolated", 0, 20, 200, None);
+        failed["status"] = json!("failed");
+        failed["failure_kind"] = json!("out_of_temp_disk");
+        failed["profile_status"] = json!("unavailable");
+        failed["profile"] = Value::Null;
+        let report = advise(json!({"model_id":"m"}), &[failed], &Thresholds::default());
+        assert_eq!(kind(&report).0, "try_more_disk");
     }
 
     #[test]

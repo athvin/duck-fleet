@@ -18,6 +18,7 @@ mod compute_lifecycle;
 mod credentials;
 mod db_roles;
 mod dev;
+mod engine_diagnostic;
 mod engine_security;
 mod engine_stream;
 mod export_cli;

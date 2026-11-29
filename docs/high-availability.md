@@ -3,7 +3,9 @@
 The default remains one gateway with a `Recreate` deployment strategy. It has no
 extra durable-ownership traffic beyond the session records written on open.
 Multiple gateways are supported only with `highAvailability.enabled=true`, which
-renders two replicas and `RollingUpdate`.
+renders two replicas with `RollingUpdate` and enables route recovery from a live
+sibling. With one gateway a replacement reports `unknown_session` for a session
+opened by its predecessor, including during the remaining lease window.
 
 Each session records its gateway pod identity and random epoch, worker and boot
 identity, principal, placement, operation, and a 15-second PostgreSQL lease. The
