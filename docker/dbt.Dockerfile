@@ -31,9 +31,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,id=du
 FROM build AS scale-fixture
 RUN cargo run --quiet --locked --package duckfleet-ops -- scale-generate /scale-project
 
-# The v0.1.9 Linux release targets glibc 2.35. Both binaries run on Bookworm.
+# The Linux dbt release targets glibc 2.35. Both binaries run on Bookworm.
 FROM debian:bookworm-slim AS runtime
-ARG DBT_RELEASE=duckfleet-v0.1.9
+ARG DBT_RELEASE=duckfleet-v0.1.10
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libstdc++6 && rm -rf /var/lib/apt/lists/*
 # The forked dbt-core binary (embeds AdapterType::DuckFleet).

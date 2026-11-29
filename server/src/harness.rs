@@ -30,6 +30,7 @@ mod jobs;
 mod jobs_storage;
 mod metering;
 mod observability;
+mod package_tags;
 mod platform;
 mod pools;
 mod queue_lifecycle;
@@ -132,6 +133,8 @@ pub async fn run(args: Vec<String>) -> i32 {
         request_identity::ownership_loss(&ctx).await
     } else if has("--dbt-isolated") {
         dbt_isolated_checks(&ctx).await
+    } else if has("--dbt-package-tags") {
+        package_tags::check(&ctx).await
     } else if has("--cold-start") {
         cold_start_checks(&ctx).await
     } else if has("--maintenance") {
