@@ -28,3 +28,7 @@ data_tests:
 unit_tests:
   duckfleet_package_compat:
     +meta: {platform: {tags: {suite: package-compat}}}
+
+snapshots:
+  duckfleet_package_compat:
+    +meta: {platform: {tags: {suite: package-compat}}}
