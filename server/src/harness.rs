@@ -40,6 +40,7 @@ mod rbac_storage;
 mod reader_authority;
 mod request_identity;
 mod request_upgrade;
+mod stored_failures;
 mod system_api;
 mod system_storage;
 
@@ -833,7 +834,7 @@ async fn dbt_isolated_checks(ctx: &Ctx) -> anyhow::Result<()> {
          did not carry meta.platform through to a dedicated session",
     )?;
     println!("PASS: a dbt model ran isolated on its own pod");
-    Ok(())
+    stored_failures::check(ctx).await
 }
 
 // --- drain / eviction / gateway replacement ---------------------------------
