@@ -8,11 +8,35 @@ case "${DUCKFLEET_DEMO_TRIAL:?}" in
   scale-1|scale-10|scale-100|fanout) ;;
   *) echo "unknown demo trial" >&2; exit 64 ;;
 esac
+umask 077
 work=$(mktemp -d)
 forward=''
+credential_id=''
+schema=''
+url=http://127.0.0.1:18080
+
+analyst() {
+  (
+    cd "$ROOT/demo-project"
+    env -i HOME="$work/home" PATH="$work/bin:/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 \
+      DUCKFLEET_URL="$url" DUCKFLEET_SCHEMA="$schema" DBT_SEND_ANONYMOUS_USAGE_STATS=false \
+      bash -c 'IFS= read -r DUCKFLEET_TOKEN; export DUCKFLEET_TOKEN; exec "$@"' analyst "$@" < "$work/analyst"
+  )
+}
+
 finish() {
+  local status=$?
+  trap - EXIT
+  if [[ -n "$schema" && -s "$work/analyst" ]]; then
+    analyst timeout 120 dbt --profiles-dir . run-operation cleanup_verification \
+      --args "$(jq -nc --arg schema "$schema" '{schema:$schema}')" --target-path target/fanout-cleanup || status=1
+  fi
+  if [[ -n "$credential_id" ]]; then
+    curl -fsS --max-time 30 -H @"$work/issuer" -X DELETE "$url/v1/credentials/$credential_id" -o /dev/null || status=1
+  fi
   if [[ -n "$forward" ]]; then kill "$forward" 2>/dev/null || true; fi
   rm -rf "$work"
+  exit "$status"
 }
 trap finish EXIT
 
@@ -34,6 +58,26 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 curl -sf -o /dev/null http://127.0.0.1:18080/healthz
-# Only the credential issuer reads the bootstrap token on the private tunnel.
-"${KUBE[@]}" get secret duckfleet-dev -o jsonpath='{.data.DUCKFLEET_TOKEN}' | base64 -d | \
-  python3 scripts/aws/demo_trial.py "$work" "$ROOT/demo-project" "$DUCKFLEET_DEMO_TRIAL"
+# The authorization header stays outside the demo checkout and its environment.
+{
+  printf 'Authorization: Bearer '
+  "${KUBE[@]}" get secret duckfleet-dev -o jsonpath='{.data.DUCKFLEET_TOKEN}' | base64 -d
+  printf '\n'
+} > "$work/issuer"
+principal="demo-eks-$(cat /proc/sys/kernel/random/uuid)"
+jq -nc --arg name "$principal" '{principal:$name,expires_seconds:7200}' | \
+  curl -fsS --max-time 30 -H @"$work/issuer" -H 'Content-Type: application/json' --data-binary @- \
+    "$url/v1/credentials" -o "$work/issued"
+credential_id=$(jq -er .credential_id "$work/issued")
+jq -er .token "$work/issued" > "$work/analyst"
+curl -fsS --max-time 30 -H @"$work/issuer" -H 'Content-Type: application/json' -X PUT \
+  --data-binary @"$ROOT/demo-project/policy.json" "$url/v1/principals/$principal/policy" -o /dev/null
+
+case "$DUCKFLEET_DEMO_TRIAL" in
+  fanout)
+    schema="demo_verify_${principal#demo-eks-}"
+    schema=${schema//-/}
+    analyst timeout 6900 ./fanout ;;
+  scale-*)
+    analyst timeout 6900 ./verify --scale "${DUCKFLEET_DEMO_TRIAL#scale-}" --measure-storage ;;
+esac
