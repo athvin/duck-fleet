@@ -31,6 +31,10 @@ pub(super) async fn check(ctx: &Ctx) -> Result<()> {
         root.join("tests/by_flag.sql"),
         "select i from {{ ref('source_rows') }} where i=1",
     )?;
+    fs::write(
+        root.join("tests/warn_only.sql"),
+        "{{ config(severity='warn') }} select i from {{ ref('source_rows') }} where i=2",
+    )?;
     let mut connection = ctx.open().await?;
     let outcome = async {
         for (stage, all) in [("stored-new-schema", false), ("stored-existing-schema", true)] {
@@ -40,10 +44,23 @@ pub(super) async fn check(ctx: &Ctx) -> Result<()> {
             dbt(ctx, stage, &args, 1)?;
             let data: Value = serde_json::from_slice(&fs::read(Path::new(ARTIFACTS).join(stage).join("target/run_results.json"))?)?;
             let results = data["results"].as_array().context("stored test results")?;
-            ensure!(results.len() == 3, "expected one model and two tests");
+            ensure!(results.len() == 4, "expected one model and three tests");
             let invocation = data["metadata"]["invocation_id"].as_str().context("stored test invocation")?;
-            for (node, status) in [("model.store_trial.source_rows","success"),("test.store_trial.by_config","fail"),("test.store_trial.by_flag","fail")] {
+            for (node, status) in [("model.store_trial.source_rows","success"),("test.store_trial.by_config","fail"),("test.store_trial.by_flag","fail"),("test.store_trial.warn_only","warn")] {
                 ensure!(results.iter().any(|r|r["unique_id"]==node && r["status"]==status), "unexpected dbt result for {node}");
+            }
+            let until: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
+            let since = until - chrono::Duration::hours(1);
+            let params = [serde_json::json!(since.to_rfc3339()),serde_json::json!(until.to_rfc3339()),serde_json::json!(invocation)];
+            let observed = connection.client().system_sql("SELECT model_id,dbt_status,dbt_failures,status FROM model_runs
+                WHERE started_at >= $1 AND started_at < $2 AND invocation_id=$3 ORDER BY model_id", &params,None).await?;
+            let reported = observed["rows"].as_array().context("reported dbt node verdicts")?;
+            for expected in results {
+                let node=expected["unique_id"].as_str().context("dbt node ID")?;
+                let matches: Vec<_> = reported.iter().filter(|r|r[0]==node).collect();
+                let count=expected["failures"].as_i64().map(|n|n.to_string());
+                ensure!(matches.len()==1 && matches[0][1]==expected["status"] && matches[0][2].as_str()==count.as_deref()
+                    && matches[0][3]=="succeeded", "reported dbt verdict differs from the artifact for {node}: {matches:?}");
             }
             let audit = format!("{schema}_dbt_test__audit");
             let stored = sql(&connection, &format!("select i from {audit}.by_config")).await?;

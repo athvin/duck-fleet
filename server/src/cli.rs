@@ -192,6 +192,9 @@ pub async fn run(args: Vec<String>) -> i32 {
         }
         "system" => run_system(&url, &token, &parsed).await,
         "job" => run_job(&url, &token, &parsed).await,
+        "history" if parsed.value("dbt-status").is_some() => {
+            run_dbt_history(&url, &token, &parsed).await
+        }
         "history" => {
             crate::history_cli::history(
                 &url,
@@ -565,8 +568,60 @@ async fn run_system(url: &str, token: &str, parsed: &Parsed) -> Result<(), Remot
         .cloned()
         .map(Value::String)
         .collect::<Vec<_>>();
+    print_system_query(url, token, parsed, &sql, &parameters).await
+}
+
+async fn run_dbt_history(url: &str, token: &str, parsed: &Parsed) -> Result<(), RemoteError> {
+    let until = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now());
+    let since = until - chrono::Duration::days(31);
+    let mut parameters = vec![
+        Value::String(
+            parsed
+                .value("from")
+                .map(str::to_owned)
+                .unwrap_or_else(|| since.to_rfc3339()),
+        ),
+        Value::String(
+            parsed
+                .value("to")
+                .map(str::to_owned)
+                .unwrap_or_else(|| until.to_rfc3339()),
+        ),
+        Value::String(
+            parsed
+                .value("invocation-id")
+                .expect("validated dbt invocation")
+                .to_owned(),
+        ),
+    ];
+    let mut predicates = Vec::new();
+    for status in parsed
+        .value("dbt-status")
+        .expect("validated statuses")
+        .split(',')
+    {
+        parameters.push(Value::String(status.to_owned()));
+        predicates.push(format!("dbt_status = ${}", parameters.len()));
+    }
+    let sql = format!(
+        "SELECT model_id, model_run_id, started_at, dbt_status, dbt_failures FROM model_runs
+        WHERE started_at >= $1 AND started_at < $2 AND invocation_id = $3 AND ({})
+        ORDER BY started_at DESC LIMIT {}",
+        predicates.join(" OR "),
+        parsed.limit(100)
+    );
+    print_system_query(url, token, parsed, &sql, &parameters).await
+}
+
+async fn print_system_query(
+    url: &str,
+    token: &str,
+    parsed: &Parsed,
+    sql: &str,
+    parameters: &[Value],
+) -> Result<(), RemoteError> {
     let result = crate::client::cli_client(url, token)?
-        .system_sql(&sql, &parameters, None)
+        .system_sql(sql, parameters, None)
         .await?;
     if parsed.value("format") == Some("json") {
         println!(
@@ -914,7 +969,7 @@ struct Parsed {
 }
 
 impl Parsed {
-    const VALUE_FLAGS: [&'static str; 41] = [
+    const VALUE_FLAGS: [&'static str; 42] = [
         "url",
         "token",
         "cpu",
@@ -939,6 +994,7 @@ impl Parsed {
         "result-max-rows",
         "output",
         "sql",
+        "dbt-status",
         "failure-kind",
         "statement-type",
         "client",
@@ -1182,7 +1238,9 @@ impl Parsed {
             return Err("--project-dir applies only to advise dbt".into());
         }
         for flag in ["at", "from", "to"] {
-            if parsed.value(flag).is_some() && parsed.command != "snapshot" {
+            let dbt_window =
+                flag != "at" && parsed.command == "history" && parsed.value("dbt-status").is_some();
+            if parsed.value(flag).is_some() && parsed.command != "snapshot" && !dbt_window {
                 return Err(format!(
                     "--{flag} applies only to snapshot preview and diff"
                 ));
@@ -1236,6 +1294,52 @@ impl Parsed {
             && !matches!(parsed.command.as_str(), "history" | "usage")
         {
             return Err("--tag-key applies only to history or usage".into());
+        }
+        if let Some(statuses) = parsed.value("dbt-status") {
+            if parsed.command != "history"
+                || parsed.value("invocation-id").is_none_or(str::is_empty)
+            {
+                return Err("--dbt-status needs history --invocation-id <id>".into());
+            }
+            let valid = [
+                "success",
+                "pass",
+                "warn",
+                "fail",
+                "error",
+                "skipped",
+                "partial_success",
+                "runtime error",
+                "unknown",
+            ];
+            if statuses.split(',').count() > valid.len()
+                || !statuses.split(',').all(|s| valid.contains(&s))
+            {
+                return Err("--dbt-status needs a comma-separated list of dbt verdicts, for example fail,warn".into());
+            }
+            if parsed
+                .flags
+                .iter()
+                .any(|f| f == "watch" || f == "hide-housekeeping")
+                || parsed.values.iter().any(|(name, _)| {
+                    ![
+                        "url",
+                        "token",
+                        "dbt-status",
+                        "invocation-id",
+                        "limit",
+                        "format",
+                        "from",
+                        "to",
+                    ]
+                    .contains(&name.as_str())
+                })
+            {
+                return Err("dbt node history accepts --invocation-id, --dbt-status, --from, --to, --limit and --format".into());
+            }
+            if parsed.value("from").is_some() != parsed.value("to").is_some() {
+                return Err("provide both --from and --to for a dbt history window".into());
+            }
         }
         if parsed.command == "history" && !parsed.positionals.is_empty() {
             return Err("history takes no positional arguments".into());

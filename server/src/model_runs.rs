@@ -55,6 +55,7 @@ impl AuthorizedSource {
                 NamespaceId => "h.namespace_id",
                 Tags => "h.tags::text",
                 Status => "h.status",
+                DbtStatus => "COALESCE(h.dbt_status,'unknown')",
                 FailureKind => "h.failure_kind",
                 SelectedMode => "d.selected_mode",
                 SelectedPool => "d.selected_pool",

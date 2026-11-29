@@ -17,6 +17,7 @@ mod compute_history;
 mod compute_lifecycle;
 mod credentials;
 mod db_roles;
+mod dbt_results;
 mod dev;
 mod engine_diagnostic;
 mod engine_security;
