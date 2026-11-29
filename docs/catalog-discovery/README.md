@@ -55,3 +55,38 @@ worker. The host also runs between measured windows.
 The candidate comparison rotates the filtered information schema query, the
 documented table/view functions and a constant read. It checks both relation
 names and types after every lookup. [DuckDB metadata functions](https://duckdb.org/docs/2.0/sql/meta/duckdb_table_functions)
+
+## Results on dedicated runners
+
+The first qualification ran adapter v0.1.9 with DuckDB 2.0.1. It collected 240
+baseline samples and 120 comparison samples. Both sizes passed the declared
+latency and database-work limits, including the build's check of the
+materialized view. [CI measurements](https://github.com/athvin/duck-fleet/actions/runs/46249190163) · [Per-cell measurements](baseline.csv)
+
+| Unrelated relations | Extra snapshots | Cold list p50 / p95 (ms) | Warm list p50 / p95 (ms) | Median lake calls cold / warm |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 | 365 / 555 | 323 / 528 | 16 / 14 |
+| 0 | 64 | 374 / 756 | 287 / 332 | 16 / 14 |
+| 256 | 0 | 259 / 277 | 165 / 272 | 16 / 14 |
+| 256 | 64 | 261 / 350 | 166 / 227 | 16 / 14 |
+
+The two unrelated-relation sizes ran on different hosts. Both the constant read
+and the catalog lookup were faster on the 256-relation host. Each snapshot
+comparison ran on the same host. Adding the 64 commits increased the actual
+snapshot count from 12 to 96 including dbt's intervening builds. The PostgreSQL
+sampler observed one lake connection in every cell. Commit p50/p95 was 295/555
+ms on the zero-relation host and 203/344 ms on the 256-relation host.
+
+Compile issued one schema listing per command and build issued two. Both used
+the relation cache for the explicit model lookup and issued zero direct
+relation-type statements. The separate direct type probes exercised that
+fallback. Across all cells, median cumulative reserved session time per compile
+ranged from 1.17 to 2.15 seconds and per build from 10.43 to 15.93 seconds.
+Concurrent sessions can overlap. The benchmark made no EC2 cost estimate.
+
+Keep the filtered information-schema implementation on this deployment. The
+supported table/view functions returned the same objects and used the same 16
+cold and 14 warm lake calls. Each implementation had the lower warm p95 on one
+of the two hosts. A separate loaded workstation exceeded the warm latency
+target with either query shape, so it warrants a separate request-latency
+investigation. The published limits apply to the dedicated development fixture.
