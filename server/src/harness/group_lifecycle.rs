@@ -36,8 +36,11 @@ pub(super) async fn exercise(ctx: &Ctx) -> Result<()> {
         Ok::<(), crate::client::RemoteError>(())
     });
     let started = Instant::now();
-    let from = (chrono::Utc::now() - chrono::Duration::minutes(2)).to_rfc3339();
-    let until = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+    let now = chrono::Utc::now();
+    let from =
+        (now - chrono::Duration::minutes(2)).to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+    let until =
+        (now + chrono::Duration::hours(1)).to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
     let members = async {
         let first = open_member(&client, &request("test.group.first")).await?;
         let session = first["session_id"].as_str().context("first session")?;
@@ -156,7 +159,7 @@ pub(super) async fn exercise(ctx: &Ctx) -> Result<()> {
     )
     .await?;
     ensure!(
-        events["rows"] == json!([[1]]),
+        events["rows"] == json!([["1"]]),
         "expected one reservation for both sessions: {events}"
     );
     println!(
