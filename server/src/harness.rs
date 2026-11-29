@@ -1285,6 +1285,20 @@ async fn maintenance_checks(ctx: &Ctx) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn cli(ctx: &Ctx, args: &[&str], success: bool) -> anyhow::Result<String> {
+    let output = std::process::Command::new(std::env::current_exe()?)
+        .env("DUCKFLEET_ROLE", "cli")
+        .env("DUCKFLEET_URL", &ctx.url)
+        .env("DUCKFLEET_TOKEN", &ctx.token)
+        .args(args)
+        .output()?;
+    require(
+        output.status.success() == success,
+        format!("CLI {args:?}: {}", String::from_utf8_lossy(&output.stderr)),
+    )?;
+    Ok(String::from_utf8(output.stdout)?)
+}
+
 async fn credentials_checks(ctx: &Ctx) -> anyhow::Result<()> {
     let admin = ctx.client()?;
     let issued = request_json(
@@ -1304,6 +1318,45 @@ async fn credentials_checks(ctx: &Ctx) -> anyhow::Result<()> {
             .unwrap_or_default()
             .starts_with("dfk_"),
         "tokens carry a greppable prefix",
+    )?;
+    let service = request_json(
+        &admin,
+        Method::POST,
+        "/v1/credentials",
+        Some(&json!({"principal":"harness-service","non_expiring_service_account":true})),
+    )
+    .await?;
+    require(
+        service["expires_at"].is_null(),
+        "service opt-out received an expiry",
+    )?;
+    cli(
+        ctx,
+        &[
+            "credentials",
+            "revoke",
+            service["credential_id"]
+                .as_str()
+                .context("service credential id")?,
+        ],
+        true,
+    )?;
+    let short = request_json(
+        &admin,
+        Method::POST,
+        "/v1/credentials",
+        Some(&json!({"principal":"harness-expiry","expires_seconds":2})),
+    )
+    .await?;
+    let short_client = Client::new(
+        &ctx.url,
+        short["token"].as_str().context("short credential")?,
+    )?;
+    request_json(&short_client, Method::GET, "/v1/queries?limit=1", None).await?;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    expect_status(
+        request_json(&short_client, Method::GET, "/v1/queries?limit=1", None).await,
+        401,
     )?;
     // The issued credential works and its work is attributed.
     let mut connection = RemoteConnection::open(
@@ -1330,16 +1383,49 @@ async fn credentials_checks(ctx: &Ctx) -> anyhow::Result<()> {
     )?;
 
     // Revocation bites immediately.
-    let revoked = request_json(
-        &admin,
-        Method::DELETE,
-        &format!(
-            "/v1/credentials/{}",
-            issued["credential_id"].as_str().unwrap_or_default()
-        ),
-        None,
-    )
-    .await?;
+    let id = issued["credential_id"]
+        .as_str()
+        .context("issued credential id")?;
+    require(
+        issued["expires_at"].is_string(),
+        "omitted expiry created a permanent user token",
+    )?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let mut after = None;
+        let mut found = false;
+        loop {
+            let mut args = vec!["credentials", "list", "--limit", "500"];
+            if let Some(cursor) = after.as_deref() {
+                args.extend(["--after", cursor]);
+            }
+            let page: Value = serde_json::from_str(&cli(ctx, &args, true)?)?;
+            let entries = page["credentials"]
+                .as_array()
+                .context("credential listing")?;
+            if let Some(row) = entries.iter().find(|row| row["credential_id"] == id) {
+                require(
+                    row["expires_at"] == issued["expires_at"],
+                    "mint and list disagree about expiry",
+                )?;
+                found = row["last_used_at"].is_string();
+                break;
+            }
+            after = page["next_after"].as_str().map(str::to_owned);
+            if after.is_none() {
+                break;
+            }
+        }
+        if found {
+            break;
+        }
+        require(
+            std::time::Instant::now() < deadline,
+            "used credential did not acquire a last-use timestamp",
+        )?;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let revoked: Value = serde_json::from_str(&cli(ctx, &["credentials", "revoke", id], true)?)?;
     require(
         revoked == json!({"revoked": true}),
         "revocation did not report",

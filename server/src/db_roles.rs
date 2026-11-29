@@ -178,7 +178,7 @@ pub(crate) fn grant_runtime(tx: &mut Transaction<'_>, roles: &RoleNames) -> Resu
         "GRANT INSERT ON {} TO {gateway};
          GRANT UPDATE(disabled,policy_version) ON {} TO {gateway};
          GRANT SELECT,INSERT ON {} TO {gateway};
-         GRANT UPDATE(revoked_at) ON {} TO {gateway};
+         GRANT UPDATE(revoked_at,last_used_at) ON {} TO {gateway};
          GRANT SELECT({CREDENTIAL_COLUMNS}) ON {} TO {worker},{maintainer};
          GRANT SELECT ON {},{},{},{} TO {all};
          GRANT SELECT,INSERT ON {} TO {all};

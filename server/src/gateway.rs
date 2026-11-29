@@ -264,6 +264,7 @@ struct Authn {
     /// Positive entries share credential identity across HTTP and pgwire checks.
     /// The generation also invalidates database lookups racing a revocation.
     cache: Mutex<AuthCache>,
+    used_this_minute: Mutex<(u64, std::collections::HashSet<String>)>,
     /// Admission for lookups and credential management, separate from the history
     /// readers' pool so an auth storm cannot starve history or vice versa.
     lookups: Arc<Semaphore>,
@@ -276,16 +277,64 @@ impl Authn {
             bootstrap,
             dsn,
             cache: Mutex::new(AuthCache::default()),
+            used_this_minute: Mutex::new(Default::default()),
             lookups: Arc::new(Semaphore::new(8)),
         })
     }
 
-    async fn authenticate(&self, token: &str) -> Result<Identity, ApiError> {
+    async fn authenticate(self: &Arc<Self>, token: &str) -> Result<Identity, ApiError> {
         if credentials::tokens_match(token, &self.bootstrap) {
             return Ok(Identity::bootstrap());
         }
-        self.resolve(AuthLookup::Digest(credentials::digest(token)))
-            .await
+        let digest = credentials::digest(token);
+        let identity = self.resolve(AuthLookup::Digest(digest.clone())).await?;
+        self.record_use(digest).await;
+        Ok(identity)
+    }
+
+    /// Record successful bearer presentations at minute precision. Worker
+    /// revalidation and background session cleanup are not new presentations.
+    async fn record_use(self: &Arc<Self>, digest: String) {
+        let now = SystemTime::now();
+        let minute = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() / 60;
+        {
+            let mut recent = self.used_this_minute.lock().await;
+            if recent.0 != minute {
+                recent.0 = minute;
+                recent.1.clear();
+            }
+            if recent.1.contains(&digest) {
+                return;
+            }
+            if recent.1.len() < 4096 {
+                recent.1.insert(digest.clone());
+            }
+        }
+        // Keep telemetry off the read-only metadata deadline. The same digest
+        // is retried on a later presentation if its database write fails.
+        let authn = self.clone();
+        tokio::spawn(async move {
+            let key = digest.clone();
+            let saved = authn.with_db(true, move |db| {
+                db.execute("UPDATE credentials SET last_used_at=date_trunc('minute',$2::timestamptz)
+                    WHERE token_sha256=$1 AND (last_used_at IS NULL OR last_used_at<date_trunc('minute',$2::timestamptz))",
+                    &[&key,&now])?;
+                Ok(())
+            }).await;
+            if saved.is_err() {
+                let mut recent = authn.used_this_minute.lock().await;
+                if recent.0 == minute {
+                    recent.1.remove(&digest);
+                }
+                tracing::warn!("could not persist credential last-use time");
+            }
+        });
+    }
+
+    async fn record_system_use(self: &Arc<Self>, token: &str) {
+        if !credentials::tokens_match(token, &self.bootstrap) {
+            self.record_use(credentials::digest(token)).await;
+        }
     }
 
     async fn revalidate(&self, identity: &Identity) -> Result<(), ApiError> {
@@ -400,10 +449,9 @@ async fn system_query(
     request: axum::extract::Request,
 ) -> Result<crate::system_query::SystemResult, ApiError> {
     let token = system_token(request.headers())?;
-    app.system
-        .http(&token, request.into_body())
-        .await
-        .map(|result| result.with_http_delivery(&connection))
+    let result = app.system.http(&token, request.into_body()).await?;
+    app.authn.record_system_use(&token).await;
+    Ok(result.with_http_delivery(&connection))
 }
 async fn system_schema(
     State(app): State<Gateway>,
@@ -411,10 +459,9 @@ async fn system_schema(
     headers: axum::http::HeaderMap,
 ) -> Result<crate::system_query::SystemResult, ApiError> {
     let token = system_token(&headers)?;
-    app.system
-        .schema(&token)
-        .await
-        .map(|result| result.with_http_delivery(&connection))
+    let result = app.system.schema(&token).await?;
+    app.authn.record_system_use(&token).await;
+    Ok(result.with_http_delivery(&connection))
 }
 
 fn authenticated_request(
@@ -505,6 +552,7 @@ pub(crate) struct Gateway {
     gateway_id: String,
     gateway_epoch: Uuid,
     recover_sibling_routes: bool,
+    credential_ttl_seconds: i64,
     /// Pure routing fixtures inject a resolved policy; production always reads
     /// the current database policy and persists external-operation audits.
     #[cfg(test)]
@@ -2584,7 +2632,11 @@ impl crate::pgwire::Platform for PgPlatform {
     ) -> Result<Identity, ApiError> {
         match mode {
             crate::pgwire::ConnectionMode::Warehouse => self.0.authn.authenticate(&token).await,
-            crate::pgwire::ConnectionMode::System => self.0.system.authenticate(&token).await,
+            crate::pgwire::ConnectionMode::System => {
+                let identity = self.0.system.authenticate(&token).await?;
+                self.0.authn.record_system_use(&token).await;
+                Ok(identity)
+            }
         }
     }
 
@@ -2854,6 +2906,24 @@ struct MintRequest {
     principal: String,
     #[serde(default)]
     expires_seconds: Option<i64>,
+    #[serde(default)]
+    non_expiring_service_account: bool,
+}
+
+impl MintRequest {
+    fn lifetime(&self, default_ttl: i64) -> Result<Option<i64>, ApiError> {
+        match (self.expires_seconds, self.non_expiring_service_account) {
+            (Some(_), true) => Err(ApiError::bad(
+                "choose expires_seconds or non_expiring_service_account",
+            )),
+            (Some(seconds), false) if seconds < 1 => {
+                Err(ApiError::bad("expires_seconds must be at least 1"))
+            }
+            (Some(seconds), false) => Ok(Some(seconds)),
+            (None, false) => Ok(Some(default_ttl)),
+            (None, true) => Ok(None),
+        }
+    }
 }
 
 /// Issues a credential. The token in the response is the only time it exists in
@@ -2871,23 +2941,17 @@ async fn mint_credential(
              and not the bootstrap's own name",
         ));
     }
-    if request.expires_seconds.is_some_and(|seconds| seconds < 1) {
-        return Err(ApiError::bad("expires_seconds must be at least 1"));
-    }
+    let lifetime = request.lifetime(app.credential_ttl_seconds)?;
     let issued = app
         .control_db(move |client| {
-            credentials::issue_authorized(
-                client,
-                &identity,
-                &request.principal,
-                request.expires_seconds,
-            )
+            credentials::issue_authorized(client, &identity, &request.principal, lifetime)
         })
         .await?;
     Ok(Json(json!({
         "credential_id": issued.credential_id,
         "principal": issued.principal,
         "token": issued.token,
+        "expires_at": issued.expires_at,
     })))
 }
 
@@ -3451,6 +3515,11 @@ pub(crate) async fn serve(token: String) -> anyhow::Result<()> {
         gateway_id: std::env::var("DUCKFLEET_POD_UID")
             .unwrap_or_else(|_| Uuid::new_v4().to_string()),
         gateway_epoch: Uuid::new_v4(),
+        credential_ttl_seconds: crate::configured_limit(
+            "DUCKFLEET_CREDENTIAL_TTL_SECONDS",
+            86400,
+            i32::MAX as usize,
+        )? as i64,
         recover_sibling_routes: std::env::var("DUCKFLEET_HIGH_AVAILABILITY").as_deref()
             == Ok("true"),
         system,
@@ -3812,6 +3881,31 @@ mod tests {
         assert_eq!(refused.0, failure::CAPACITY);
     }
 
+    #[test]
+    fn mint_uses_namespace_default_unless_an_explicit_lifetime_is_selected() {
+        for (body, expected) in [
+            (json!({"principal":"user"}), Some(7200)),
+            (json!({"principal":"user","expires_seconds":7}), Some(7)),
+            (
+                json!({"principal":"svc","non_expiring_service_account":true}),
+                None,
+            ),
+        ] {
+            let request: MintRequest = serde_json::from_value(body).unwrap();
+            assert_eq!(request.lifetime(7200).unwrap(), expected);
+        }
+        for body in [
+            json!({"principal":"user","expires_seconds":0}),
+            json!({"principal":"svc","expires_seconds":1,"non_expiring_service_account":true}),
+        ] {
+            assert!(
+                serde_json::from_value::<MintRequest>(body)
+                    .unwrap()
+                    .lifetime(7200)
+                    .is_err()
+            );
+        }
+    }
     fn test_gateway(endpoints: Vec<String>) -> Gateway {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let token: Arc<str> = "test-gateway-token".into();
@@ -3828,6 +3922,7 @@ mod tests {
             gateway_id: "test-gateway".into(),
             gateway_epoch: Uuid::new_v4(),
             recover_sibling_routes: false,
+            credential_ttl_seconds: 86400,
             system: crate::system_query::Service::new(
                 dsn,
                 token.clone(),

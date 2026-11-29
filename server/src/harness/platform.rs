@@ -231,6 +231,9 @@ pub(super) fn remove_job_fixture_schema(client: &mut Client) -> Result<()> {
     let current: i32 = client
         .query_one("SELECT MAX(version) FROM platform_schema_migrations", &[])?
         .get(0);
+    if current >= 16 {
+        client.batch_execute("ALTER TABLE credentials DROP COLUMN last_used_at; DELETE FROM platform_schema_migrations WHERE version=16;")?;
+    }
     if current >= 15 {
         client.batch_execute("ALTER TABLE query_jobs DROP COLUMN engine_failure_kind; ALTER TABLE query_history DROP COLUMN engine_error_class; DELETE FROM platform_schema_migrations WHERE version=15;")?;
     }

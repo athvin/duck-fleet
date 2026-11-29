@@ -175,7 +175,7 @@ seccompProfile:
 {{- toJson $config -}}
 {{- end -}}
 {{/* Runtime exact-version checks remain authoritative; this marks rollout intent. */}}
-{{- define "duckfleet.platformSchema" -}}15{{- end -}}
+{{- define "duckfleet.platformSchema" -}}16{{- end -}}
 {{/* Supplied envelopes are complete (JSON schema); each pool remains inside the
 operator envelope. Defaults may exceed it because omitted request options clip. */}}
 {{- define "duckfleet.validateJobLimits" -}}
