@@ -174,7 +174,7 @@ results. Test artifacts and the last 500 query records are written under
 select * from {{ ref('stg_orders') }}
 ```
 
-Naming any of `cpu`, `memory`, or `disk` under `meta.platform` asks for an
+Naming `cpu`, `memory`, or `disk` under `meta.platform` without a pool asks for an
 **isolated pod** of exactly that size — used by this model alone and removed when
 it finishes. A model that names none runs on the shared **persistent** tier, the
 default. Defaults can be set under
@@ -184,13 +184,11 @@ workload attribution — tags never size compute.
 
 To choose a size from evidence rather than by guessing, `duckfleet advise query <id>` or `duckfleet advise model <dbt-node-id>` reads retained history and profiles. It reports whether queueing, isolated startup, memory/spill, or CPU dominates, then suggests one explicit rerun. It is read-only and never changes compute; see the [advice guide](docs/cli.md#compute-advice-from-observed-evidence).
 
-The pinned `athvin/dbt` adapter release `duckfleet-v0.1.7` forwards only resource
-selection (`cpu`, `memory`, `disk`); it silently drops `mode` and `pool` metadata.
-Use the HTTP API or CLI for explicit pool selection. Adding these fields to dbt
-models does not enable the feature: a coordinated follow-up in
-[the adapter repository](https://github.com/athvin/dbt) must validate and forward
-them, test model/hook session affinity, and publish a new pinned release. Existing
-dbt configurations keep their resource-based isolation behavior.
+With the DuckFleet v0.1.10 adapter, a model can select a named persistent pool
+using `meta.platform.pool`. For example, `{pool: interactive, cpu: 1, memory: 1Gi}`
+requests a worker in the configured `interactive` pool that meets the minimum
+size. Its pre-hooks, model statements and post-hooks share the same session.
+[Placement examples and measured trials](docs/named-pools/README.md) · [Adapter release](https://github.com/athvin/dbt/releases/tag/duckfleet-v0.1.10)
 
 `cpu` is an integer; `memory` and `disk` are binary quantities such as `2Gi` or
 `512Mi`. Memory is the container cap. On an isolated pod DuckDB's `memory_limit` is
