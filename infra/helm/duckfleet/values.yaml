@@ -291,3 +291,6 @@ isolatedCompute:
   # asserts these cover the cluster's real endpoints before a release is applied.
   apiServerCidrs: []
   apiServerPorts: [443]
+
+# Run the sixteen-model accounting benchmark in the AWS harness.
+harnessFanAccounting: false

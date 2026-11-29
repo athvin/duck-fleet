@@ -111,6 +111,7 @@ pub(crate) fn expired_workers(client: &mut Client, prefix: &str) -> Result<Vec<S
 }
 
 pub(crate) struct LiveOwner {
+    pub group_pod_uid: Option<String>,
     pub worker_id: String,
     pub principal_id: Option<String>,
     pub placement: Value,
@@ -132,12 +133,13 @@ pub(crate) fn live_owner(
     session_id: Uuid,
 ) -> Result<Option<LiveOwner>, ApiError> {
     let row = client.query_opt(
-        "SELECT g.worker_id,g.worker_boot_id,g.principal_id,g.placement,q.operation FROM gateway_sessions g
+        "SELECT g.worker_id,g.worker_boot_id,g.principal_id,g.placement,q.operation,(SELECT a.pod_uid FROM compute_group_members m JOIN compute_groups a ON m.generation=a.generation WHERE m.session_id=g.session_id) FROM gateway_sessions g
          JOIN queue_sessions q ON q.session_id=g.session_id
          WHERE g.session_id=$1 AND g.lease_until>now()",
         &[&session_id.to_string()],
     ).map_err(|_| ApiError::internal())?;
     Ok(row.map(|row| LiveOwner {
+        group_pod_uid: row.get(5),
         worker_id: row.get(0),
         principal_id: row.get(2),
         placement: serde_json::from_str(row.get(3)).unwrap_or(Value::Null),

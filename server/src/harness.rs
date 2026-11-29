@@ -19,16 +19,19 @@ use serde_json::{Value, json};
 
 use crate::client::{self, Client, RemoteConnection, RemoteError};
 
+mod accounting_trial;
 mod api_workflow;
 mod authentication;
 mod aws_harness;
 mod catalog_discovery;
 mod concurrency;
 mod engine_qualification;
+mod group_lifecycle;
 mod jobs;
 mod jobs_storage;
 mod metering;
 mod observability;
+mod package_tags;
 mod platform;
 mod pools;
 mod queue_lifecycle;
@@ -133,6 +136,8 @@ pub async fn run(args: Vec<String>) -> i32 {
         request_identity::ownership_loss(&ctx).await
     } else if has("--dbt-isolated") {
         dbt_isolated_checks(&ctx).await
+    } else if has("--dbt-package-tags") {
+        package_tags::check(&ctx).await
     } else if has("--cold-start") {
         cold_start_checks(&ctx).await
     } else if has("--maintenance") {
@@ -556,6 +561,7 @@ async fn isolated_session(ctx: &Ctx, compute: Value) -> anyhow::Result<(RemoteCo
 }
 
 async fn isolated_checks(ctx: &Ctx) -> anyhow::Result<()> {
+    group_lifecycle::exercise(ctx).await?;
     let compute = json!({"cpu": 1, "memory": "768Mi"});
     let (mut connection, placement) = isolated_session(ctx, compute.clone()).await?;
     let pod = placement["worker_id"]

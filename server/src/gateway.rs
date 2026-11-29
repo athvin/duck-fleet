@@ -46,7 +46,14 @@ enum Cleanup {
     Idle,
 }
 
+struct SessionAllocation {
+    open_span: Uuid,
+    reused: Option<(String, String)>,
+    group_generation: Option<Uuid>,
+}
+
 struct Route {
+    grouped: bool,
     endpoint: String,
     touched: Instant,
     /// Immutable workload ownership; observation grants never transfer a session.
@@ -464,6 +471,7 @@ pub(crate) struct Gateway {
     pools_file: Option<Arc<PathBuf>>,
     publishing: Arc<Mutex<()>>,
     controls: Arc<Semaphore>,
+    group_waiters: Arc<Semaphore>,
     artifact_store: Option<crate::artifacts::Store>,
     result_slots: Arc<Semaphore>,
     dispatcher_owner: Uuid,
@@ -1150,6 +1158,7 @@ impl Gateway {
                 "unknown or expired session",
             ));
         };
+        let grouped = owner.group_pod_uid.is_some();
         let worker_id = owner.worker_id;
         let owner_id = owner.principal_id;
         let placement: Placement =
@@ -1163,7 +1172,7 @@ impl Gateway {
                 .ok_or_else(|| {
                     ApiError::new(failure::SESSION_LOST, "isolated worker is not configured")
                 })?
-                .endpoint(&worker_id)
+                .endpoint(&worker_id, owner.group_pod_uid.as_deref())
                 .await?
         } else {
             registry
@@ -1188,6 +1197,7 @@ impl Gateway {
         self.routes.lock().await.insert(
             id,
             Route {
+                grouped,
                 endpoint,
                 touched: Instant::now(),
                 owner_id,
@@ -1247,7 +1257,7 @@ impl Gateway {
         identity: &Identity,
     ) -> Result<(String, InFlight), ApiError> {
         self.ensure_route(id, identity).await?;
-        let (owner, placement, operation) = self
+        let (owner, placement, operation, grouped) = self
             .routes
             .lock()
             .await
@@ -1258,11 +1268,22 @@ impl Gateway {
                     route.owner_id.clone(),
                     route.placement.clone(),
                     route.operation.clone(),
+                    route.grouped,
                 )
             })
             .ok_or_else(|| ApiError::new(failure::UNKNOWN_SESSION, "unknown or expired session"))?;
         self.authorize_owned_execution(identity, owner, &placement, &operation)
             .await?;
+        if grouped
+            && !self
+                .control_db(move |db| crate::compute_groups::live_session(db, id))
+                .await?
+        {
+            return Err(ApiError::new(
+                failure::UNKNOWN_SESSION,
+                "compute group lease expired",
+            ));
+        }
         let mut routes = self.routes.lock().await;
         let route = routes
             .get_mut(&id)
@@ -1332,11 +1353,21 @@ impl Gateway {
             worker.open_sessions = worker.open_sessions.saturating_sub(1);
         }
         let pod = route.pod;
+        let grouped = route.grouped;
         let gateway_id = self.gateway_id.clone();
         let epoch = self.gateway_epoch;
         let _ = self
             .control_db(move |db| crate::ownership::close(db, id, &gateway_id, epoch))
             .await;
+        if grouped {
+            if let Err(error) = self
+                .control_db(move |db| crate::compute_groups::closed(db, id))
+                .await
+            {
+                tracing::warn!(%id,kind=error.0.kind,"group member close will be recovered at lease expiry");
+            }
+            return None;
+        }
         pod
     }
 
@@ -1522,6 +1553,7 @@ impl Gateway {
         let id = lifecycle_id.to_owned();
         let kind = failure_kind.map(str::to_owned);
         self.control_db(move |db| {
+            crate::compute_groups::retiring(db, &id)?;
             crate::compute_history::confirmed_absent(db, &id, kind.as_deref())?;
             crate::compute_lifecycle::finish(db, &id, kind.as_deref())
         })
@@ -1538,7 +1570,16 @@ impl Gateway {
             .await
             .entry(pod.clone())
             .or_insert_with(Instant::now);
-        if isolation.stop_confirmed(&pod).await && self.finish_lifecycle(&pod, None).await {
+        let name = pod.clone();
+        let confirmed = match self
+            .control_db(move |db| crate::compute_groups::retiring(db, &name))
+            .await
+        {
+            Ok(Some((_, false))) | Err(_) => return,
+            Ok(Some((Some(uid), true))) => isolation.stop_job_confirmed(&pod, Some(&uid)).await,
+            Ok(Some((None, true))) | Ok(None) => isolation.stop_confirmed(&pod).await,
+        };
+        if confirmed && self.finish_lifecycle(&pod, None).await {
             self.recover_retired(pod).await;
         }
     }
@@ -1652,6 +1693,18 @@ impl Gateway {
         }
     }
 
+    async fn expire_groups(&self) {
+        if self.isolation.is_none() {
+            return;
+        }
+        if let Ok(pods) = self.control_db(crate::compute_groups::expired).await {
+            let mut retired = self.retired_pods.lock().await;
+            for pod in pods {
+                retired.entry(pod).or_insert_with(Instant::now);
+            }
+        }
+    }
+
     async fn retry_retired(&self) {
         let pods = {
             let mut retired = self.retired_pods.lock().await;
@@ -1708,11 +1761,13 @@ impl Gateway {
         let app = self.clone();
         let identity = identity.clone();
         let (sender, receiver) = tokio::sync::oneshot::channel();
+        let disconnected = tokio_util::sync::CancellationToken::new();
+        let _caller = disconnected.clone().drop_guard();
         // The client may disconnect while Kubernetes is placing the pod. Complete
         // the durable open and retire an undelivered session through normal cleanup.
         tokio::spawn(async move {
             let result = app
-                .open_operation_inner(request, &identity, operation)
+                .open_operation_inner(request, &identity, operation, disconnected)
                 .await;
             if let Err(Ok(SessionOutcome::Opened { id, .. })) = sender.send(result) {
                 app.close_internal(id).await;
@@ -1726,6 +1781,7 @@ impl Gateway {
         request: SessionRequest,
         identity: &Identity,
         operation: TrustedOperation,
+        disconnected: tokio_util::sync::CancellationToken,
     ) -> Result<SessionOutcome, ApiError> {
         if self.draining.load(Ordering::Acquire) {
             return Err(draining_refusal());
@@ -1756,38 +1812,92 @@ impl Gateway {
             .map(|pool| format!("persistent:{pool}"))
             .unwrap_or_else(|| "isolated".into());
         let isolated = placement.mode == Mode::Isolated;
-        if isolated {
-            let actor = access.actor.clone();
-            let resources = placement.resources;
-            let context = request.context.clone();
-            let tags = request.tags.clone();
-            let owner = self.isolation.as_ref().map(|isolation| {
-                let (pod, uid) = isolation.gateway_owner();
-                (
-                    pod.to_owned(),
-                    uid.to_owned(),
-                    self.gateway_epoch.to_string(),
-                )
-            });
-            self.control_db(move |db| {
-                let mut tx = db.transaction().map_err(|_| ApiError::internal())?;
-                crate::compute_history::begin(
-                    &mut tx,
-                    &format!("{}{open_span}", crate::isolated::PREFIX),
-                    &open_span.to_string(),
-                    &actor,
-                    resources,
-                    &context,
-                    &tags,
-                )?;
-                if let Some((pod,uid,epoch)) = owner {
-                    tx.execute("UPDATE compute_history SET gateway_pod=$2,gateway_uid=$3,gateway_epoch=$4 WHERE open_span_id=$1",
-                        &[&open_span.to_string(),&pod,&uid,&epoch]).map_err(|_|ApiError::internal())?;
-                }
-                tx.commit().map_err(|_|ApiError::internal())
-            })
-            .await?;
+        let member = crate::compute_groups::Member::from_context(&request.context)?;
+        if member.is_some() && (!isolated || !matches!(operation, TrustedOperation::Sql)) {
+            return Err(ApiError::bad(
+                "compute groups require an isolated SQL session",
+            ));
         }
+        let group_waiter = member
+            .as_ref()
+            .map(|_| {
+                self.group_waiters.try_acquire().map_err(|_| {
+                    ApiError::new(failure::CAPACITY, "compute group admission queue is full")
+                })
+            })
+            .transpose()?;
+        let mut reused = None;
+        let deadline = Instant::now()
+            + self
+                .isolation
+                .as_ref()
+                .map(|i| i.queue_wait())
+                .unwrap_or_default();
+        if isolated {
+            loop {
+                if member.is_some() && disconnected.is_cancelled() {
+                    return Err(ApiError::new(
+                        failure::CANCELED,
+                        "caller left before group admission",
+                    ));
+                }
+                let actor = access.actor.clone();
+                let resources = placement.resources;
+                let shape = placement.clone();
+                let context = request.context.clone();
+                let tags = request.tags.clone();
+                let member = member.clone();
+                let owner = self.isolation.as_ref().map(|isolation| {
+                    let (pod, uid) = isolation.gateway_owner();
+                    (
+                        pod.to_owned(),
+                        uid.to_owned(),
+                        self.gateway_epoch.to_string(),
+                    )
+                });
+                let admission = self.control_db(move |db| {
+                    use crate::compute_groups::Admission;
+                    let mut tx = db.transaction().map_err(|_| ApiError::internal())?;
+                    let admission = if let Some(m) = &member {
+                        crate::compute_groups::admit(&mut tx,&actor,m,&shape,open_span,&serde_json::to_string(&tags).map_err(|_|ApiError::internal())?)?
+                    } else { Admission::Start(format!("{}{open_span}",crate::isolated::PREFIX)) };
+                    if let Admission::Start(name) = &admission {
+                        crate::compute_history::begin(&mut tx,name,&open_span.to_string(),&actor,resources,&context,&tags)?;
+                        if let Some((pod,uid,epoch)) = owner {
+                            tx.execute("UPDATE compute_history SET gateway_pod=$2,gateway_uid=$3,gateway_epoch=$4 WHERE open_span_id=$1",
+                                &[&open_span.to_string(),&pod,&uid,&epoch]).map_err(|_|ApiError::internal())?;
+                        }
+                        if let Some(m) = member {
+                            tx.execute("UPDATE compute_history SET group_generation=$2,group_name=$3,model_id=NULL,tags='{}' WHERE open_span_id=$1",&[&open_span.to_string(),&m.generation.to_string(),&m.group]).map_err(|_|ApiError::internal())?;
+                        }
+                    }
+                    tx.commit().map_err(|_|ApiError::internal())?;
+                    Ok(admission)
+                }).await?;
+                match admission {
+                    crate::compute_groups::Admission::Start(_) => break,
+                    crate::compute_groups::Admission::Reuse { pod, uid } => {
+                        reused = Some((pod, uid));
+                        break;
+                    }
+                    crate::compute_groups::Admission::Busy if Instant::now() >= deadline => {
+                        return Err(ApiError::new(
+                            failure::CAPACITY,
+                            "compute group already has an active member and its queue deadline elapsed",
+                        ));
+                    }
+                    crate::compute_groups::Admission::Busy => {
+                        tokio::select! {
+                            _ = disconnected.cancelled() => return Err(ApiError::new(
+                                failure::CANCELED, "caller left before group admission"
+                            )),
+                            _ = tokio::time::sleep(Duration::from_millis(250)) => {}
+                        }
+                    }
+                }
+            }
+        }
+        drop(group_waiter);
         let started = Instant::now();
         if let Err(error) = self
             .control_db(move |db| {
@@ -1798,9 +1908,25 @@ impl Gateway {
         {
             tracing::warn!(%open_span, kind=error.0.kind, "could not persist session open start; gateway timing remains unavailable");
         }
+        let grouped = member.is_some();
         let result = self
-            .open_resolved(request, identity, registry, placement, operation, open_span)
+            .open_resolved(
+                request,
+                identity,
+                registry,
+                placement,
+                operation,
+                SessionAllocation {
+                    open_span,
+                    reused,
+                    group_generation: member.as_ref().map(|m| m.generation),
+                },
+            )
             .await;
+        if grouped && !matches!(&result, Ok(SessionOutcome::Opened { .. })) {
+            self.control_db(move |db| crate::compute_groups::fence_open(db, open_span))
+                .await?;
+        }
         let session_id = match &result {
             Ok(SessionOutcome::Opened { id, .. }) => Some(*id),
             _ => None,
@@ -1858,8 +1984,14 @@ impl Gateway {
         registry: Arc<PoolRegistry>,
         placement: Placement,
         operation: TrustedOperation,
-        open_span: Uuid,
+        allocation: SessionAllocation,
     ) -> Result<SessionOutcome, ApiError> {
+        let SessionAllocation {
+            open_span,
+            reused,
+            group_generation,
+        } = allocation;
+        let grouped = group_generation.is_some();
         // Body extraction may have outlived authentication. Refuse before spending
         // resources on isolated provisioning, then check again before worker open.
         let access = self
@@ -1898,36 +2030,51 @@ impl Gateway {
                     .isolation
                     .as_ref()
                     .ok_or_else(crate::compute::unavailable)?;
-                let lifecycle_id = format!("{}{open_span}", crate::isolated::PREFIX);
-                let principal_id = access.actor.principal_id.clone();
-                let reservation_id = lifecycle_id.clone();
-                let rate = self.rate.clone();
-                self.control_db(move |db| {
-                    let mut tx = db.transaction().map_err(|_| ApiError::internal())?;
-                    crate::compute_lifecycle::reserve(
-                        &mut tx,
-                        &reservation_id,
-                        principal_id.as_deref(),
-                        "isolated",
-                        placement.resources,
-                    )?;
-                    crate::compute_history::provisioning(&mut tx, &reservation_id, &rate)?;
-                    tx.commit().map_err(|_| ApiError::internal())
-                })
-                .await?;
-                let started = match isolation
-                    .start(
-                        placement.resources,
-                        open_span,
-                        placement.authority,
-                        |event| self.observe_pod(&lifecycle_id, event),
-                    )
-                    .await
-                {
-                    Ok(started) => started,
-                    Err(error) => {
-                        self.release(Some(lifecycle_id)).await;
-                        return Err(error);
+                let started = if let Some((name, uid)) = reused {
+                    let endpoint = isolation.endpoint(&name, Some(&uid)).await?;
+                    crate::isolated::Pod { name, endpoint }
+                } else {
+                    let lifecycle_id = format!("{}{open_span}", crate::isolated::PREFIX);
+                    let principal_id = access.actor.principal_id.clone();
+                    let reservation_id = lifecycle_id.clone();
+                    let rate = self.rate.clone();
+                    self.control_db(move |db| {
+                        let mut tx = db.transaction().map_err(|_| ApiError::internal())?;
+                        crate::compute_lifecycle::reserve(
+                            &mut tx,
+                            &reservation_id,
+                            principal_id.as_deref(),
+                            "isolated",
+                            placement.resources,
+                        )?;
+                        crate::compute_history::provisioning(&mut tx, &reservation_id, &rate)?;
+                        tx.commit().map_err(|_| ApiError::internal())
+                    })
+                    .await?;
+                    match isolation
+                        .start(
+                            placement.resources,
+                            open_span,
+                            placement.authority,
+                            group_generation,
+                            |uid| async move {
+                                if grouped {
+                                    self.control_db(move |db| {
+                                        crate::compute_groups::creation(db, open_span, uid)
+                                    })
+                                    .await?;
+                                }
+                                Ok(())
+                            },
+                            |event| self.observe_pod(&lifecycle_id, event),
+                        )
+                        .await
+                    {
+                        Ok(started) => started,
+                        Err(error) => {
+                            self.release(Some(lifecycle_id)).await;
+                            return Err(error);
+                        }
                     }
                 };
                 // From here a session pod exists, so every exit below releases it. The
@@ -2006,6 +2153,9 @@ impl Gateway {
             let registration = self
                 .control_db(move |db| {
                     let mut tx = db.transaction().map_err(|_| ApiError::internal())?;
+                    if grouped {
+                        crate::compute_groups::opened(&mut tx, open_span, id)?;
+                    }
                     if placement_json["mode"] == "isolated" {
                         crate::compute_history::outcome(
                             &mut tx,
@@ -2040,6 +2190,7 @@ impl Gateway {
         self.routes.lock().await.insert(
             id,
             Route {
+                grouped,
                 endpoint: endpoint.clone(),
                 touched: Instant::now(),
                 owner_id: owner_principal,
@@ -2056,6 +2207,116 @@ impl Gateway {
         );
         Ok(SessionOutcome::Opened { endpoint, id, info })
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupDeclaration {
+    invocation_id: Uuid,
+    name: String,
+    compute: crate::compute::ComputeRequest,
+    #[serde(default)]
+    minimum: crate::compute::ComputeRequest,
+}
+
+async fn declare_group(
+    State(app): State<Gateway>,
+    Extension(identity): Extension<Identity>,
+    Json(request): Json<GroupDeclaration>,
+) -> Result<Json<Value>, ApiError> {
+    let isolation = app
+        .isolation
+        .as_ref()
+        .ok_or_else(crate::compute::unavailable)?;
+    let authority = if identity.kind == ActorKind::Named {
+        let actor = identity.clone();
+        app.control_db(move |db| authz::execution_authority(db, &actor))
+            .await?
+    } else {
+        Authority::Writer
+    };
+    let placement = app.registry().resolve_for(&request.compute, authority)?;
+    if placement.mode != Mode::Isolated {
+        return Err(ApiError::bad("a compute group requires isolated resources"));
+    }
+    if request.minimum.pool.is_some() || request.minimum.mode.is_some() {
+        return Err(ApiError::bad(
+            "a group member cannot select a separate pool or mode",
+        ));
+    }
+    let minimum_request = crate::compute::ComputeRequest {
+        mode: Some(Mode::Persistent),
+        ..request.minimum
+    };
+    let crate::compute::Selection::Persistent { minimum, .. } = minimum_request.selection()? else {
+        return Err(ApiError::internal());
+    };
+    if !minimum.satisfied_by(placement.resources) {
+        return Err(ApiError::bad(
+            "member CPU, memory or disk exceeds the declared compute group size",
+        ));
+    }
+    let access = app
+        .authorize_execution(
+            &identity,
+            &identity.principal,
+            &placement,
+            &TrustedOperation::Sql,
+        )
+        .await?;
+    isolation.admit_group(placement.resources)?;
+    let generation = app
+        .control_db(move |db| {
+            crate::compute_groups::declare(
+                db,
+                &access.actor,
+                request.invocation_id,
+                &request.name,
+                &placement,
+            )
+        })
+        .await?;
+    Ok(Json(
+        json!({"generation":generation,"expires_in_seconds":60}),
+    ))
+}
+
+async fn change_group(
+    app: Gateway,
+    identity: Identity,
+    generation: Uuid,
+    release: bool,
+) -> Result<StatusCode, ApiError> {
+    app.control_db(move |db| {
+        let mut tx = db.transaction().map_err(|_| ApiError::internal())?;
+        let access = authz::resolve_in(&mut tx, &identity)?;
+        if !release {
+            let placement = crate::compute_groups::placement(&mut tx, &access.actor, generation)?;
+            access.require_execution(
+                access.actor.principal_id.as_deref(),
+                &placement,
+                &TrustedOperation::Sql,
+            )?;
+        }
+        crate::compute_groups::update_lease(&mut tx, &access.actor, generation, release)?;
+        tx.commit().map_err(|_| ApiError::internal())
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn renew_group(
+    State(app): State<Gateway>,
+    Extension(identity): Extension<Identity>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    change_group(app, identity, id, false).await
+}
+async fn release_group(
+    State(app): State<Gateway>,
+    Extension(identity): Extension<Identity>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    change_group(app, identity, id, true).await
 }
 
 async fn open(
@@ -3209,6 +3470,7 @@ pub(crate) async fn serve(token: String) -> anyhow::Result<()> {
         pools_file: pools_file.map(Arc::new),
         publishing: Arc::new(Mutex::new(())),
         controls: Arc::new(Semaphore::new(8)),
+        group_waiters: Arc::new(Semaphore::new(max_sessions)),
         artifact_store: crate::artifacts::StoreConfig::from_env()?
             .map(|c| c.build())
             .transpose()?,
@@ -3303,6 +3565,11 @@ pub(crate) async fn serve(token: String) -> anyhow::Result<()> {
         .route("/v1/requests/{id}", get(request_detail))
         .route("/v1/requests/{id}/cancel", post(request_cancel))
         .route("/v1/usage", get(usage_events))
+        .route("/v1/compute-groups", post(declare_group))
+        .route(
+            "/v1/compute-groups/{id}",
+            post(renew_group).delete(release_group),
+        )
         .route("/v1/budget", get(budget).put(set_budget))
         .route("/v1/workers", get(workers))
         .route("/v1/compute", get(compute_report))
@@ -3362,6 +3629,7 @@ pub(crate) async fn serve(token: String) -> anyhow::Result<()> {
             tokio::join!(
                 cleanup.expire(),
                 cleanup.retry_retired(),
+                cleanup.expire_groups(),
                 cleanup.recover_expired(),
                 cleanup.reconcile_job_pods()
             );
@@ -3592,6 +3860,7 @@ mod tests {
             pools_file: None,
             publishing: Arc::new(Mutex::new(())),
             controls: Arc::new(Semaphore::new(8)),
+            group_waiters: Arc::new(Semaphore::new(64)),
             artifact_store: None,
             result_slots: Arc::new(Semaphore::new(2)),
             dispatcher_owner: Uuid::new_v4(),
@@ -4024,6 +4293,7 @@ mod tests {
         app.routes.lock().await.insert(
             id,
             Route {
+                grouped: false,
                 endpoint,
                 owner_id: None,
                 placement: app
