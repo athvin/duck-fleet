@@ -134,6 +134,8 @@ pub(crate) enum ColumnId {
     ObservedAt,
     AccountingStartedAt,
     PodName,
+    GroupName,
+    GroupMembers,
     ObservationSource,
     RequestedAt,
     PodCreatedAt,
@@ -158,6 +160,24 @@ impl ColumnId {
                 sensitivity: Sensitivity::Metadata,
                 units: None,
                 description: "Source of lifecycle timestamps. Kubernetes records pod transitions. Historical worker_lifecycle rows have worker readiness and retirement times.",
+            },
+            Self::GroupName => ColumnDef {
+                id: self,
+                name: "group_name",
+                ty: SystemType::Utf8,
+                nullable: true,
+                sensitivity: Sensitivity::Sql,
+                units: None,
+                description: "Declared dbt compute group for this pod or member statement.",
+            },
+            Self::GroupMembers => ColumnDef {
+                id: self,
+                name: "group_members",
+                ty: SystemType::JsonText,
+                nullable: true,
+                sensitivity: Sensitivity::Sql,
+                units: None,
+                description: "Member node, session, tags and open/close times in this physical allocation.",
             },
             Self::PodName => ColumnDef {
                 id: self,
@@ -1099,6 +1119,7 @@ static RELATIONS: &[RelationDef] = &[
             QueryFingerprintVersion,
             NormalizationStatus,
             ModelId,
+            GroupName,
             InvocationId,
             ModelRunId,
             SqlText,
@@ -1230,6 +1251,8 @@ static RELATIONS: &[RelationDef] = &[
             RequestId,
             SessionId,
             PodName,
+            GroupName,
+            GroupMembers,
             ObservationSource,
             NamespaceId,
             OwnerPrincipalId,
@@ -1699,6 +1722,15 @@ impl AuthorizedSource {
                 } else {
                     request
                 }
+            ),
+            GroupName if self.relation == Relation::History => format!(
+                "(SELECT g.group_name FROM {} m JOIN {} g USING(generation) WHERE m.session_id=b.session_id)",
+                self.schema.table("compute_group_members"),
+                self.schema.table("compute_groups")
+            ),
+            GroupMembers => format!(
+                "(SELECT json_agg(json_build_object('model_id',m.model_id,'session_id',m.session_id,'tags',m.tags::json,'opened_at',m.opened_at,'closed_at',m.closed_at) ORDER BY m.opened_at,m.open_span_id)::text FROM {} m WHERE m.generation=b.group_generation)",
+                self.schema.table("compute_group_members")
             ),
             OpenSpanId => "b.open_span_id".into(),
             SqlText => "b.sql".into(),

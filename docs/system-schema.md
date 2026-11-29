@@ -340,3 +340,10 @@ provisioning to install the gateway spill limit, migrate to schema 4, and restar
 compute. Runtime roles cannot repair their own grants or raise the spill limit.
 System SQL reuses those constrained roles; no owner connection or raw platform
 DSN is exposed to SQL users.
+
+For a grouped dbt invocation, compute history has one physical row per pod.
+The SQL-visible `group_name` identifies its group. `group_members` lists each
+member's dbt node, session, tags, open time and close time. Query history has
+one row per member statement, with its worker ID and group name. The group's
+compute row supplies its one reserved-time charge. Member statements continue
+to contribute their individual engine-time charges.

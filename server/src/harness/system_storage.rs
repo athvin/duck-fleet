@@ -20,6 +20,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 use uuid::Uuid;
+#[path = "group_storage.rs"]
+mod group_storage;
 #[path = "system_admission.rs"]
 mod system_admission;
 #[path = "system_auth.rs"]
@@ -705,6 +707,7 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     let engine_spend: i64 = admin
         .query_one("SELECT spent_micro_usd FROM budget", &[])?
         .get(0);
+    group_storage::check(&mut gateway, &alice_access.actor, &bob_access.actor)?;
     compute_history_checks(
         &mut gateway,
         schema,
