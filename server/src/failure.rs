@@ -210,6 +210,13 @@ pub(crate) const INVALID_RETRY: Failure = Failure {
     http: StatusCode::BAD_REQUEST,
 };
 
+pub(crate) const AUTH_THROTTLED: Failure = Failure {
+    status: None,
+    kind: "auth_throttled",
+    retry_safe: false,
+    http: StatusCode::TOO_MANY_REQUESTS,
+};
+
 /// Rejected by a queue or session limit before any SQL ran, so the same request
 /// may be sent again once capacity frees up.
 pub(crate) const CAPACITY: Failure = Failure {

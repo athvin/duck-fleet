@@ -4,6 +4,7 @@ mod advise_dbt;
 mod artifacts;
 #[allow(dead_code)]
 mod audit;
+mod auth_failures;
 mod authz;
 mod autoscaling;
 mod bootstrap_token;

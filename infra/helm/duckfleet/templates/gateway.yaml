@@ -99,6 +99,9 @@ spec:
             {{- end }}
             {{- if .Values.exposure.enabled }}
             - {name: DUCKFLEET_PUBLIC_LISTENER, value: "true"}
+            {{- if .Values.exposure.loadBalancer.enabled }}
+            - {name: DUCKFLEET_AUTH_PROXY_CIDRS, value: {{ join "," .Values.exposure.loadBalancer.sourceCidrs | quote }}}
+            {{- end }}
             {{- end }}
             - {name: DUCKFLEET_TOKEN_FILE, value: /etc/duckfleet-recovery/token}
             {{- if .Values.isolatedCompute.enabled }}

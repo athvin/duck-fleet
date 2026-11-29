@@ -814,6 +814,7 @@ dependencies = [
  "duckdb",
  "duckfleet",
  "futures-util",
+ "ipnet",
  "object_store",
  "parquet",
  "postgres",
