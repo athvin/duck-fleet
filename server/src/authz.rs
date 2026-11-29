@@ -470,6 +470,25 @@ impl Access {
         }
     }
 
+    /// Largest isolated allocation allowed if the other two dimensions are kept.
+    /// Bootstrap has no principal ceiling. An empty matching grant set admits zero.
+    pub(crate) fn isolated_size_limit(&self, size: Resources, memory: bool) -> Option<u64> {
+        (self.actor.kind == ActorKind::Named).then(|| {
+            self.compute
+                .iter()
+                .filter(|grant| grant.mode == Mode::Isolated && grant.cpu >= size.cpu)
+                .filter_map(|grant| {
+                    if memory {
+                        (grant.disk_bytes >= size.disk_bytes).then_some(grant.memory_bytes)
+                    } else {
+                        (grant.memory_bytes >= size.memory_bytes).then_some(grant.disk_bytes)
+                    }
+                })
+                .max()
+                .unwrap_or(0)
+        })
+    }
+
     pub fn require_compute(&self, compute: &Value) -> Result<(), ApiError> {
         let asked = allocation(compute)?;
         if self.actor.kind != ActorKind::Named || self.compute.iter().any(|g| g.covers(&asked)) {

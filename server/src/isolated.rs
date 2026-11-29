@@ -88,7 +88,7 @@ pub(crate) struct Ceiling {
 }
 
 impl Ceiling {
-    fn from_env() -> anyhow::Result<Self> {
+    pub(crate) fn from_env() -> anyhow::Result<Self> {
         let cpu = match std::env::var("DUCKFLEET_ISOLATED_MAX_CPU") {
             Ok(text) if !text.trim().is_empty() => {
                 Some(text.trim().parse::<u16>().map_err(|_| {
