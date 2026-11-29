@@ -188,7 +188,7 @@ With the DuckFleet v0.1.10 adapter, a model can select a named persistent pool
 using `meta.platform.pool`. For example, `{pool: interactive, cpu: 1, memory: 1Gi}`
 requests a worker in the configured `interactive` pool that meets the minimum
 size. Its pre-hooks, model statements and post-hooks share the same session.
-[Placement examples and measured trials](docs/named-pools/README.md) · [Adapter release](https://github.com/athvin/dbt/releases/tag/duckfleet-v0.1.10)
+[Placement examples and measured trials](docs/named-pools/README.md) · [Adapter release](https://github.com/athvin/dbt/releases/tag/duckfleet-v0.1.12)
 
 `cpu` is an integer; `memory` and `disk` are binary quantities such as `2Gi` or
 `512Mi`. Memory is the container cap. On an isolated pod DuckDB's `memory_limit` is
