@@ -64,7 +64,8 @@ curl -sf -o /dev/null http://127.0.0.1:18080/healthz
   "${KUBE[@]}" get secret duckfleet-dev -o jsonpath='{.data.DUCKFLEET_TOKEN}' | base64 -d
   printf '\n'
 } > "$work/issuer"
-principal="demo-eks-$(cat /proc/sys/kernel/random/uuid)"
+trial_id=$(bash scripts/ops.sh random-id)
+principal="demo-eks-$trial_id"
 jq -nc --arg name "$principal" '{principal:$name,expires_seconds:7200}' | \
   curl -fsS --max-time 30 -H @"$work/issuer" -H 'Content-Type: application/json' --data-binary @- \
     "$url/v1/credentials" -o "$work/issued"
@@ -75,8 +76,7 @@ curl -fsS --max-time 30 -H @"$work/issuer" -H 'Content-Type: application/json' -
 
 case "$DUCKFLEET_DEMO_TRIAL" in
   fanout)
-    schema="demo_verify_${principal#demo-eks-}"
-    schema=${schema//-/}
+    schema="demo_verify_$trial_id"
     analyst timeout 6900 ./fanout ;;
   scale-*)
     analyst timeout 6900 ./verify --scale "${DUCKFLEET_DEMO_TRIAL#scale-}" --measure-storage ;;
