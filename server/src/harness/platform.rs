@@ -224,6 +224,61 @@ fn migration_failure(client: &mut Client) -> Result<()> {
     Ok(())
 }
 
+// Reverse the recent DDL in the generated fixture schema so the upgrade starts
+// with the same columns and migration markers as the installed release.
+fn remove_recent_fixture_migrations(client: &mut Client, current: i32, target: i32) -> Result<()> {
+    if current >= 15 && target < 15 {
+        client.batch_execute(
+            "ALTER TABLE query_jobs DROP COLUMN engine_failure_kind;
+            ALTER TABLE query_history DROP COLUMN engine_error_class;
+            DELETE FROM platform_schema_migrations WHERE version=15",
+        )?;
+    }
+    Ok(())
+}
+
+fn previous_version_upgrade(client: &mut Client) -> Result<()> {
+    let previous = platform::SCHEMA_VERSION - 1;
+    remove_recent_fixture_migrations(client, platform::SCHEMA_VERSION, previous)?;
+    let markers = |client: &mut Client| -> Result<Vec<(i32, String)>> {
+        Ok(client
+            .query(
+                "SELECT version, applied_at::text FROM platform_schema_migrations ORDER BY version",
+                &[],
+            )?
+            .iter()
+            .map(|row| (row.get(0), row.get(1)))
+            .collect())
+    };
+    let before = markers(client)?;
+    require(
+        before.last().map(|row| row.0) == Some(previous),
+        "fixture did not reconstruct previous schema",
+    )?;
+    let report = platform::migrate(client, &seed())?;
+    require(
+        report.applied && report.version == platform::SCHEMA_VERSION,
+        "previous schema upgrade did not apply",
+    )?;
+    let after = markers(client)?;
+    require(
+        after.len() == before.len() + 1
+            && after.starts_with(&before)
+            && after.last().map(|row| row.0) == Some(platform::SCHEMA_VERSION),
+        "adjacent upgrade did not preserve earlier migrations",
+    )?;
+    platform::check_schema(client)?;
+    require(
+        !platform::migrate(client, &seed())?.applied,
+        "repeat upgrade unexpectedly applied",
+    )?;
+    println!(
+        "PASS: previous platform schema {previous} upgrades to {} exactly once",
+        platform::SCHEMA_VERSION
+    );
+    Ok(())
+}
+
 /// This generated-schema fixture reconstructs the real schema-1 surface before
 /// testing upgrades. Merely deleting version markers leaves schema-2 DDL behind
 /// and does not represent any supported historical installation.
@@ -231,9 +286,7 @@ pub(super) fn remove_job_fixture_schema(client: &mut Client) -> Result<()> {
     let current: i32 = client
         .query_one("SELECT MAX(version) FROM platform_schema_migrations", &[])?
         .get(0);
-    if current >= 15 {
-        client.batch_execute("ALTER TABLE query_jobs DROP COLUMN engine_failure_kind; ALTER TABLE query_history DROP COLUMN engine_error_class; DELETE FROM platform_schema_migrations WHERE version=15;")?;
-    }
+    remove_recent_fixture_migrations(client, current, 4)?;
     if current >= 14 {
         client.batch_execute("DROP TABLE compute_group_members,compute_groups; ALTER TABLE compute_history DROP COLUMN group_name,DROP COLUMN group_generation; DELETE FROM platform_schema_migrations WHERE version=14;")?;
     }
@@ -625,6 +678,7 @@ fn checks_in_schema(client: &mut Client, config: &postgres::Config) -> Result<()
     migration_failure(client)?;
     platform::migrate(client, &seed())?;
     platform::check_schema(client)?;
+    previous_version_upgrade(client)?;
     let credential = crate::credentials::issue(client, "fixture-operator", None)?;
     let request = admit(client, "preserved-request", "preserved-worker")?;
     finish(client, &request, "preserved-worker")?;
