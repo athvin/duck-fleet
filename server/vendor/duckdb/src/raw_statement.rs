@@ -154,6 +154,10 @@ impl RawStatement {
         self.executed().column_index(name)
     }
 
+    pub(crate) fn write_effect(&self) -> Option<crate::WriteEffect> {
+        self.result.as_ref()?.write_effect(self.ptr)
+    }
+
     /// NOTE: if execute failed, we shouldn't call any other methods which depends on result
     pub fn execute(&mut self) -> Result<usize> {
         self.reset_result();

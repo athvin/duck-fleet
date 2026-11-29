@@ -427,3 +427,14 @@ Day boundaries are UTC. Recognized classes include `parser`, `binder`,
 `invalid_column`, `parameter_not_resolved`, `not_implemented`, `not_supported`,
 `fatal`, `sequence` and `settings`. An unrecognized SQL error returns `other`.
 An operation with no recorded engine error can have a null class.
+
+
+### Rows affected by a statement
+
+The `rows_inserted`, `rows_updated`, and `rows_deleted` columns count rows affected by
+a completed write inside its transaction. A later rollback can undo those changes.
+`result_rows` counts rows in the statement's result. For example, a CTAS that copies
+30 million rows returns one count row and records 30 million in `rows_inserted`.
+A MERGE records the number of rows routed to each action. Unused actions on a known
+write have zero counts. Reads, older history, and statements with an unknown write
+outcome have NULL counts. The same fields appear in query detail and `duckfleet history`.

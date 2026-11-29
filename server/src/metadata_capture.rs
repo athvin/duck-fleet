@@ -152,6 +152,24 @@ pub(crate) fn capture_metrics(value: &Value) -> ProfileMetrics {
         bytes_written: integer("total_bytes_written"),
     }
 }
+pub(crate) fn record_writes(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    writes: Option<duckdb::WriteCounts>,
+) -> anyhow::Result<()> {
+    if let Some(counts) = writes {
+        let (Ok(inserted), Ok(updated), Ok(deleted)) = (
+            i64::try_from(counts.inserted),
+            i64::try_from(counts.updated),
+            i64::try_from(counts.deleted),
+        ) else {
+            return Ok(());
+        };
+        tx.execute("UPDATE query_history SET rows_inserted=$2,rows_updated=$3,rows_deleted=$4 WHERE query_id=$1 AND rows_inserted IS NULL", &[&id,&inserted,&updated,&deleted])?;
+    }
+    Ok(())
+}
+
 pub(crate) fn record_metrics(
     tx: &mut Transaction<'_>,
     id: &str,

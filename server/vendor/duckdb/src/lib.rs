@@ -114,6 +114,8 @@ mod callback;
 mod column;
 mod config;
 mod engine_stream;
+mod write_effect;
+pub use write_effect::{WriteCounts, WriteEffect, WriteOperation};
 mod executed_result;
 mod inner_connection;
 mod params;

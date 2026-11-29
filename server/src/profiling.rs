@@ -16,6 +16,7 @@ pub(crate) struct Capture {
     pub status: &'static str,
     pub profile: Option<String>,
     pub metrics: String,
+    pub writes: Option<duckdb::WriteCounts>,
 }
 impl Capture {
     fn missing(status: &'static str) -> Self {
@@ -23,6 +24,7 @@ impl Capture {
             status,
             profile: None,
             metrics: "{}".into(),
+            writes: None,
         }
     }
 }
@@ -50,6 +52,10 @@ impl Profile {
             conn.execute_batch(&format!(
                 "SET enable_profiling='json'; SET profiling_output='{escaped}'; SET profiling_coverage='ALL';"
             ))?;
+        } else {
+            // Only collect the physical action and cardinality needed for writes.
+            // DuckDB keeps these on the connection and emits no profile file.
+            conn.execute_batch("CALL enable_profiling(['operator.name','operator.intermediate_rows','operator.extra_info'],format := 'no_output',coverage := 'all')")?;
         }
         Ok(Self {
             path,
@@ -105,6 +111,7 @@ impl Profile {
             },
             profile: self.sampled.then(|| value.to_string()),
             metrics: metrics.to_string(),
+            writes: None,
         }
     }
 }

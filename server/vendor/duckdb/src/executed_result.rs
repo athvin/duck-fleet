@@ -76,6 +76,10 @@ impl ExecutedResult {
         })
     }
 
+    pub(crate) fn write_effect(&self, statement: ffi::duckdb_prepared_statement) -> Option<crate::WriteEffect> {
+        unsafe { crate::write_effect::effect(statement, self.result.as_mut_ptr()) }
+    }
+
     pub(crate) fn row_count(&self) -> usize {
         unsafe { ffi::duckdb_row_count(self.result.as_mut_ptr()) as usize }
     }

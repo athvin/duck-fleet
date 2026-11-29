@@ -151,7 +151,7 @@ const _: () = {
 /// Drop frees the result without draining it or claiming successful completion.
 #[must_use]
 pub struct EngineStream<'stmt> {
-    _statement: &'stmt mut RawStatement,
+    statement: &'stmt mut RawStatement,
     ffi_schema: Option<FFI_ArrowSchema>,
     schema: Option<SchemaRef>,
     options: Option<ArrowOptions>,
@@ -182,7 +182,7 @@ impl<'stmt> EngineStream<'stmt> {
         };
         // No schema conversion may precede returning this completion evidence.
         Ok(Self {
-            _statement: statement,
+            statement,
             ffi_schema: None,
             schema: None,
             options: None,
@@ -196,6 +196,11 @@ impl<'stmt> EngineStream<'stmt> {
     /// The engine milestone observed so far, unaffected by delivery failures.
     pub fn completion(&self) -> EngineCompletion {
         self.completion
+    }
+
+    /// Read the executed write kind and changed-row count independently of Arrow delivery.
+    pub fn write_effect(&mut self) -> Option<crate::WriteEffect> {
+        unsafe { crate::write_effect::effect(self.statement.ptr(), &mut self.result.0) }
     }
 
     /// Import the schema and Arrow options from this executed result, not the

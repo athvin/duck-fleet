@@ -622,6 +622,7 @@ fn cancel_completion_fixture(
                 engine_started_at: Some(std::time::SystemTime::now()),
                 profile: None,
                 profile_status: "not_recorded",
+                writes: None,
                 metrics: &json!({}),
                 source: "fixture",
             }

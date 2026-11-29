@@ -95,6 +95,10 @@ impl Stream<'_> {
         self.inner.completion()
     }
 
+    pub fn write_effect(&mut self) -> Option<duckdb::WriteEffect> {
+        self.inner.write_effect()
+    }
+
     pub fn schema(&mut self) -> Result<SchemaRef, Error> {
         self.inner.schema().map_err(Error::Stream)
     }
@@ -157,6 +161,41 @@ mod tests {
 
     fn scalar(connection: &Connection, sql: &str) -> Result<i64> {
         Ok(connection.query_row(sql, [], |row| row.get(0))?)
+    }
+
+    #[test]
+    fn materialized_job_writes_are_known_before_arrow_delivery() -> Result<()> {
+        let connection = connection()?;
+        let mut create = prepare(
+            &connection,
+            "CREATE TABLE job_data AS SELECT i FROM range(12) s(i)",
+        )?;
+        let mut stream = create.start([], limits())?;
+        ensure!(stream.completion() == EngineCompletion::Succeeded);
+        ensure!(
+            stream
+                .write_effect()
+                .and_then(|effect| effect.counts(&connection, None))
+                .context("CTAS count")?
+                .inserted
+                == 12
+        );
+        drop(stream);
+        let mut update = prepare(
+            &connection,
+            "UPDATE job_data SET i=i+1 WHERE i<3 RETURNING i",
+        )?;
+        let mut stream = update.start([], limits())?;
+        ensure!(stream.completion() == EngineCompletion::Succeeded);
+        ensure!(
+            stream
+                .write_effect()
+                .and_then(|effect| effect.counts(&connection, None))
+                .context("UPDATE RETURNING count")?
+                .updated
+                == 3
+        );
+        Ok(())
     }
 
     #[test]
