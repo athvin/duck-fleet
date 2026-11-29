@@ -3,7 +3,7 @@ use crate::sql_limits::CheckedTokens;
 use sqlparser::{
     ast::{SetExpr, Statement, TableFactor},
     keywords::Keyword,
-    tokenizer::Token,
+    tokenizer::{Token, TokenWithSpan},
 };
 
 pub(crate) const HOUSEKEEPING_SQL: &str =
@@ -22,6 +22,57 @@ pub(crate) const TYPES: &[&str] = &[
     "session_setting",
     "other",
 ];
+
+/// Identify an ordinary CTAS header when only the query body's AST is too
+/// expensive. The caller has already checked bytes, tokens and balanced nesting.
+pub(crate) fn classify_flat(tokens: &[TokenWithSpan]) -> &'static str {
+    let tokens = match tokens.split_last() {
+        Some((last, rest)) if last.token == Token::SemiColon => rest,
+        _ => tokens,
+    };
+    if tokens.iter().any(|t| t.token == Token::SemiColon) {
+        return "other";
+    }
+    let mut iter = tokens.iter().map(|t| &t.token).peekable();
+    let keyword =
+        |token: &&Token, expected| matches!(token, Token::Word(w) if w.keyword == expected);
+    if iter.next_if(|t| keyword(t, Keyword::CREATE)).is_none() {
+        return "other";
+    }
+    if iter.next_if(|t| keyword(t, Keyword::OR)).is_some()
+        && iter.next_if(|t| keyword(t, Keyword::REPLACE)).is_none()
+    {
+        return "other";
+    }
+    iter.next_if(|t| keyword(t, Keyword::TEMP) || keyword(t, Keyword::TEMPORARY));
+    if iter.next_if(|t| keyword(t, Keyword::TABLE)).is_none() {
+        return "other";
+    }
+    if iter.next_if(|t| keyword(t, Keyword::IF)).is_some()
+        && (iter.next_if(|t| keyword(t, Keyword::NOT)).is_none()
+            || iter.next_if(|t| keyword(t, Keyword::EXISTS)).is_none())
+    {
+        return "other";
+    }
+    loop {
+        if !matches!(iter.next(), Some(Token::Word(_))) {
+            return "other";
+        }
+        if iter.next_if(|t| **t == Token::Period).is_none() {
+            break;
+        }
+    }
+    if iter.next_if(|t| keyword(t, Keyword::AS)).is_none() {
+        return "other";
+    }
+    let start = iter.find(|t| **t != Token::LParen);
+    if matches!(start, Some(Token::Word(w)) if matches!(w.keyword, Keyword::SELECT | Keyword::WITH | Keyword::VALUES | Keyword::FROM | Keyword::TABLE))
+    {
+        "create_table_as"
+    } else {
+        "other"
+    }
+}
 
 fn catalog_source(source: &TableFactor) -> bool {
     let TableFactor::Table { name, args, .. } = source else {

@@ -40,11 +40,27 @@ pub(crate) enum GuardError {
     ParseError,
 }
 
+pub(crate) enum BoundedTokens {
+    Parseable(CheckedTokens),
+    FlatOnly(Vec<TokenWithSpan>),
+}
+
 pub(crate) fn checked_tokens(
     sql: &str,
     dialect: &dyn Dialect,
     limits: Limits,
 ) -> Result<CheckedTokens, GuardError> {
+    match bounded_tokens(sql, dialect, limits)? {
+        BoundedTokens::Parseable(tokens) => Ok(tokens),
+        BoundedTokens::FlatOnly(_) => Err(GuardError::TooLarge),
+    }
+}
+
+pub(crate) fn bounded_tokens(
+    sql: &str,
+    dialect: &dyn Dialect,
+    limits: Limits,
+) -> Result<BoundedTokens, GuardError> {
     if sql.len() > limits.bytes {
         return Err(GuardError::TooLarge);
     }
@@ -105,14 +121,15 @@ pub(crate) fn checked_tokens(
         if !leaf {
             construction += 1;
         }
-        if construction > limits.constructions {
-            return Err(GuardError::TooLarge);
-        }
     }
     if !stack.is_empty() {
         return Err(GuardError::ParseError);
     }
-    Ok(CheckedTokens { tokens, limits })
+    if construction > limits.constructions {
+        Ok(BoundedTokens::FlatOnly(tokens))
+    } else {
+        Ok(BoundedTokens::Parseable(CheckedTokens { tokens, limits }))
+    }
 }
 
 pub(crate) fn parse(

@@ -255,8 +255,9 @@ GROUP BY session_id ORDER BY session_id;
 `query_history.statement_type` records one of `select`, `create_table_as`,
 `insert`, `update`, `delete`, `merge`, `other_ddl`, `transaction_control`,
 `catalog_lookup`, `session_setting` or `other`. The HTTP and PostgreSQL paths
-use the same bounded parser. Unrecognized statements and older records use
-`other`. These fields are available to readers who can see the history row.
+use the same bounded parser. An ordinary CTAS header can identify a table build
+even when the query body exceeds the fingerprint parser's complexity limit.
+Unrecognized statements and older records use `other`. These fields are available to readers who can see the history row.
 
 `is_housekeeping` is true for transaction control, catalog lookups and session
 settings. It describes the SQL operation, including equivalent statements sent
