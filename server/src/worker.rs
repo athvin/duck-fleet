@@ -138,9 +138,9 @@ pub(crate) struct Worker {
     /// True when this process is a pod created for a single isolated session, which
     /// bounds what it will admit below.
     dedicated: bool,
+    group_generation: Option<Uuid>,
     /// Sessions admitted over this process's lifetime, not the count currently open.
-    /// A dedicated pod is spent once it has served one, so reusing a pod whose
-    /// session has closed would quietly turn it back into shared compute.
+    /// An ungrouped dedicated pod admits just one session over its lifetime.
     served: u64,
     /// The card this worker admits and settles with, resolved once at startup. Each
     /// reservation copies it, so recovery prices work at the card it was admitted
@@ -540,6 +540,14 @@ impl Worker {
         // on a shared worker would void the guarantee, and claiming shared compute on
         // a dedicated pod would misreport what was billed.
         let dedicated = std::env::var("DUCKFLEET_ISOLATED").as_deref() == Ok("true");
+        let group_generation = std::env::var("DUCKFLEET_GROUP_GENERATION")
+            .ok()
+            .map(|s| Uuid::parse_str(&s))
+            .transpose()?;
+        anyhow::ensure!(
+            dedicated || group_generation.is_none(),
+            "only isolated workers can belong to a compute group"
+        );
         let mode = if dedicated {
             Mode::Isolated
         } else {
@@ -883,6 +891,7 @@ impl Worker {
             authority,
             max_sessions,
             dedicated,
+            group_generation,
             served: 0,
             rate,
             ledger: Ledger {
@@ -1158,14 +1167,24 @@ impl Worker {
                          shared compute",
                     ));
                 }
-                // One session for the pod's lifetime. This is what makes the
-                // isolation real rather than intended: no second session can be
-                // admitted alongside, or after, the one it was created for.
-                if self.dedicated && self.served > 0 {
+                let member = crate::compute_groups::Member::from_context(&request.context)?;
+                if member.as_ref().map(|m| m.generation) != self.group_generation
+                    || (member.is_some() && (revision.is_none() || open_span_id.is_nil()))
+                {
+                    return Err(ApiError::bad(
+                        "compute group member does not match this worker's gateway allocation",
+                    ));
+                }
+                if self.group_generation.is_some() && !self.sessions.is_empty() {
                     return Err(ApiError::new(
                         failure::CAPACITY,
-                        "this pod has already served its session; isolated compute is one \
-                         session per pod",
+                        "compute group already has an open member session",
+                    ));
+                }
+                if self.dedicated && self.group_generation.is_none() && self.served > 0 {
+                    return Err(ApiError::new(
+                        failure::CAPACITY,
+                        "this pod has already served its session; isolated compute is one session per pod",
                     ));
                 }
                 if self.sessions.len() >= self.max_sessions {
@@ -1286,7 +1305,10 @@ impl Worker {
         if (claim.placement.mode == Mode::Isolated) != self.dedicated {
             return Err(crate::compute::unavailable());
         }
-        if self.sessions.len() >= self.max_sessions || (self.dedicated && self.served > 0) {
+        if self.group_generation.is_some()
+            || self.sessions.len() >= self.max_sessions
+            || (self.dedicated && self.served > 0)
+        {
             return Err(ApiError::new(
                 failure::CAPACITY,
                 "job session capacity reached",

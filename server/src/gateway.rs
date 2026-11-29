@@ -49,7 +49,7 @@ enum Cleanup {
 struct SessionAllocation {
     open_span: Uuid,
     reused: Option<(String, String)>,
-    grouped: bool,
+    group_generation: Option<Uuid>,
 }
 
 struct Route {
@@ -1905,7 +1905,7 @@ impl Gateway {
                 SessionAllocation {
                     open_span,
                     reused,
-                    grouped,
+                    group_generation: member.as_ref().map(|m| m.generation),
                 },
             )
             .await;
@@ -1975,8 +1975,9 @@ impl Gateway {
         let SessionAllocation {
             open_span,
             reused,
-            grouped,
+            group_generation,
         } = allocation;
+        let grouped = group_generation.is_some();
         // Body extraction may have outlived authentication. Refuse before spending
         // resources on isolated provisioning, then check again before worker open.
         let access = self
@@ -2041,6 +2042,7 @@ impl Gateway {
                             placement.resources,
                             open_span,
                             placement.authority,
+                            group_generation,
                             |uid| async move {
                                 if grouped {
                                     self.control_db(move |db| {
