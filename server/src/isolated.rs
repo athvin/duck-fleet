@@ -278,16 +278,24 @@ impl Isolation {
         wanted: Resources,
         lifecycle_id: uuid::Uuid,
         authority: Authority,
+        group_generation: Option<uuid::Uuid>,
         creation: impl Fn(Option<String>) -> C + Send + Sync,
         observe: impl Fn(Observation) -> F + Send,
     ) -> Result<Pod, ApiError> {
         self.ceiling.admit(wanted)?;
         let name = format!("{PREFIX}{lifecycle_id}");
-        let spec = specify_with_authority(&self.template, &self.owner, &name, wanted, authority)
-            .map_err(|error| {
-                tracing::error!(%error, "could not build a session pod from the template");
-                ApiError::internal()
-            })?;
+        let spec = specify_with_authority(
+            &self.template,
+            &self.owner,
+            &name,
+            wanted,
+            authority,
+            group_generation,
+        )
+        .map_err(|error| {
+            tracing::error!(%error, "could not build a session pod from the template");
+            ApiError::internal()
+        })?;
         let pod = self
             .create_waiting_out_quota(&spec, || creation(None))
             .await?;
@@ -763,7 +771,7 @@ fn specify(
     name: &str,
     wanted: Resources,
 ) -> anyhow::Result<Value> {
-    specify_with_authority(template, owner, name, wanted, Authority::Writer)
+    specify_with_authority(template, owner, name, wanted, Authority::Writer, None)
 }
 
 fn specify_with_authority(
@@ -772,6 +780,7 @@ fn specify_with_authority(
     name: &str,
     wanted: Resources,
     authority: Authority,
+    group_generation: Option<uuid::Uuid>,
 ) -> anyhow::Result<Value> {
     patchable(template)?;
     let mut pod = template.clone();
@@ -820,6 +829,10 @@ fn specify_with_authority(
         {
             secret["valueFrom"]["secretKeyRef"]["key"] = json!("CATALOG_READER_DSN");
         }
+    }
+    environment.retain(|entry| entry["name"] != "DUCKFLEET_GROUP_GENERATION");
+    if let Some(generation) = group_generation {
+        environment.push(json!({"name":"DUCKFLEET_GROUP_GENERATION","value":generation}));
     }
     environment.push(json!({"name":"DUCKFLEET_LIFECYCLE_ID","value":name}));
     // cpu, memory and disk are all sized per session; requests equal limits because a
@@ -1319,6 +1332,7 @@ mod tests {
             "duckfleet-session-reader",
             Resources::default(),
             Authority::Reader,
+            None,
         )
         .unwrap();
         assert_eq!(pod["spec"]["serviceAccountName"], "duckfleet-reader");
