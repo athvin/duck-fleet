@@ -131,6 +131,10 @@ lb_args=(--set exposure.enabled=true --set exposure.host=duckfleet.example.com
 helm template duckfleet infra/helm/duckfleet --namespace duckfleet-dev -f "$values" "${lb_args[@]}" > "$balanced"
 ops check-chart "$balanced" > /dev/null
 echo 'PASS: load balancer exposure listens on HTTPS only and admits only the named VPC ranges'
+waf_arn=arn:aws:wafv2:us-east-2:123456789012:regional/webacl/duckfleet/01234567-89ab-cdef-0123-456789abcdef
+helm template duckfleet infra/helm/duckfleet --namespace duckfleet-dev -f "$values" "${lb_args[@]}" \
+  --set-string "exposure.loadBalancer.wafAclArn=$waf_arn" > "$balanced"
+grep -Fq "alb.ingress.kubernetes.io/wafv2-acl-arn: \"$waf_arn\"" "$balanced"
 for missing in sourceCidrs ingressClassName; do
   args=(--set exposure.enabled=true --set exposure.host=duckfleet.example.com --set exposure.loadBalancer.enabled=true)
   [ "$missing" != sourceCidrs ] && args+=(--set 'exposure.loadBalancer.sourceCidrs={10.0.0.0/16}')

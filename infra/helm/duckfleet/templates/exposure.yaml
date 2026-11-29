@@ -28,7 +28,12 @@ listener is HTTPS:443, so there is no plain-HTTP port to refuse.
     "alb.ingress.kubernetes.io/target-type" "ip"
     "alb.ingress.kubernetes.io/healthcheck-path" "/healthz"
     "alb.ingress.kubernetes.io/success-codes" "200") -}}
+{{- with $lb.wafAclArn }}
+{{- if not (regexMatch "^arn:aws[a-z-]*:wafv2:[a-z0-9-]+:[0-9]{12}:regional/webacl/[A-Za-z0-9_-]+/[0-9a-f-]+$" .) }}{{ fail "exposure.loadBalancer.wafAclArn requires a regional WAFv2 web ACL ARN" }}{{ end }}
+{{- $_ := set $annotations "alb.ingress.kubernetes.io/wafv2-acl-arn" . }}
+{{- end }}
 {{- else }}
+{{- if $lb.wafAclArn }}{{ fail "exposure.loadBalancer.wafAclArn requires an ALB" }}{{ end }}
 {{- $_ := required "exposure.tlsSecretName is required: the chart never mints certificates" .Values.exposure.tlsSecretName -}}
 {{- $_ := required "exposure.controllerNamespace is required: traffic is admitted from a namespace an operator names, never from everywhere" .Values.exposure.controllerNamespace -}}
 {{- $annotations = merge .Values.exposure.annotations (dict "nginx.ingress.kubernetes.io/ssl-redirect" "true") -}}

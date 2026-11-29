@@ -55,6 +55,14 @@ if [[ -n "${DUCKFLEET_EXPOSURE_HOST:-}${DUCKFLEET_EXPOSURE_CERTIFICATE_ARN:-}" ]
     --bucket "duckfleet-alb-logs-$DUCKFLEET_ACCOUNT-$AWS_REGION" || {
     echo 'Provision the private ALB log bucket using infra/terraform/exposure before exposing the gateway.' >&2; exit 1;
   }
+  if [[ -n $DUCKFLEET_EXPOSURE_WAF_ACL_ARN ]]; then
+    acl_resource=${DUCKFLEET_EXPOSURE_WAF_ACL_ARN#*/webacl/}
+    actual_acl=$(aws wafv2 get-web-acl --scope REGIONAL --region "$AWS_REGION" \
+      --name "${acl_resource%/*}" --id "${acl_resource##*/}" --query WebACL.ARN --output text)
+    [[ $actual_acl == "$DUCKFLEET_EXPOSURE_WAF_ACL_ARN" ]] || {
+      echo 'The configured regional WAF ACL ARN differs from the registered ACL.' >&2; exit 1;
+    }
+  fi
   certificate_status=$(aws acm describe-certificate --region "$AWS_REGION" \
     --certificate-arn "${DUCKFLEET_EXPOSURE_CERTIFICATE_ARN:?set DUCKFLEET_EXPOSURE_CERTIFICATE_ARN with DUCKFLEET_EXPOSURE_HOST}" \
     --query Certificate.Status --output text)
@@ -65,7 +73,7 @@ if [[ -n "${DUCKFLEET_EXPOSURE_HOST:-}${DUCKFLEET_EXPOSURE_CERTIFICATE_ARN:-}" ]
     --query cluster.resourcesVpcConfig.vpcId --output text)
   DUCKFLEET_EXPOSURE_SOURCE_CIDRS=$(aws ec2 describe-vpcs --region "$AWS_REGION" --vpc-ids "$vpc" \
     --query 'Vpcs[0].CidrBlockAssociationSet[].CidrBlock' --output text | tr '\t' ',')
-  export DUCKFLEET_EXPOSURE_HOST DUCKFLEET_EXPOSURE_CERTIFICATE_ARN DUCKFLEET_EXPOSURE_SOURCE_CIDRS
+  export DUCKFLEET_EXPOSURE_HOST DUCKFLEET_EXPOSURE_CERTIFICATE_ARN DUCKFLEET_EXPOSURE_SOURCE_CIDRS DUCKFLEET_EXPOSURE_WAF_ACL_ARN
 fi
 boundary=$(bash scripts/ops.sh aws-render-boundary "$NAMESPACE" "$DUCKFLEET_NODE_CLASS")
 cat <<EOF
