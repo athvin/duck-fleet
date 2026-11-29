@@ -1,0 +1,16 @@
+snapshots:
+  # Both strategies, run twice with a change in between (#252).
+  - name: customer_regions_check
+    relation: ref('customer_regions')
+    config:
+      unique_key: customer_id
+      strategy: check
+      check_cols: [region]
+      hard_deletes: invalidate
+  - name: customer_regions_ts
+    relation: ref('customer_regions')
+    config:
+      unique_key: customer_id
+      strategy: timestamp
+      updated_at: updated_at
+      hard_deletes: invalidate

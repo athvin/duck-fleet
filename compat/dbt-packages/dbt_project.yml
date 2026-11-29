@@ -5,6 +5,7 @@ profile: duckfleet
 model-paths: [models]
 seed-paths: [seeds]
 test-paths: [tests]
+snapshot-paths: [snapshots]
 macro-paths: [macros]
 clean-targets: [target, dbt_packages]
 
@@ -25,5 +26,9 @@ data_tests:
     +meta: {platform: {tags: {suite: package-compat}}}
 
 unit_tests:
+  duckfleet_package_compat:
+    +meta: {platform: {tags: {suite: package-compat}}}
+
+snapshots:
   duckfleet_package_compat:
     +meta: {platform: {tags: {suite: package-compat}}}
