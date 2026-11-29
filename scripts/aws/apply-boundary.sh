@@ -73,6 +73,7 @@ if [[ -n "${DUCKFLEET_EXPOSURE_HOST:-}${DUCKFLEET_EXPOSURE_CERTIFICATE_ARN:-}" ]
     --query cluster.resourcesVpcConfig.vpcId --output text)
   DUCKFLEET_EXPOSURE_SOURCE_CIDRS=$(aws ec2 describe-vpcs --region "$AWS_REGION" --vpc-ids "$vpc" \
     --query 'Vpcs[0].CidrBlockAssociationSet[].CidrBlock' --output text | tr '\t' ',')
+  export DUCKFLEET_EXPOSURE_SCHEME DUCKFLEET_EXPOSURE_ALLOWED_CIDRS DUCKFLEET_EXPOSURE_ALLOW_PUBLIC
   export DUCKFLEET_EXPOSURE_HOST DUCKFLEET_EXPOSURE_CERTIFICATE_ARN DUCKFLEET_EXPOSURE_SOURCE_CIDRS DUCKFLEET_EXPOSURE_WAF_ACL_ARN
 fi
 boundary=$(bash scripts/ops.sh aws-render-boundary "$NAMESPACE" "$DUCKFLEET_NODE_CLASS")

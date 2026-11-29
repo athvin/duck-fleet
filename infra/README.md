@@ -57,6 +57,28 @@ For a namespace configured with the optional EKS Auto Mode ALB, deployment waits
 
 The operator boundary records the ARN in the namespace's `duckfleet-exposure` ConfigMap. For an existing boundary, the operator can refresh it, set `DUCKFLEET_EXPOSURE_CERTIFICATE_ARN` for the deploy, or run with read access to its IngressClassParams. For a proxied record, set the DNS record to DNS only and point it at the hostname in the Ingress status.
 
+### Restrict clients reaching the ALB
+
+For an internet-facing ALB, set `DUCKFLEET_EXPOSURE_ALLOWED_CIDRS` to the
+comma-separated approved client egress ranges when applying the boundary.
+The renderer sets the native EKS Auto Mode `IngressClassParams.spec.inboundCIDRs`
+field. This controls client connections to the HTTPS listener. The separate
+`exposure.loadBalancer.sourceCidrs` setting permits the ALB's VPC addresses to
+reach gateway pods. Before applying, include the egress of every approved dbt
+client, including any runner that must reach the public demo.
+
+For clients with a private route such as VPN or peering, set
+`DUCKFLEET_EXPOSURE_SCHEME=internal`. You may also provide a client allowlist.
+Changing an existing ALB's scheme requires a replacement and DNS cutover.
+An unrestricted internet-facing listener requires the operator to set
+`DUCKFLEET_EXPOSURE_ALLOW_PUBLIC=true` explicitly when applying the boundary.
+
+Verify the deployed class and ALB security group, and retain both client checks.
+From an excluded network, an HTTPS connection to the DNS-only hostname should
+time out before HTTP. From an approved network, run the demo build with a named
+credential. Record the effective security group ranges, UTC time, network used
+and build invocation ID. [EKS Auto Mode class fields](https://docs.aws.amazon.com/eks/latest/userguide/auto-configure-alb.html)
+
 ### Regional WAF for the public gateway
 
 The operator-owned exposure Terraform module accepts `waf_enabled=true`. It
