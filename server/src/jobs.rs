@@ -94,7 +94,7 @@ pub(crate) enum BindingFailure {
 }
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum SqlCompletion {
-    Succeeded,
+    Succeeded(Option<duckdb::WriteCounts>),
     Failed(Option<crate::engine_diagnostic::Diagnostic>),
 }
 pub(crate) enum ResultDisposition {
@@ -738,7 +738,10 @@ pub(crate) fn mark_sql_complete(
         "stale SQL completion token"
     );
     let complete = match completion {
-        SqlCompletion::Succeeded => "succeeded",
+        SqlCompletion::Succeeded(writes) => {
+            crate::metadata::record_writes(&mut tx, &token.request_id.to_string(), writes)?;
+            "succeeded"
+        }
         SqlCompletion::Failed(_) => "failed",
     };
     if let SqlCompletion::Failed(Some(d)) = completion {
@@ -820,6 +823,7 @@ pub(crate) fn finish_in(
         profile: finish.profile,
         profile_status: finish.profile_status,
         metrics: finish.metrics,
+        writes: None,
         source: finish.source,
     };
     let changed = queue::finish_common_in(tx, &normalized)?;

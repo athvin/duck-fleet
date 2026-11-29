@@ -351,6 +351,30 @@
           "description": "Recorded result row count."
         },
         {
+          "name": "rows_inserted",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "rows",
+          "description": "Rows inserted by the completed statement. NULL for non-writes and unavailable counts."
+        },
+        {
+          "name": "rows_updated",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "rows",
+          "description": "Rows updated by the completed statement. NULL for non-writes and unavailable counts."
+        },
+        {
+          "name": "rows_deleted",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "rows",
+          "description": "Rows deleted by the completed statement. NULL for non-writes and unavailable counts."
+        },
+        {
           "name": "session_sequence",
           "type": "BIGINT",
           "nullable": true,

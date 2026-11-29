@@ -27,6 +27,11 @@ impl<'stmt> Arrow<'stmt> {
         Arrow { stmt: Some(stmt) }
     }
 
+    /// Return the engine's write kind and affected count before fetching Arrow rows.
+    pub fn write_effect(&self) -> Option<crate::WriteEffect> {
+        self.stmt?.stmt.write_effect()
+    }
+
     /// Return the Arrow schema reported by DuckDB after execution.
     #[inline]
     pub fn get_schema(&self) -> SchemaRef {

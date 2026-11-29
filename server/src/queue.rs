@@ -159,6 +159,7 @@ pub(crate) struct Finish<'a> {
     pub profile: Option<&'a str>,
     pub profile_status: &'a str,
     pub metrics: &'a Value,
+    pub writes: Option<duckdb::WriteCounts>,
     pub source: &'a str,
 }
 #[derive(Clone, Debug)]
@@ -1051,6 +1052,7 @@ pub(crate) fn finish_common_in(tx: &mut Transaction<'_>, finish: &Finish<'_>) ->
         engine_started_at=$8,profile=$9,profile_status=$10,metrics=$11,engine_error_class=COALESCE(engine_error_class,$12) WHERE query_id=$1 RETURNING context",
         &[&id,&finish.status,&finish.elapsed_ms,&finish.result_rows,&finish.error,&finish.failure.map(|f|f.kind),&finish.failure.map(|f|f.retry_safe),
           &finish.engine_started_at,&finish.profile,&finish.profile_status,&finish.metrics.to_string(),&crate::engine_diagnostic::history_class(finish.error,finish.failure)])?.get::<_,String>(0);
+    crate::metadata::record_writes(tx, &id, finish.writes)?;
     crate::metadata::record_metrics(tx, &id, finish.metrics, finish.profile_status == "captured")?;
     metering::settle_saved_in(
         tx,
@@ -1111,6 +1113,7 @@ fn terminal_unstarted(
             engine_started_at: None,
             profile: None,
             profile_status: "not_recorded",
+            writes: None,
             metrics: &json!({}),
             source: "queue",
         },
@@ -1572,6 +1575,7 @@ pub(crate) fn recover_worker(
                     engine_started_at: None,
                     profile: None,
                     profile_status: "not_recorded",
+                    writes: None,
                     metrics: &json!({}),
                     source: "recovery",
                 },

@@ -150,6 +150,7 @@ fn finish(client: &mut Client, epoch: &WorkerEpoch, id: Uuid) -> Result<()> {
             engine_started_at: Some(SystemTime::now()),
             profile: Some(r#"{"query_name":"profile-sql-sentinel","latency":0.01}"#),
             profile_status: "captured",
+            writes: None,
             metrics: &json!({"latency":0.01,"cpu_time":0.005,"extra":"metric-secret-sentinel"}),
             source: "worker",
         },

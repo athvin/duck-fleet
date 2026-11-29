@@ -1424,6 +1424,7 @@ impl Worker {
                 profile: completion.capture.and_then(|c| c.profile.as_deref()),
                 profile_status: completion.capture.map_or("not_recorded", |c| c.status),
                 metrics: &metrics,
+                writes: completion.capture.and_then(|c| c.writes),
             };
             let changed = if let Some(result) = completion.job_result {
                 jobs::finish_in(&mut transaction, &finish, result)?
@@ -1832,7 +1833,7 @@ impl Worker {
         let _ =
             crate::compute_lifecycle::activity(&mut self.ledger.client, &self.lifecycle_id, false);
         let elapsed = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
-        let capture = session.profile.capture(cleared);
+        let mut capture = session.profile.capture(cleared);
         session.profile.clear();
         // A DuckLake error can quote the catalog connection string long after startup,
         // and this text reaches both the history row and the caller. The redactor
@@ -1857,7 +1858,10 @@ impl Worker {
         } else {
             "failed"
         });
-        let rows = result.as_ref().ok().map(|(_, rows)| *rows);
+        let rows = result.as_ref().ok().map(|result| result.rows);
+        if failure.is_none() {
+            capture.writes = result.as_ref().ok().and_then(|result| result.writes);
+        }
         // A known statement result does not assert transaction commit. Interrupted
         // statements remain uncertain even if the engine returned an error.
         let outcome = if failure.is_some_and(|failure| {
@@ -1904,7 +1908,7 @@ impl Worker {
             ));
         }
         result
-            .map(|(bytes, _)| Output::Arrow(bytes, req.request_id))
+            .map(|result| Output::Arrow(result.bytes, req.request_id))
             .map_err(|_| {
                 let kind = failure.unwrap_or(failure::SQL_ERROR);
                 let raw = error.unwrap_or_else(|| "query failed".into());
@@ -2035,6 +2039,7 @@ impl JobRun<'_> {
         &mut self,
         completion: engine_stream::EngineCompletion,
         error: Option<&engine_stream::Error>,
+        writes: Option<duckdb::WriteCounts>,
     ) -> Result<(), JobError> {
         if completion == engine_stream::EngineCompletion::Pending || completion == self.completion {
             return Ok(());
@@ -2047,7 +2052,7 @@ impl JobRun<'_> {
             jobs::mark_sql_complete(
                 self.client,
                 &self.execution.token,
-                jobs::SqlCompletion::Succeeded,
+                jobs::SqlCompletion::Succeeded(writes),
                 elapsed_ms(self.started),
             )?;
         } else if self.reason.is_none() && !self.ownership_lost.load(Ordering::Acquire) {
@@ -2094,18 +2099,33 @@ impl JobRun<'_> {
             Ok(stream) => stream,
             Err(error) => {
                 if !error.not_executed() {
-                    self.completed(engine_stream::EngineCompletion::Failed, Some(&error))?;
+                    self.completed(engine_stream::EngineCompletion::Failed, Some(&error), None)?;
                 }
                 return Err(JobError::Engine(error));
             }
         };
-        self.completed(stream.completion(), None)?;
+        let mut effect = stream.write_effect();
+        let mut completed_writes = |completion, rows| {
+            if completion == engine_stream::EngineCompletion::Succeeded {
+                effect.take().and_then(|effect| effect.counts(conn, rows))
+            } else {
+                None
+            }
+        };
+        let completion = stream.completion();
+        self.completed(completion, None, completed_writes(completion, None))?;
         let schema = stream.schema().map_err(JobError::Engine)?;
         let mut encoder = artifacts::ChunkEncoder::new(schema.clone())?;
         loop {
             self.check()?;
             let fetched = stream.next_batch();
-            self.completed(stream.completion(), fetched.as_ref().err())?;
+            let completion = stream.completion();
+            let rows = matches!(fetched, Ok(None)).then_some(self.rows);
+            self.completed(
+                completion,
+                fetched.as_ref().err(),
+                completed_writes(completion, rows),
+            )?;
             let Some(batch) = fetched.map_err(JobError::Engine)? else {
                 break;
             };
@@ -2305,7 +2325,14 @@ fn ends_transaction(sql: &str) -> bool {
     )
 }
 
-fn execute(conn: &Connection, sql: &str, parameters: Vec<SqlValue>) -> Result<(Vec<u8>, i64)> {
+#[derive(Debug)]
+struct StatementResult {
+    bytes: Vec<u8>,
+    rows: i64,
+    writes: Option<duckdb::WriteCounts>,
+}
+
+fn execute(conn: &Connection, sql: &str, parameters: Vec<SqlValue>) -> Result<StatementResult> {
     match execute_statement(conn, sql, parameters) {
         // Ending a transaction that is not open is a no-op, as in PostgreSQL. Clients
         // (dbt among them) roll back after any failure, including one that happened
@@ -2329,9 +2356,10 @@ fn execute_statement(
     conn: &Connection,
     sql: &str,
     parameters: Vec<SqlValue>,
-) -> Result<(Vec<u8>, i64)> {
+) -> Result<StatementResult> {
     let mut statement = conn.prepare(sql)?;
     let batches = statement.query_arrow(params_from_iter(parameters.iter()))?;
+    let effect = batches.write_effect();
     let mut bytes = Vec::new();
     let mut writer = StreamWriter::try_new(&mut bytes, &batches.get_schema())?;
     let mut rows = 0_i64;
@@ -2351,7 +2379,12 @@ fn execute_statement(
         bytes.len() <= 16 * 1024 * 1024,
         "encoded result exceeds 16 MiB response limit"
     );
-    Ok((bytes, rows))
+    let writes = effect.and_then(|effect| effect.counts(conn, u64::try_from(rows).ok()));
+    Ok(StatementResult {
+        bytes,
+        rows,
+        writes,
+    })
 }
 
 #[cfg(test)]
@@ -2637,9 +2670,63 @@ DETAIL: Key (typname, typnamespace)=(ducklake_metadata, 2200) already exists."#;
     }
 
     #[test]
+    fn completed_writes_report_actions_independent_of_result_shape_and_raw_profile() -> Result<()> {
+        for enabled in [false, true] {
+            let conn = Connection::open_in_memory()?;
+            let _profile =
+                crate::profiling::Profile::new(Uuid::new_v4(), enabled, 0, false, &conn)?;
+            let counts = |sql: &str| -> Result<_> {
+                let result = execute(&conn, sql, vec![])?;
+                Ok((
+                    result.rows,
+                    result.writes.map(|w| (w.inserted, w.updated, w.deleted)),
+                ))
+            };
+            assert_eq!(counts("SELECT 999 AS Count")?, (1, None));
+            assert_eq!(
+                counts("CREATE TABLE t(id INTEGER PRIMARY KEY, n BIGINT)")?.1,
+                None
+            );
+            assert_eq!(
+                counts("CREATE TABLE src AS SELECT i FROM range(7) s(i)")?,
+                (1, Some((7, 0, 0)))
+            );
+            assert_eq!(
+                counts("INSERT INTO t SELECT i,i FROM src")?,
+                (1, Some((7, 0, 0)))
+            );
+            assert_eq!(
+                counts("UPDATE t SET n=99 WHERE id<2 RETURNING id,n")?,
+                (2, Some((0, 2, 0)))
+            );
+            assert_eq!(counts("DELETE FROM t WHERE id=999")?, (1, Some((0, 0, 0))));
+            assert_eq!(
+                counts(
+                    "MERGE INTO t USING range(2,11) s(i) ON t.id=s.i WHEN MATCHED AND s.i<4 THEN DELETE WHEN MATCHED THEN UPDATE SET n=17 WHEN NOT MATCHED THEN INSERT VALUES(s.i,0)"
+                )?,
+                (1, Some((4, 3, 2)))
+            );
+            assert_eq!(
+                counts(
+                    "INSERT INTO t VALUES(0,52),(22,42) ON CONFLICT DO UPDATE SET n=excluded.n"
+                )?,
+                (1, Some((1, 1, 0)))
+            );
+            assert_eq!(
+                counts("DELETE FROM t WHERE id>=6 RETURNING id")?,
+                (6, Some((0, 0, 6)))
+            );
+            assert_eq!(counts("SELECT count(*) FROM t")?, (1, None));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn parameters_and_arrow_preserve_nulls_and_decimal_precision() -> Result<()> {
         let conn = Connection::open_in_memory()?;
-        let (bytes, count) = execute(
+        let StatementResult {
+            bytes, rows: count, ..
+        } = execute(
             &conn,
             "SELECT ?::DECIMAL(20,2) AS amount, ?::VARCHAR AS missing",
             vec![

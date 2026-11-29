@@ -198,6 +198,7 @@ fn complete(
     s: &SessionRegistration,
     actor: &Identity,
     sql: &str,
+    writes: Option<duckdb::WriteCounts>,
 ) -> Result<Uuid> {
     let id = submit(client, s, actor, sql)?;
     let selected =
@@ -226,6 +227,7 @@ fn complete(
                 engine_started_at: Some(SystemTime::now()),
                 profile: Some("{\"query_name\":\"secret-profile\",\"latency\":0.5}"),
                 profile_status: "captured",
+                writes,
                 metrics: &json!({"latency":0.5,"cpu_time":0.25,"rows_returned":1,"total_bytes_read":64}),
                 source: "worker"
             }
@@ -780,8 +782,14 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     );
     let alice_session = session(&mut worker, &epoch, &alice, Protocol::Http)?;
     let bob_session = session(&mut worker, &epoch, &bob, Protocol::Pgwire)?;
-    let alice_id = complete(&mut worker, &alice_session, &alice, "SELECT 'system-alice'")?;
-    let bob_id = complete(&mut worker, &bob_session, &bob, "SELECT 'system-bob'")?;
+    let alice_id = complete(
+        &mut worker,
+        &alice_session,
+        &alice,
+        "SELECT 'system-alice'",
+        None,
+    )?;
+    let bob_id = complete(&mut worker, &bob_session, &bob, "SELECT 'system-bob'", None)?;
     policy(
         admin,
         &alice,
@@ -1144,7 +1152,7 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
             == Some("system-alice"),
         "history pruning removed usage attribution"
     );
-    let commit_id = complete(&mut worker, &bob_session, &bob, "COMMIT")?.to_string();
+    let commit_id = complete(&mut worker, &bob_session, &bob, "COMMIT", None)?.to_string();
     let mut tx = gateway.transaction()?;
     for (kind, hide, expected) in [
         (Some("transaction_control"), false, Some(commit_id.as_str())),
@@ -1172,6 +1180,52 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
             "statement filters did not preserve classification and foreign SQL masking"
         );
     }
+    tx.commit()?;
+    let written = complete(
+        &mut worker,
+        &bob_session,
+        &bob,
+        "CREATE TABLE private_target AS SELECT * FROM range(30000000)",
+        Some(duckdb::WriteCounts {
+            inserted: 30_000_000,
+            updated: 0,
+            deleted: 0,
+        }),
+    )?;
+    let projected = source(
+        &mut gateway,
+        schema,
+        &alice_access,
+        Relation::History,
+        &[written.to_string()],
+        &[
+            ColumnId::ResultRows,
+            ColumnId::RowsInserted,
+            ColumnId::RowsUpdated,
+            ColumnId::RowsDeleted,
+            ColumnId::SqlText,
+        ],
+    )?;
+    let row = &projected[0];
+    anyhow::ensure!(
+        row.get::<_, i64>("result_rows") == 1
+            && row.get::<_, i64>("rows_inserted") == 30_000_000
+            && row.get::<_, i64>("rows_updated") == 0
+            && row.get::<_, i64>("rows_deleted") == 0
+            && row.get::<_, Option<String>>("sql_text").is_none(),
+        "foreign row counts or SQL masking differed"
+    );
+    let mut tx = gateway.transaction()?;
+    let detail = api(history::detail_in(&mut tx, &alice_access, written))?;
+    anyhow::ensure!(
+        detail["result_rows"] == 1
+            && detail["rows_inserted"] == 30_000_000
+            && detail["rows_updated"] == 0
+            && detail["rows_deleted"] == 0
+            && detail["sql"].is_null()
+            && http["rows_inserted"].is_null(),
+        "query detail write counts differ"
+    );
     tx.commit()?;
     let pending = submit(&mut worker, &alice_session, &alice, "SELECT 'system-alice'")?;
     let selected = api(queue::select_next(&mut worker, &epoch))?.context("recovery selection")?;

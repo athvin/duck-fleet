@@ -170,6 +170,7 @@ fn finish(
                 engine_started_at: Some(SystemTime::now()),
                 profile: None,
                 profile_status: "not_recorded",
+                writes: None,
                 metrics: &json!({}),
                 source: "fixture"
             },
@@ -435,7 +436,7 @@ fn publication(
         .as_ref()
         .context("job payload")?;
     api(jobs::authorize_execution(engine, e))?;
-    jobs::mark_sql_complete(engine, &e.token, jobs::SqlCompletion::Succeeded, 10)?;
+    jobs::mark_sql_complete(engine, &e.token, jobs::SqlCompletion::Succeeded(None), 10)?;
     let intent = artifacts::intend_chunk(
         engine,
         &e.token,
@@ -547,7 +548,7 @@ fn publication(
     jobs::mark_sql_complete(
         engine,
         &short_execution.token,
-        jobs::SqlCompletion::Succeeded,
+        jobs::SqlCompletion::Succeeded(None),
         1,
     )?;
     admin.execute("UPDATE query_jobs SET result_expires_at=clock_timestamp()-interval '1 second' WHERE request_id=$1",&[&short.request_id.to_string()])?;
@@ -583,7 +584,10 @@ fn recovery(
         .enumerate()
     {
         let w = worker(engine, &format!("job-recovery-{n}"))?;
-        let q = request();
+        let mut q = request();
+        if *mode == "completed" {
+            q.sql = "CREATE TABLE t AS SELECT i FROM range(?) s(i)".into();
+        }
         accepted(submit(gateway, alice, &q, registry)?)?;
         bind(gateway, engine, &w, q.request_id)?;
         if *mode == "preparing" {
@@ -596,7 +600,11 @@ fn recovery(
                     engine,
                     &g.prepared.selected.payload.job.context("job")?.token,
                     if *mode == "completed" {
-                        jobs::SqlCompletion::Succeeded
+                        jobs::SqlCompletion::Succeeded(Some(duckdb::WriteCounts {
+                            inserted: 7,
+                            updated: 0,
+                            deleted: 0,
+                        }))
                     } else {
                         jobs::SqlCompletion::Failed(None)
                     },
@@ -610,6 +618,13 @@ fn recovery(
         };
         queue::recover_worker(engine, &replacement, &rate())?;
         let detail = api(jobs::detail(gateway, alice, q.request_id))?;
+        if *mode == "completed" {
+            let row = admin.query_one("SELECT rows_inserted,rows_updated,rows_deleted FROM query_history WHERE query_id=$1", &[&q.request_id.to_string()])?;
+            ensure!(
+                row.get::<_, i64>(0) == 7 && row.get::<_, i64>(1) == 0 && row.get::<_, i64>(2) == 0,
+                "worker recovery discarded completed write counts"
+            );
+        }
         match *mode {
             "queued" => {
                 ensure!(
@@ -780,6 +795,7 @@ fn final_denial(
                 engine_started_at: None,
                 profile: None,
                 profile_status: "not_recorded",
+                writes: None,
                 metrics: &json!({}),
                 source: "fixture"
             }
@@ -829,7 +845,7 @@ fn zero_unexecuted(
                     .job
                     .context("execution")?
                     .token,
-                jobs::SqlCompletion::Succeeded,
+                jobs::SqlCompletion::Succeeded(None),
                 10,
             )?;
         }
@@ -850,6 +866,7 @@ fn zero_unexecuted(
                     engine_started_at: None,
                     profile: None,
                     profile_status: "not_recorded",
+                    writes: None,
                     metrics: &json!({}),
                     source: "fixture"
                 }
