@@ -326,14 +326,21 @@ pub fn render_boundary(args: Vec<String>) -> Result<()> {
     let host = variable("DUCKFLEET_EXPOSURE_HOST");
     let certificate = variable("DUCKFLEET_EXPOSURE_CERTIFICATE_ARN");
     let sources = variable("DUCKFLEET_EXPOSURE_SOURCE_CIDRS");
-    if !(host.is_empty() && certificate.is_empty()) {
+    let waf = variable("DUCKFLEET_EXPOSURE_WAF_ACL_ARN");
+    if !(host.is_empty() && certificate.is_empty() && waf.is_empty()) {
         let sources: Vec<String> = sources
             .split(',')
             .map(str::trim)
             .filter(|cidr| !cidr.is_empty())
             .map(str::to_owned)
             .collect();
-        documents.extend(exposure_documents(&args[0], &host, &certificate, &sources)?);
+        documents.extend(exposure_documents(
+            &args[0],
+            &host,
+            &certificate,
+            &sources,
+            &waf,
+        )?);
     }
     print!("{}", util::yaml_string(&documents)?);
     Ok(())
@@ -348,6 +355,7 @@ pub fn exposure_documents(
     host: &str,
     certificate_arn: &str,
     source_cidrs: &[String],
+    waf: &str,
 ) -> Result<Vec<Value>> {
     let host_pattern =
         regex::Regex::new(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")?;
@@ -376,6 +384,18 @@ pub fn exposure_documents(
     }
     // A regional ALB can use only a certificate in its own region and account.
     let arn: Vec<_> = certificate_arn.split(':').collect();
+    if !waf.is_empty() {
+        let expected = format!(
+            "arn:{}:wafv2:{}:{}:regional/webacl/",
+            arn[1], arn[3], arn[4]
+        );
+        let resource = waf
+            .strip_prefix(&expected)
+            .context("WAF ACL must be regional and in the certificate's account and region")?;
+        if !regex::Regex::new(r"^[A-Za-z0-9_-]+/[0-9a-f-]+$")?.is_match(resource) {
+            bail!("invalid WAF ACL resource name or ID");
+        }
+    }
     let log_bucket = format!("duckfleet-alb-logs-{}-{}", arn[4], arn[3]);
     let path = util::root().join("infra/kubernetes/boundary/eks-exposure/alb.yaml");
     let text = std::fs::read_to_string(path)?
@@ -383,6 +403,7 @@ pub fn exposure_documents(
         .replace("${host}", host)
         .replace("${certificate_arn}", certificate_arn)
         .replace("${log_bucket}", &log_bucket)
+        .replace("${waf}", waf)
         .replace("${source_cidrs}", &serde_json::to_string(source_cidrs)?);
     if regex::Regex::new(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")?.is_match(&text) {
         bail!("unresolved exposure placeholder");
@@ -426,7 +447,7 @@ pub fn exposure_values(config: &Value) -> Result<Value> {
         "enabled": true,
         "host": host,
         "ingressClassName": class,
-        "loadBalancer": {"enabled": true, "sourceCidrs": sources},
+        "loadBalancer": {"enabled": true, "sourceCidrs": sources, "wafAclArn": util::text(data.get("wafAclArn"))},
     }))
 }
 
@@ -726,6 +747,7 @@ mod tests {
             "duckfleet-demo.example.com",
             "arn:aws:acm:us-east-2:123456789012:certificate/fff0813e-733e-4b06-a9a7-638623fb17bd",
             &["10.0.0.0/16".into()],
+            "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/duckfleet/abc-123",
         )
         .unwrap();
         let kinds: Vec<&str> = documents
@@ -761,6 +783,10 @@ mod tests {
         // The Auto Mode controller may only set its own tag keys (#210).
         assert!(documents[0]["spec"].get("tags").is_none());
         let values = exposure_values(&documents[2]).unwrap();
+        assert_eq!(
+            values["loadBalancer"]["wafAclArn"],
+            "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/duckfleet/abc-123"
+        );
         assert_eq!(values["host"], "duckfleet-demo.example.com");
         assert_eq!(values["ingressClassName"], "duckfleet-duckfleet-demo");
         assert_eq!(values["loadBalancer"]["sourceCidrs"][0], "10.0.0.0/16");
@@ -770,10 +796,10 @@ mod tests {
     fn exposure_refuses_invented_or_public_facts() {
         let arn = "arn:aws:acm:us-east-2:123456789012:certificate/abc";
         let cidrs = ["10.0.0.0/16".to_string()];
-        assert!(exposure_documents("ns", "", arn, &cidrs).is_err());
-        assert!(exposure_documents("ns", "h.example.com", "not-an-arn", &cidrs).is_err());
-        assert!(exposure_documents("ns", "h.example.com", arn, &[]).is_err());
-        assert!(exposure_documents("ns", "h.example.com", arn, &["0.0.0.0/0".into()]).is_err());
+        assert!(exposure_documents("ns", "", arn, &cidrs, "").is_err());
+        assert!(exposure_documents("ns", "h.example.com", "not-an-arn", &cidrs, "").is_err());
+        assert!(exposure_documents("ns", "h.example.com", arn, &[], "").is_err());
+        assert!(exposure_documents("ns", "h.example.com", arn, &["0.0.0.0/0".into()], "").is_err());
     }
 
     #[test]

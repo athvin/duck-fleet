@@ -57,6 +57,31 @@ For a namespace configured with the optional EKS Auto Mode ALB, deployment waits
 
 The operator boundary records the ARN in the namespace's `duckfleet-exposure` ConfigMap. For an existing boundary, the operator can refresh it, set `DUCKFLEET_EXPOSURE_CERTIFICATE_ARN` for the deploy, or run with read access to its IngressClassParams. For a proxied record, set the DNS record to DNS only and point it at the hostname in the Ingress status.
 
+### Regional WAF for the public gateway
+
+The operator-owned exposure Terraform module accepts `waf_enabled=true`. It
+creates an AWS regional web ACL with the AWS managed common rule set and an
+IP rate rule. The default rate is 3,000 requests per originating IP over five
+minutes. Excess requests receive HTTP 429. Configure
+`waf_requests_per_five_minutes` for shared egress or different traffic volumes.
+The common body-size rule runs in count mode so larger SQL and imports can
+pass. CloudWatch records aggregate rule metrics. Request sampling is disabled
+because API requests carry bearer headers.
+
+After applying the exposure module described below, export its ACL ARN for
+the namespace boundary and redeploy the gateway.
+
+```sh
+export DUCKFLEET_EXPOSURE_WAF_ACL_ARN="$(terraform -chdir=infra/terraform/exposure output -raw waf_acl_arn)"
+bash scripts/aws/apply-boundary.sh
+```
+
+The namespace deploy reads the boundary ConfigMap and sets the WAFv2 ARN on
+its Ingress. Use an ACL in the same region and account as its ACM certificate.
+Verify the association in the configured region with
+`aws wafv2 get-web-acl-for-resource --resource-arn "$ALB_ARN"`. The ALB retains its 900-second idle
+timeout. [EKS Auto Mode Ingress annotations](https://docs.aws.amazon.com/eks/latest/userguide/auto-configure-alb.html)
+
 ### ALB access logs
 
 The operator provisions a dedicated log bucket per account and region.

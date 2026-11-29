@@ -179,6 +179,7 @@ exposure:
   loadBalancer:
     enabled: false
     sourceCidrs: []
+    wafAclArn: ""
 
 # Empty preserves the historical small pool and worker-small[-N] identities.
 # Set named pools to size CPU, memory, and spill disk independently. Configuration

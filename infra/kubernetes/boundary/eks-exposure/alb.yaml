@@ -57,6 +57,7 @@ metadata:
 data:
   host: ${host}
   certificateArn: ${certificate_arn}
+  wafAclArn: "${waf}"
   ingressClassName: duckfleet-${namespace}
   # The ALB reaches pods directly (target type ip) from addresses in the VPC.
   sourceCidrs: '${source_cidrs}'
