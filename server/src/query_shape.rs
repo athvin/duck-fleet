@@ -61,6 +61,12 @@ pub(crate) fn capture(sql: &str, parameters: &[Value]) -> QueryShape {
     let statement_type = match sql_limits::parse(&checked, &dialect) {
         Ok(ast) if ast.len() == 1 => crate::statement_type::classify(&ast[0], &checked),
         Ok(_) => return failed(ShapeStatus::Unsupported),
+        Err(_) if checked.is_merge_by_name(&dialect) => {
+            return QueryShape {
+                statement_type: "merge",
+                ..failed(ShapeStatus::ParseError)
+            };
+        }
         Err(_) => return failed(ShapeStatus::ParseError),
     };
     let failed = |status| QueryShape {
@@ -225,6 +231,24 @@ mod tests {
             ("select from from", "other"),
         ] {
             assert_eq!(capture(sql, &[]).statement_type, kind, "{sql}");
+        }
+    }
+
+    #[test]
+    fn classifies_duckdb_incremental_merge_by_name() {
+        let sql = r#"MERGE INTO "lake"."demo"."fact_events" AS dest
+            USING "fact_events__dbt_tmp" AS source ON (source.event_id = dest.event_id)
+            WHEN MATCHED THEN UPDATE BY NAME WHEN NOT MATCHED THEN INSERT BY NAME"#;
+        let shape = capture(sql, &[]);
+        assert_eq!(shape.statement_type, "merge");
+        assert_eq!(shape.status, ShapeStatus::ParseError);
+        assert!(shape.fingerprint.is_none());
+        for other in [
+            format!("{sql}; SELECT 1"),
+            sql.replace("USING", "NONSENSE"),
+            sql.replace("BY NAME", "BY 'NAME'"),
+        ] {
+            assert_eq!(capture(&other, &[]).statement_type, "other");
         }
     }
 

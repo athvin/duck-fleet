@@ -32,6 +32,43 @@ impl CheckedTokens {
     pub fn tokens(&self) -> impl Iterator<Item = &Token> {
         self.tokens.iter().map(|t| &t.token)
     }
+
+    // sqlparser does not support DuckDB's THEN UPDATE/INSERT BY NAME actions.
+    // For statement classification only, parse a shorter equivalent action
+    // marker. The original tokens still determine fingerprint eligibility.
+    pub(crate) fn is_merge_by_name(&self, dialect: &dyn Dialect) -> bool {
+        let keyword = |item: &TokenWithSpan| match &item.token {
+            Token::Word(word) => Some(word.keyword),
+            _ => None,
+        };
+        if self.tokens.first().and_then(keyword) != Some(Keyword::MERGE) {
+            return false;
+        }
+        let mut normalized = Vec::with_capacity(self.tokens.len());
+        let mut remaining = self.tokens.as_slice();
+        while let Some((first, rest)) = remaining.split_first() {
+            normalized.push(first.clone());
+            remaining = rest;
+            if keyword(first) == Some(Keyword::THEN)
+                && let [action, by, name, tail @ ..] = rest
+                && matches!(keyword(action), Some(Keyword::UPDATE | Keyword::INSERT))
+                && keyword(by) == Some(Keyword::BY)
+                && keyword(name) == Some(Keyword::NAME)
+            {
+                normalized.push(TokenWithSpan::wrap(Token::make_keyword("DO")));
+                normalized.push(TokenWithSpan::wrap(Token::make_keyword("NOTHING")));
+                remaining = tail;
+            }
+        }
+        if normalized.len() == self.tokens.len() {
+            return false;
+        }
+        let parsed = Parser::new(dialect)
+            .with_recursion_limit(self.limits.recursion)
+            .with_tokens_with_locations(normalized)
+            .parse_statements();
+        matches!(parsed.as_deref(), Ok([sqlparser::ast::Statement::Merge(_)]))
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GuardError {
