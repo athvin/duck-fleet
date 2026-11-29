@@ -48,7 +48,8 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
         project.join("dbt_project.yml"),
         "name: duckfleet_probe\nversion: '0.1.0'\nconfig-version: 2\nprofile: duckfleet\nquery-comment: null\nmodels:\n  duckfleet_probe:\n    +materialized: table\n    +meta: {platform: {cpu: 3, memory: 4Gi, disk: 2Gi}}\n",
     )?;
-    let profiles = include_str!("../../../tests/dbt/profiles.yml")
+    let profiles = std::fs::read_to_string("profiles.yml")
+        .context("reading the mounted dbt fixture profile")?
         .replace("schema: analytics", &format!("schema: {schema}"));
     std::fs::write(project.join("profiles.yml"), profiles)?;
     std::fs::write(
