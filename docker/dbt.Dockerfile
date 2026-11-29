@@ -33,7 +33,7 @@ RUN cargo run --quiet --locked --package duckfleet-ops -- scale-generate /scale-
 
 # The Linux dbt release targets glibc 2.35. Both binaries run on Bookworm.
 FROM debian:bookworm-slim AS runtime
-ARG DBT_RELEASE=duckfleet-v0.1.13
+ARG DBT_RELEASE=duckfleet-v0.1.15
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libstdc++6 && rm -rf /var/lib/apt/lists/*
 # The forked dbt-core binary (embeds AdapterType::DuckFleet).
