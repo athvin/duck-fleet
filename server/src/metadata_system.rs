@@ -1761,6 +1761,7 @@ pub(crate) fn privacy_sql(
     relation: Relation,
     alias: &'static str,
     schema: Option<&StorageSchema>,
+    source_sql: Option<&'static str>,
     p: PrivacyBindings<'_>,
 ) -> PrivacySql {
     let table = |name: &str| schema.map_or_else(|| name.to_owned(), |s| s.table(name));
@@ -1770,7 +1771,10 @@ pub(crate) fn privacy_sql(
         Relation::Usage => "usage_events",
         Relation::Compute => "compute_history",
     };
-    let mut from = format!("{} {alias}", table(name));
+    let mut from = source_sql.map_or_else(
+        || format!("{} {alias}", table(name)),
+        |source| format!("({source}) {alias}"),
+    );
     let owner = if matches!(relation, Relation::Usage | Relation::Compute) {
         format!("{alias}.owner_principal_id")
     } else {
@@ -1827,6 +1831,7 @@ impl AuthorizedSource {
             relation,
             alias,
             Some(&self.schema),
+            None,
             PrivacyBindings {
                 namespace: ns,
                 principal,

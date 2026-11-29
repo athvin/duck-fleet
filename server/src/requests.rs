@@ -919,6 +919,7 @@ pub(crate) fn detail_in(
         Relation::Attempts,
         "r",
         None,
+        None,
         metadata::PrivacyBindings {
             namespace: 2,
             principal: 3,
