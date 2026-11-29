@@ -1,0 +1,10 @@
+catalog_probe:
+  target: dev
+  outputs:
+    dev:
+      type: duckfleet
+      endpoint: '{{ env_var("DUCKFLEET_URL") }}'
+      token: '{{ env_var("DUCKFLEET_TOKEN") }}'
+      database: lake
+      schema: dbt_probe
+      threads: 1

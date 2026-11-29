@@ -23,6 +23,7 @@ mod accounting_trial;
 mod api_workflow;
 mod authentication;
 mod aws_harness;
+mod catalog_discovery;
 mod concurrency;
 mod engine_qualification;
 mod group_lifecycle;
@@ -57,7 +58,9 @@ pub async fn run(args: Vec<String>) -> i32 {
     let ctx = Ctx { url, token };
     let has = |flag: &str| args.iter().any(|a| a == flag);
 
-    let result: anyhow::Result<()> = if has("--reader-authority") {
+    let result: anyhow::Result<()> = if has("--catalog-discovery") {
+        catalog_discovery::run(&ctx).await
+    } else if has("--reader-authority") {
         reader_authority::checks(&ctx).await
     } else if has("--engine-qualification") {
         engine_qualification::checks(&ctx).await
