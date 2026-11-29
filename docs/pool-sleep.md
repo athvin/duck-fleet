@@ -31,3 +31,21 @@ deadline, and a gateway restart. With an unauthorized caller the worker
 replica count must stay zero. With simultaneous authorized callers one worker
 starts, each successful caller gets its own session, and each accepted
 statement has one durable result.
+
+## Enabling idle suspension in the development trial
+
+The chart accepts `autoscaling.<pool>.min_workers: 0` for a named persistent
+pool. Set `max_workers` to at least one and keep the first worker within the
+pool's CPU and memory limits. A positive floor retains its existing behavior.
+The gateway applies the same grant checks and session limit to a cold open as
+to a warm one. It requests one replica of the first worker deployment when
+all of that pool's deployments have zero desired replicas. A Kubernetes
+resource-version check coordinates simultaneous gateways.
+
+`wake_timeout_seconds` bounds readiness waiting from 1 to 300 seconds and
+defaults to 60. A canceled or expired waiter releases its gateway permit.
+A worker already requested can serve another waiter and otherwise ages out
+under the pool's idle and scale-down cooldowns. The gateway forwards the
+open after a worker is ready and the grant has been checked again. Before
+scale-down the worker checks its live sessions on the thread that owns their
+transactions, fences new opens and acknowledges the drain.

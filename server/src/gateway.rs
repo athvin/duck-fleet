@@ -50,6 +50,7 @@ struct SessionAllocation {
     open_span: Uuid,
     reused: Option<(String, String)>,
     group_generation: Option<Uuid>,
+    disconnected: tokio_util::sync::CancellationToken,
 }
 
 struct Route {
@@ -472,6 +473,7 @@ pub(crate) struct Gateway {
     publishing: Arc<Mutex<()>>,
     controls: Arc<Semaphore>,
     group_waiters: Arc<Semaphore>,
+    pub(crate) autoscaling: Option<Arc<crate::autoscaling::Controller>>,
     artifact_store: Option<crate::artifacts::Store>,
     result_slots: Arc<Semaphore>,
     dispatcher_owner: Uuid,
@@ -989,6 +991,58 @@ impl Gateway {
                 "no eligible worker is available in pool {name}; no session was opened and no statement ran"
             ),
         ))
+    }
+
+    async fn wake_for_open(
+        &self,
+        registry: &PoolRegistry,
+        placement: &Placement,
+        identity: &Identity,
+        operation: &TrustedOperation,
+        disconnected: &tokio_util::sync::CancellationToken,
+    ) -> Result<(), ApiError> {
+        let Some(controller) = &self.autoscaling else {
+            return Ok(());
+        };
+        let name = placement.pool.as_deref().ok_or_else(ApiError::internal)?;
+        let pool = registry.pools.get(name).ok_or_else(ApiError::internal)?;
+        let Some(timeout) = controller.wake_timeout(name, pool) else {
+            return Ok(());
+        };
+        let wait = async {
+            let retryable =
+                |error: &ApiError| matches!(error.0, failure::NO_READY_WORKER | failure::STARTING);
+            let refusal = match self.endpoints_for(registry, placement).await {
+                Ok(_) => return Ok(()),
+                Err(err) if retryable(&err) => err,
+                Err(err) => return Err(err),
+            };
+            self.authorize_execution(identity, &identity.principal, placement, operation)
+                .await?;
+            let waking = controller.wake(name, pool).await.map_err(|err| {
+                tracing::warn!(pool = name, error = %err, "failed to wake a sleeping pool");
+                ApiError::new(
+                    failure::NO_READY_WORKER,
+                    "pool wake failed before session open",
+                )
+            })?;
+            if !waking {
+                return Err(refusal);
+            }
+            loop {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                match self.endpoints_for(registry, placement).await {
+                    Ok(_) => return Ok(()),
+                    Err(err) if retryable(&err) => continue,
+                    Err(err) => return Err(err),
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = disconnected.cancelled() => Err(ApiError::new(failure::CANCELED, "caller left before pool wake completed")),
+            result = tokio::time::timeout(timeout, wait) => result.unwrap_or_else(|_| Err(ApiError::new(failure::QUEUE_TIMEOUT, format!("pool {name} wake deadline elapsed before session open")))),
+        }
     }
 
     /// Opens a session on the least-loaded worker providing the size, failing over
@@ -1920,6 +1974,7 @@ impl Gateway {
                     open_span,
                     reused,
                     group_generation: member.as_ref().map(|m| m.generation),
+                    disconnected,
                 },
             )
             .await;
@@ -1990,6 +2045,7 @@ impl Gateway {
             open_span,
             reused,
             group_generation,
+            disconnected,
         } = allocation;
         let grouped = group_generation.is_some();
         // Body extraction may have outlived authentication. Refuse before spending
@@ -2017,6 +2073,8 @@ impl Gateway {
         // worker failed over to its sibling. Neither mode substitutes for the other.
         let (endpoint, pod, upstream) = match placement.mode {
             Mode::Persistent => {
+                self.wake_for_open(&registry, &placement, identity, &operation, &disconnected)
+                    .await?;
                 match self
                     .open_persistent(&registry, &placement, body, identity, &operation, open_span)
                     .await?
@@ -3471,6 +3529,7 @@ pub(crate) async fn serve(token: String) -> anyhow::Result<()> {
         publishing: Arc::new(Mutex::new(())),
         controls: Arc::new(Semaphore::new(8)),
         group_waiters: Arc::new(Semaphore::new(max_sessions)),
+        autoscaling: crate::autoscaling::Controller::configured()?,
         artifact_store: crate::artifacts::StoreConfig::from_env()?
             .map(|c| c.build())
             .transpose()?,
@@ -3861,6 +3920,7 @@ mod tests {
             publishing: Arc::new(Mutex::new(())),
             controls: Arc::new(Semaphore::new(8)),
             group_waiters: Arc::new(Semaphore::new(64)),
+            autoscaling: None,
             artifact_store: None,
             result_slots: Arc::new(Semaphore::new(2)),
             dispatcher_owner: Uuid::new_v4(),

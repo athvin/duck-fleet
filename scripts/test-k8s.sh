@@ -568,6 +568,23 @@ for _ in $(seq 1 180); do
 done
 [[ "$scaled_down" == true ]] || { echo 'autoscaling did not drain the idle standby worker' >&2; exit 1; }
 harness duckfleet-autoscaling-idle 'duckfleet-server --autoscaling-idle' 300
+# Start with one warm worker and observe the controller drain the last replica.
+sed 's/"min_workers":1/"min_workers":0/' "$work/release-autoscaling.yaml" > "$work/release-sleep.yaml"
+grep -q '"min_workers":0' "$work/release-sleep.yaml"
+"${KUBE[@]}" apply -f "$work/release-sleep.yaml"
+"${KUBE[@]}" rollout status deployment/server --timeout=300s
+sleep_worker=deployment/worker-pool-interactive-0
+wait_asleep() {
+  "${KUBE[@]}" wait "$sleep_worker" --for=jsonpath='{.spec.replicas}'=0 --timeout=180s
+  "${KUBE[@]}" wait --for=delete pod -l 'app=duckfleet-worker,size=pool-interactive-0' --timeout=180s
+}
+wait_asleep
+generation=$("${KUBE[@]}" get "$sleep_worker" -o jsonpath='{.metadata.generation}')
+harness duckfleet-sleep-denied 'duckfleet-server --pool-sleep-denied' 180
+test "$("${KUBE[@]}" get "$sleep_worker" -o jsonpath='{.metadata.generation}')" = "$generation"
+harness duckfleet-pool-wake 'duckfleet-server --pool-wake' 300
+wait_asleep
+test "$("${KUBE[@]}" get "$sleep_worker" -o jsonpath='{.metadata.generation}')" = "$((generation + 2))"
 bash scripts/ops.sh compute-lifecycle check kube --context "$CONTEXT" --namespace "$NS"
 "${KUBE[@]}" apply -f "$work/release.yaml"
 bash scripts/ops.sh aws-wait-rollout --context "$CONTEXT" --namespace "$NS" --prune-migrations
