@@ -33,9 +33,15 @@ fi
 # ever reports "context deadline exceeded", which says nothing about which pod failed
 # or why, and spends the whole timeout before saying even that.
 migration_run=$(bash scripts/ops.sh random-id)
+fan_values=()
+if [[ "${DUCKFLEET_FAN_ACCOUNTING:-false}" == true ]]; then
+  # The development namespace admits one 3-CPU model alongside the harness.
+  # Keep every requested shape and allow the other fifteen callers to queue.
+  fan_values=(--set isolatedCompute.quotaWaitSeconds=420)
+fi
 helm upgrade --install duckfleet infra/helm/duckfleet --kube-context "$KUBE_CONTEXT" \
   --namespace "$NAMESPACE" -f infra/helm/duckfleet/values-aws.yaml \
-  -f artifacts/aws/values.json --set suspended=false --set "harnessFanAccounting=${DUCKFLEET_FAN_ACCOUNTING:-false}" \
+  -f artifacts/aws/values.json "${fan_values[@]}" --set suspended=false --set "harnessFanAccounting=${DUCKFLEET_FAN_ACCOUNTING:-false}" \
   --set-string "platformMigration.runId=$migration_run" --timeout 5m
 bash scripts/ops.sh aws-wait-rollout --namespace "$NAMESPACE" --context "$KUBE_CONTEXT" --prune-migrations
 
