@@ -334,28 +334,77 @@ pub fn render_boundary(args: Vec<String>) -> Result<()> {
             .filter(|cidr| !cidr.is_empty())
             .map(str::to_owned)
             .collect();
+        let clients = ExposureClients::parse(
+            &variable("DUCKFLEET_EXPOSURE_SCHEME"),
+            &variable("DUCKFLEET_EXPOSURE_ALLOWED_CIDRS"),
+            &variable("DUCKFLEET_EXPOSURE_ALLOW_PUBLIC"),
+        )?;
         documents.extend(exposure_documents(
             &args[0],
             &host,
             &certificate,
             &sources,
             &waf,
+            &clients,
         )?);
     }
     print!("{}", util::yaml_string(&documents)?);
     Ok(())
 }
 
+struct ExposureClients {
+    scheme: &'static str,
+    cidrs: Vec<String>,
+}
+
+impl ExposureClients {
+    fn parse(scheme: &str, cidrs: &str, allow_public: &str) -> Result<Self> {
+        let scheme = match scheme {
+            "" | "internet-facing" => "internet-facing",
+            "internal" => "internal",
+            _ => bail!("DUCKFLEET_EXPOSURE_SCHEME must be internal or internet-facing"),
+        };
+        let public = match allow_public {
+            "" | "false" => false,
+            "true" => true,
+            _ => bail!("DUCKFLEET_EXPOSURE_ALLOW_PUBLIC must be true or false"),
+        };
+        let mut networks = Vec::new();
+        if !cidrs.trim().is_empty() {
+            for entry in cidrs.split(',') {
+                let network = Network::parse(entry.trim()).context("invalid ALB client CIDR")?;
+                if network.prefix_len() == 0 {
+                    bail!("an unrestricted client range requires the explicit public option");
+                }
+                networks.push(network.to_string());
+            }
+        }
+        if public && (!networks.is_empty() || scheme == "internal") {
+            bail!("choose the public opt-in, an allowlist, or an internal ALB");
+        }
+        if scheme == "internet-facing" && networks.is_empty() && !public {
+            bail!(
+                "configure DUCKFLEET_EXPOSURE_ALLOWED_CIDRS or explicitly set DUCKFLEET_EXPOSURE_ALLOW_PUBLIC=true"
+            );
+        }
+        Ok(Self {
+            scheme,
+            cidrs: networks,
+        })
+    }
+}
+
 /// The EKS Auto Mode ALB that exposes one namespace's gateway: an IngressClass
 /// and its IngressClassParams (cluster-scoped, so the operator's), plus the
 /// ConfigMap that hands the deploy its exposure values. Every fact is required:
 /// a default host, certificate, or source range would be invented.
-pub fn exposure_documents(
+fn exposure_documents(
     namespace: &str,
     host: &str,
     certificate_arn: &str,
     source_cidrs: &[String],
     waf: &str,
+    clients: &ExposureClients,
 ) -> Result<Vec<Value>> {
     let host_pattern =
         regex::Regex::new(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")?;
@@ -404,15 +453,19 @@ pub fn exposure_documents(
         .replace("${certificate_arn}", certificate_arn)
         .replace("${log_bucket}", &log_bucket)
         .replace("${waf}", waf)
+        .replace("${scheme}", clients.scheme)
         .replace("${source_cidrs}", &serde_json::to_string(source_cidrs)?);
     if regex::Regex::new(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")?.is_match(&text) {
         bail!("unresolved exposure placeholder");
     }
-    let documents: Vec<Value> = util::yaml_documents(&text)?
+    let mut documents: Vec<Value> = util::yaml_documents(&text)?
         .into_iter()
         .filter(|document| !document.is_null())
         .collect();
-    for document in &documents {
+    for document in &mut documents {
+        if document["kind"] == "IngressClassParams" && !clients.cidrs.is_empty() {
+            document["spec"]["inboundCIDRs"] = json!(clients.cidrs);
+        }
         let kind = util::text(document.get("kind"));
         let name = util::text(document["metadata"].get("name"));
         match kind {
@@ -748,8 +801,14 @@ mod tests {
             "arn:aws:acm:us-east-2:123456789012:certificate/fff0813e-733e-4b06-a9a7-638623fb17bd",
             &["10.0.0.0/16".into()],
             "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/duckfleet/abc-123",
+            &ExposureClients::parse("", "192.0.2.0/24", "").unwrap(),
         )
         .unwrap();
+        assert_eq!(documents[0]["spec"]["scheme"], "internet-facing");
+        assert_eq!(
+            documents[0]["spec"]["inboundCIDRs"],
+            json!(["192.0.2.0/24"])
+        );
         let kinds: Vec<&str> = documents
             .iter()
             .map(|d| util::text(d.get("kind")))
@@ -796,10 +855,44 @@ mod tests {
     fn exposure_refuses_invented_or_public_facts() {
         let arn = "arn:aws:acm:us-east-2:123456789012:certificate/abc";
         let cidrs = ["10.0.0.0/16".to_string()];
-        assert!(exposure_documents("ns", "", arn, &cidrs, "").is_err());
-        assert!(exposure_documents("ns", "h.example.com", "not-an-arn", &cidrs, "").is_err());
-        assert!(exposure_documents("ns", "h.example.com", arn, &[], "").is_err());
-        assert!(exposure_documents("ns", "h.example.com", arn, &["0.0.0.0/0".into()], "").is_err());
+        let clients = ExposureClients::parse("internal", "", "").unwrap();
+        assert!(exposure_documents("ns", "", arn, &cidrs, "", &clients).is_err());
+        assert!(
+            exposure_documents("ns", "h.example.com", "not-an-arn", &cidrs, "", &clients).is_err()
+        );
+        assert!(exposure_documents("ns", "h.example.com", arn, &[], "", &clients).is_err());
+        assert!(
+            exposure_documents(
+                "ns",
+                "h.example.com",
+                arn,
+                &["0.0.0.0/0".into()],
+                "",
+                &clients
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn exposure_requires_a_deliberate_frontend_boundary() {
+        assert!(ExposureClients::parse("", "", "").is_err());
+        assert!(ExposureClients::parse("", "0.0.0.0/0", "").is_err());
+        assert!(ExposureClients::parse("", "192.0.2.1/24", "").is_err());
+        assert!(ExposureClients::parse("", "192.0.2.0/24", "true").is_err());
+        assert!(ExposureClients::parse("", "", "true").is_ok());
+        let internal = ExposureClients::parse("internal", "", "").unwrap();
+        let docs = exposure_documents(
+            "duckfleet-test",
+            "test.example.com",
+            "arn:aws:acm:us-east-2:123456789012:certificate/abc-123",
+            &["10.0.0.0/16".into()],
+            "",
+            &internal,
+        )
+        .unwrap();
+        assert_eq!(docs[0]["spec"]["scheme"], "internal");
+        assert!(docs[0]["spec"].get("inboundCIDRs").is_none());
     }
 
     #[test]

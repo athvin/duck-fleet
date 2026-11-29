@@ -13,7 +13,7 @@ kind: IngressClassParams
 metadata:
   name: duckfleet-${namespace}
 spec:
-  scheme: internet-facing
+  scheme: ${scheme}
   targetType: ip
   namespaceSelector:
     matchLabels:
