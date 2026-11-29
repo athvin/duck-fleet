@@ -1,0 +1,72 @@
+{
+  "window": {
+    "from": "2026-11-29T07:39:12.614478+00:00",
+    "until": "2026-11-29T07:39:27.621322+00:00"
+  },
+  "cost_boundary": "Single Apple host running local DuckDB checksum processes. Other activity is unattributed.",
+  "host_source": "Host boot time stable at both window boundaries (sysctl kern.boottime); hardware capacity from hw.logicalcpu and hw.memsize.",
+  "placement_source": "Wall-clock launch and exit of each DuckDB process with explicit threads and memory_limit.",
+  "host_coverage_complete": true,
+  "placement_coverage_complete": false,
+  "hosts": [
+    {
+      "id": "single-host",
+      "host_type": "Apple arm64",
+      "window": {
+        "from": "2026-11-29T07:39:12.614478+00:00",
+        "until": "2026-11-29T07:39:27.621322+00:00"
+      },
+      "cpu": 8,
+      "memory_bytes": 25769803776
+    }
+  ],
+  "placements": [
+    {
+      "attempt": "faster-0-failed",
+      "workload": "checksum-0",
+      "host": "single-host",
+      "window": {
+        "from": "2026-11-29T07:39:12.617086+00:00",
+        "until": "2026-11-29T07:39:12.669129+00:00"
+      },
+      "cpu": 1,
+      "memory_bytes": 1073741824,
+      "outcome": "failed"
+    },
+    {
+      "attempt": "faster-0-completed",
+      "workload": "checksum-0",
+      "host": "single-host",
+      "window": {
+        "from": "2026-11-29T07:39:12.669197+00:00",
+        "until": "2026-11-29T07:39:12.745388+00:00"
+      },
+      "cpu": 1,
+      "memory_bytes": 1073741824,
+      "outcome": "succeeded"
+    },
+    {
+      "attempt": "faster-1-completed",
+      "workload": "checksum-1",
+      "host": "single-host",
+      "window": {
+        "from": "2026-11-29T07:39:12.619772+00:00",
+        "until": "2026-11-29T07:39:12.672576+00:00"
+      },
+      "cpu": 1,
+      "memory_bytes": 1073741824,
+      "outcome": "succeeded"
+    }
+  ],
+  "reference": {
+    "window": {
+      "from": "2026-11-29T07:39:12.614478+00:00",
+      "until": "2026-11-29T07:39:27.621322+00:00"
+    },
+    "source": "Independent monotonic clock over the observed host window. Host boot time unchanged.",
+    "cost_boundary": "Single Apple host running local DuckDB checksum processes. Other activity is unattributed.",
+    "host_minutes_by_type": {
+      "Apple arm64": 0.25010881388249495
+    }
+  }
+}

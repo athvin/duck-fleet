@@ -1,0 +1,88 @@
+{
+  "window": {
+    "from": "2026-11-29T07:43:53.900425+00:00",
+    "until": "2026-11-29T07:49:53.909051+00:00"
+  },
+  "cost_boundary": "On-demand EC2 instances backing the er-dev DuckFleet node pool in us-east-2; excludes cluster fees, EBS, network, other node pools and discounts.",
+  "host_source": "Kubernetes node creationTimestamp and midpoint between last present and first absent observations. Node and EC2 samples nominally every 3 seconds plus request time.",
+  "placement_source": "PodScheduled transition and final pod observation, with observed statement finish as a lower bound. Only the two controlled DuckFleet workers are attributed. A failed query and its subsequent success share the first pod.",
+  "host_coverage_complete": true,
+  "placement_coverage_complete": false,
+  "currency": "USD",
+  "price_source": "AWS Price List API, Linux/UNIX on-demand shared tenancy in us-east-2. Effective 2026-11-01. SKUs WMNX2DDVQXFEJM2X, 9MH3R7NV3X9U6W5T.",
+  "hosts": [
+    {
+      "id": "host-1",
+      "host_type": "m6a.2xlarge",
+      "window": {
+        "from": "2026-11-29T07:44:11.000000+00:00",
+        "until": "2026-11-29T07:46:20.462054+00:00"
+      },
+      "cpu": 8,
+      "memory_bytes": 34359738368,
+      "hourly_micros": 345600
+    },
+    {
+      "id": "host-2",
+      "host_type": "m6a.xlarge",
+      "window": {
+        "from": "2026-11-29T07:43:53.900425+00:00",
+        "until": "2026-11-29T07:49:53.909051+00:00"
+      },
+      "cpu": 4,
+      "memory_bytes": 17179869184,
+      "hourly_micros": 172800
+    }
+  ],
+  "placements": [
+    {
+      "attempt": "worker-0-attempt-0",
+      "workload": "checksum-0",
+      "host": "host-1",
+      "cpu": 3,
+      "memory_bytes": 1073741824,
+      "outcome": "failed",
+      "window": {
+        "from": "2026-11-29T07:44:13.000000+00:00",
+        "until": "2026-11-29T07:44:29.045869+00:00"
+      }
+    },
+    {
+      "attempt": "worker-0-attempt-1",
+      "workload": "checksum-0",
+      "host": "host-1",
+      "cpu": 3,
+      "memory_bytes": 1073741824,
+      "outcome": "succeeded",
+      "window": {
+        "from": "2026-11-29T07:44:29.045869+00:00",
+        "until": "2026-11-29T07:44:40.521171+00:00"
+      }
+    },
+    {
+      "attempt": "worker-1-attempt-0",
+      "workload": "checksum-1",
+      "host": "host-1",
+      "cpu": 3,
+      "memory_bytes": 1073741824,
+      "outcome": "succeeded",
+      "window": {
+        "from": "2026-11-29T07:44:13.000000+00:00",
+        "until": "2026-11-29T07:44:40.521171+00:00"
+      }
+    }
+  ],
+  "reference": {
+    "window": {
+      "from": "2026-11-29T07:43:53.900425+00:00",
+      "until": "2026-11-29T07:49:53.909051+00:00"
+    },
+    "source": "EC2 DescribeInstances launchTime and last observed pending/running state, with shutdown bounded by the next observation. EC2 candidate IDs were discovered through the node inventory.",
+    "cost_boundary": "On-demand EC2 instances backing the er-dev DuckFleet node pool in us-east-2; excludes cluster fees, EBS, network, other node pools and discounts.",
+    "currency": "USD",
+    "host_minutes_by_type": {
+      "m6a.2xlarge": 2.07285262743632,
+      "m6a.xlarge": 6.000143766403198
+    }
+  }
+}
