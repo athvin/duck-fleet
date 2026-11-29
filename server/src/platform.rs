@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{credentials, metering, pricing::RateCard, requests};
 
-pub(crate) const SCHEMA_VERSION: i32 = 16;
+pub(crate) const SCHEMA_VERSION: i32 = 17;
 const MIGRATION_LOCK: i64 = 4_283_121;
 const POLL: Duration = Duration::from_millis(250);
 const MAINTENANCE_TICK: Duration = Duration::from_secs(60);
@@ -444,6 +444,15 @@ fn migrate_with_roles(
         )?;
     }
 
+    if current.is_none() || current.is_some_and(|v| v < 17) {
+        transaction.batch_execute(
+            "ALTER TABLE query_history ADD COLUMN statement_type TEXT NOT NULL DEFAULT 'other'",
+        )?;
+        transaction.execute(
+            "INSERT INTO platform_schema_migrations(version,name) VALUES(17,'statement-types')",
+            &[],
+        )?;
+    }
     if let Some(roles) = roles {
         crate::db_roles::grant_runtime(&mut transaction, roles)?;
     }

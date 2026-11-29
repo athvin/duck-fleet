@@ -2,7 +2,7 @@ use crate::util;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 
-pub(super) const PLATFORM_SCHEMA: u32 = 16;
+pub(super) const PLATFORM_SCHEMA: u32 = 17;
 const SCHEMA_MARKER: &str = "duckfleet.io/platform-schema";
 const GATEWAY: &str = "duckfleet-gateway";
 const WORKER: &str = "duckfleet-worker";
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn schema_preflight_rejects_older_running_and_future_compute() {
-        assert!(schema_matches(Some(&json!("16"))).unwrap());
+        assert!(schema_matches(Some(&json!("17"))).unwrap());
         assert!(!schema_matches(Some(&json!("7"))).unwrap());
         assert!(schema_matches(Some(&json!((PLATFORM_SCHEMA + 1).to_string()))).is_err());
         let deployment = json!({"metadata":{"name":"worker-small"},"spec":{"replicas":1,"template":{"metadata":{"labels":{"app":"duckfleet-worker"},"annotations":{"duckfleet.io/platform-schema":"7"}}}}});

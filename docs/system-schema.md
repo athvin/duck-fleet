@@ -250,6 +250,20 @@ WHERE accepted_at >= $1 AND accepted_at < $2 AND invocation_id = $3
 GROUP BY session_id ORDER BY session_id;
 ```
 
+### Statement types
+
+`query_history.statement_type` records one of `select`, `create_table_as`,
+`insert`, `update`, `delete`, `merge`, `other_ddl`, `transaction_control`,
+`catalog_lookup`, `session_setting` or `other`. The HTTP and PostgreSQL paths
+use the same bounded parser. An ordinary CTAS header can identify a table build
+even when the query body exceeds the fingerprint parser's complexity limit.
+Unrecognized statements and older records use `other`. These fields are available to readers who can see the history row.
+
+`is_housekeeping` is true for transaction control, catalog lookups and session
+settings. It describes the SQL operation, including equivalent statements sent
+manually. Use `duckfleet history --hide-housekeeping` for the remaining work
+or `duckfleet history --statement-type create_table_as` for table builds.
+
 ### Historical 16-model qualification
 
 The er-dev invocation `01a225c8-e953-7090-85bf-9ae6a4b3ef16` ran on

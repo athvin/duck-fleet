@@ -22,12 +22,14 @@ impl ShapeStatus {
     }
 }
 pub(crate) struct QueryShape {
+    pub statement_type: &'static str,
     pub fingerprint: Option<String>,
     pub version: i32,
     pub status: ShapeStatus,
 }
 fn failed(status: ShapeStatus) -> QueryShape {
     QueryShape {
+        statement_type: "other",
         fingerprint: None,
         version: 1,
         status,
@@ -40,8 +42,14 @@ fn field(hash: &mut Context, value: &str) {
 
 pub(crate) fn capture(sql: &str, parameters: &[Value]) -> QueryShape {
     let dialect = DuckDbDialect {};
-    let checked = match sql_limits::checked_tokens(sql, &dialect, Limits::SYSTEM) {
-        Ok(t) => t,
+    let checked = match sql_limits::bounded_tokens(sql, &dialect, Limits::SYSTEM) {
+        Ok(sql_limits::BoundedTokens::Parseable(t)) => t,
+        Ok(sql_limits::BoundedTokens::FlatOnly(tokens)) => {
+            return QueryShape {
+                statement_type: crate::statement_type::classify_flat(&tokens),
+                ..failed(ShapeStatus::TooLarge)
+            };
+        }
         Err(e) => {
             return failed(match e {
                 GuardError::TooLarge => ShapeStatus::TooLarge,
@@ -50,11 +58,15 @@ pub(crate) fn capture(sql: &str, parameters: &[Value]) -> QueryShape {
             });
         }
     };
-    match sql_limits::parse(&checked, &dialect) {
-        Ok(ast) if ast.len() == 1 => drop(ast),
+    let statement_type = match sql_limits::parse(&checked, &dialect) {
+        Ok(ast) if ast.len() == 1 => crate::statement_type::classify(&ast[0], &checked),
         Ok(_) => return failed(ShapeStatus::Unsupported),
         Err(_) => return failed(ShapeStatus::ParseError),
-    }
+    };
+    let failed = |status| QueryShape {
+        statement_type,
+        ..failed(status)
+    };
     if parameters.len() > 512 {
         return failed(ShapeStatus::TooLarge);
     }
@@ -160,6 +172,7 @@ pub(crate) fn capture(sql: &str, parameters: &[Value]) -> QueryShape {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     QueryShape {
+        statement_type,
         fingerprint: Some(fingerprint),
         version: 1,
         status: ShapeStatus::Captured,
@@ -170,6 +183,81 @@ pub(crate) fn capture(sql: &str, parameters: &[Value]) -> QueryShape {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn classifies_statement_structure_without_revealing_identifiers() {
+        for (sql, kind) in [
+            ("CREATE TABLE t AS SELECT 1", "create_table_as"),
+            ("CREATE TABLE t (x INTEGER)", "other_ddl"),
+            ("/* context */ insert into t values (1)", "insert"),
+            ("WITH x AS (SELECT 1 AS i) SELECT * FROM x", "select"),
+            (
+                "WITH x AS (SELECT 1 AS i) INSERT INTO t SELECT i FROM x",
+                "insert",
+            ),
+            ("SHOW TABLES", "catalog_lookup"),
+            ("DESCRIBE t", "catalog_lookup"),
+            ("update t set a=1", "update"),
+            ("delete from t", "delete"),
+            (
+                "merge into t using s on t.i=s.i when matched then update set i=s.i",
+                "merge",
+            ),
+            ("begin transaction", "transaction_control"),
+            ("commit", "transaction_control"),
+            ("rollback", "transaction_control"),
+            ("set threads=2", "session_setting"),
+            (
+                "select * from system.information_schema.tables",
+                "catalog_lookup",
+            ),
+            ("select * from duckdb_databases()", "catalog_lookup"),
+            ("select * from duckdb_databases", "select"),
+            ("select 'information_schema.tables'", "select"),
+            (
+                "select * from information_schema.tables a join orders b on true",
+                "select",
+            ),
+            (
+                "select (select max(i) from orders) from information_schema.tables",
+                "select",
+            ),
+            ("select 1;select 2", "other"),
+            ("select from from", "other"),
+        ] {
+            assert_eq!(capture(sql, &[]).statement_type, kind, "{sql}");
+        }
+    }
+
+    #[test]
+    fn classifies_a_table_built_from_generated_events() {
+        let sql = r#"create table "lake"."demo"."raw_events__dbt_tmp" as (
+-- Isolated pod, sized up: synthesizes ~30M order events. This is the heavy
+-- transformation the persistent tier should never have to absorb.
+
+select
+    i as event_id,
+    (hash(i) % 200 + 200) % 200 + 1 as customer_id,
+    timestamp '2026-01-01' + to_seconds(i % 28512000) as event_at,
+    round(((hash(i * 7) % 50000 + 50000) % 50000) / 100.0, 2)::decimal(18, 2) as amount,
+    case (hash(i * 13) % 4 + 4) % 4
+        when 0 then 'web' when 1 then 'mobile' when 2 then 'store' else 'partner'
+    end as channel
+from range(30000000) t(i)
+        )"#;
+        let shape = capture(sql, &[]);
+        assert_eq!(shape.statement_type, "create_table_as");
+        assert_eq!(shape.status, ShapeStatus::TooLarge);
+        assert!(shape.fingerprint.is_none());
+        for other in [
+            format!("SELECT 1; {sql}"),
+            format!("{sql}; SELECT 1"),
+            sql.replace("create table", "create view"),
+            sql.replace("as (", "as nonsense ("),
+        ] {
+            assert_eq!(capture(&other, &[]).statement_type, "other");
+        }
+    }
+
     #[test]
     fn literal_values_disappear_but_types_and_identifiers_do_not() {
         let a = capture("select x from t where x=1 and y='secret'", &[]);

@@ -75,6 +75,8 @@ Startup failures name the relevant service and print a credential-free `docker c
 ```sh
 duckfleet history --status failed --worker-id small
 duckfleet history --failure-kind transaction_conflict
+duckfleet history --hide-housekeeping
+duckfleet history --statement-type create_table_as
 duckfleet history --model-id model.retail_demo.fct_orders
 duckfleet history --invocation-id <dbt-invocation>
 duckfleet history --model-run-id <run-id>

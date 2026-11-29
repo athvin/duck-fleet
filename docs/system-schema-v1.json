@@ -183,6 +183,22 @@
           "description": "Stable DuckDB error category without query text or identifiers."
         },
         {
+          "name": "statement_type",
+          "type": "VARCHAR",
+          "nullable": false,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Bounded SQL classification. Unrecognized and historical statements are other."
+        },
+        {
+          "name": "is_housekeeping",
+          "type": "BOOLEAN",
+          "nullable": false,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "True for transaction control, catalog lookups and session settings."
+        },
+        {
           "name": "retry_safe",
           "type": "BOOLEAN",
           "nullable": true,

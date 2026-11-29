@@ -96,7 +96,7 @@ pub(crate) fn list_path(
 
 fn print_history_table(rows: &[Value], next: Option<i64>) {
     println!(
-        "query_id  status  worker  pool  elapsed_ms  pod_ready_wait_ms  rows  bytes_spilled  profile  principal  failure_kind"
+        "query_id  status  worker  pool  elapsed_ms  pod_ready_wait_ms  rows  bytes_spilled  profile  principal  failure_kind  statement_type  housekeeping"
     );
     for row in rows {
         let text = |name: &str| row[name].as_str().unwrap_or("unknown");
@@ -108,7 +108,7 @@ fn print_history_table(rows: &[Value], next: Option<i64>) {
         };
         let pool = row["placement"]["pool"].as_str().unwrap_or("unknown");
         println!(
-            "{}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}",
+            "{}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}",
             text("query_id"),
             text("status"),
             text("worker_id"),
@@ -119,7 +119,11 @@ fn print_history_table(rows: &[Value], next: Option<i64>) {
             number("bytes_spilled"),
             text("profile_status"),
             text("principal"),
-            text("failure_kind")
+            text("failure_kind"),
+            text("statement_type"),
+            row["is_housekeeping"]
+                .as_bool()
+                .map_or("unknown", |v| if v { "yes" } else { "no" }),
         );
     }
     match next {

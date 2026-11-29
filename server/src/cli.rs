@@ -200,6 +200,7 @@ pub async fn run(args: Vec<String>) -> i32 {
                     filters: [
                         "status",
                         "failure-kind",
+                        "statement-type",
                         "worker-id",
                         "model-id",
                         "invocation-id",
@@ -213,6 +214,13 @@ pub async fn run(args: Vec<String>) -> i32 {
                             .value(name)
                             .map(|value| (name.replace('-', "_"), value.to_owned()))
                     })
+                    .chain(
+                        parsed
+                            .flags
+                            .iter()
+                            .any(|flag| flag == "hide-housekeeping")
+                            .then(|| ("hide_housekeeping".into(), "true".into())),
+                    )
                     .collect(),
                     limit: parsed.limit(20),
                     before: parsed
@@ -905,7 +913,7 @@ struct Parsed {
 }
 
 impl Parsed {
-    const VALUE_FLAGS: [&'static str; 39] = [
+    const VALUE_FLAGS: [&'static str; 40] = [
         "url",
         "token",
         "cpu",
@@ -931,6 +939,7 @@ impl Parsed {
         "output",
         "sql",
         "failure-kind",
+        "statement-type",
         "model-id",
         "invocation-id",
         "model-run-id",
@@ -968,6 +977,7 @@ impl Parsed {
                     "no-history",
                     "continue-on-error",
                     "watch",
+                    "hide-housekeeping",
                     "raw",
                     "metrics",
                     "create",
@@ -1241,6 +1251,11 @@ impl Parsed {
         {
             return Err("profile needs one valid query UUID".into());
         }
+        if parsed.flags.iter().any(|flag| flag == "hide-housekeeping")
+            && parsed.command != "history"
+        {
+            return Err("--hide-housekeeping applies only to history".into());
+        }
         if parsed.flags.iter().any(|flag| flag == "watch") && parsed.command != "history" {
             return Err("--watch applies only to history".into());
         }
@@ -1264,6 +1279,7 @@ impl Parsed {
         for flag in [
             "status",
             "failure-kind",
+            "statement-type",
             "worker-id",
             "model-id",
             "invocation-id",
