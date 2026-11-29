@@ -36,8 +36,8 @@ pub(super) async fn exercise(ctx: &Ctx) -> Result<()> {
         Ok::<(), crate::client::RemoteError>(())
     });
     let started = Instant::now();
-    let from = (chrono::Utc::now()-chrono::Duration::minutes(2)).to_rfc3339();
-    let until = (chrono::Utc::now()+chrono::Duration::hours(1)).to_rfc3339();
+    let from = (chrono::Utc::now() - chrono::Duration::minutes(2)).to_rfc3339();
+    let until = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
     let members = async {
         let first = request_json(
             &client,
