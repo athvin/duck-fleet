@@ -1,7 +1,7 @@
 //! Repeat the sixteen-model fan-out from issues 243–245 in a private fixture schema.
 use super::{ARTIFACTS, Ctx, dbt, request_json, sql};
 use anyhow::{Context, Result, ensure};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use reqwest::Method;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -110,8 +110,8 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     );
     let client = ctx.client()?;
     let bounds = json!([
-        from.to_rfc3339(),
-        (Utc::now() + chrono::Duration::hours(1)).to_rfc3339(),
+        from.to_rfc3339_opts(SecondsFormat::Micros, true),
+        (Utc::now() + chrono::Duration::hours(1)).to_rfc3339_opts(SecondsFormat::Micros, true),
         inv
     ]);
     let query = |statement: &'static str| {
@@ -134,7 +134,7 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(150);
     let (history, usage) = loop {
         let history=query("SELECT model_id,pod_name,requested_at,started_at,ready_at,ended_at,requested_cpu,requested_memory_bytes,requested_disk_bytes,session_id,state FROM duckfleet_system.compute_history WHERE requested_at >= $1 AND requested_at < $2 AND invocation_id=$3 ORDER BY model_id").await?;
-        let usage=query("SELECT model_id,worker_id,quantity,unit,resource_units FROM duckfleet_system.usage WHERE observed_at >= $1 AND observed_at < $2 AND invocation_id=$3 AND meter_name='isolated_reserved' ORDER BY model_id").await?;
+        let usage=query("SELECT model_id,worker_id,quantity,unit,resource_units,amount_micro_usd,rate_micro_usd_per_unit_hour,rate_card_version FROM duckfleet_system.usage WHERE observed_at >= $1 AND observed_at < $2 AND invocation_id=$3 AND meter_name='isolated_reserved' ORDER BY model_id").await?;
         if history.len() == MODEL_COUNT
             && usage.len() == MODEL_COUNT
             && history.iter().all(|r| !r[5].is_null())
@@ -171,25 +171,41 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
             "duplicate or misattributed meter for {model}"
         );
         ensure!(
-            row[6] == 3
-                && row[7] == 4294967296_i64
-                && row[8] == 2147483648_i64
+            row[6] == "3"
+                && row[7] == "4294967296"
+                && row[8] == "2147483648"
                 && row[10] == "terminated",
             "incorrect shape or terminal state for {model}"
         );
         let reserved = (timestamp(&row[5])? - timestamp(&row[3])?).num_milliseconds();
-        let quantity = meter[2].as_i64().context("reserved millisecond quantity")?;
+        let quantity = meter[2]
+            .as_str()
+            .context("reserved millisecond quantity")?
+            .parse::<i64>()?;
         let wait = (timestamp(&row[4])? - timestamp(&row[2])?).num_milliseconds();
         ensure!(
             wait >= 0
                 && reserved > 0
                 && (quantity - reserved).abs() <= 1000
                 && meter[3] == "millisecond"
-                && meter[4] == 3,
+                && meter[4] == "3",
             "incorrect reservation for {model}"
         );
+        let rate = meter[6]
+            .as_str()
+            .context("reservation rate")?
+            .parse::<u128>()?;
+        let amount = meter[5]
+            .as_str()
+            .context("reservation charge")?
+            .parse::<u128>()?;
+        let expected = (u128::try_from(quantity)? * 3 * rate).div_ceil(3_600_000);
+        ensure!(
+            amount == expected,
+            "reservation charge differs from the rate card for {model}"
+        );
         let wall = timings.get(model).context("no matching dbt node result")?;
-        evidence.push(json!({"model":model,"pod":row[1],"session":row[9],"requested_at":row[2],"scheduled_at":row[3],"ready_at":row[4],"ended_at":row[5],"request_to_ready_ms":wait,"caller_model_seconds":wall,"history_reserved_ms":reserved,"meter_reserved_ms":quantity,"delta_ms":quantity-reserved}));
+        evidence.push(json!({"model":model,"pod":row[1],"session":row[9],"requested_at":row[2],"scheduled_at":row[3],"ready_at":row[4],"ended_at":row[5],"request_to_ready_ms":wait,"caller_model_seconds":wall,"history_reserved_ms":reserved,"meter_reserved_ms":quantity,"delta_ms":quantity-reserved,"amount_micro_usd":meter[5],"rate_micro_usd_per_unit_hour":meter[6],"rate_card_version":meter[7]}));
     }
     println!(
         "FAN_ACCOUNTING {}",
