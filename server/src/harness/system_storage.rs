@@ -723,6 +723,36 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     let direct_access = access(&mut gateway, &direct)?;
     let bob_access = access(&mut gateway, &bob)?;
     let mut tx = gateway.transaction()?;
+    let sizing = crate::sizing_diagnostic::Session {
+        size: crate::compute::Resources::parse("1", "1Gi", "1Gi").map_err(anyhow::Error::msg)?,
+        persistent: false,
+        dbt: true,
+        grouped: false,
+        protocol: crate::query::Protocol::Http,
+        ceiling: crate::isolated::Ceiling::default(),
+    };
+    let admin_access = api(authz::resolve_in(&mut tx, &Identity::bootstrap()))?;
+    let viewer = api(authz::resolve_in(&mut tx, &alice))?;
+    let response = sizing
+        .message(
+            crate::failure::OUT_OF_TEMP_DISK,
+            message,
+            &admin_access,
+            "{}",
+        )
+        .context("missing temp disk guidance")?;
+    anyhow::ensure!(
+        response.contains("1 CPU, 1Gi memory, 1Gi disk")
+            && response.contains("511.9 MiB used of 512.0 MiB")
+            && response.contains("meta.platform.disk to 2Gi")
+            && response.lines().count() <= 6
+            && !response.contains("max_temp_directory_size"),
+        "undersized dbt model received incorrect guidance"
+    );
+    let response = sizing
+        .message(crate::failure::OUT_OF_TEMP_DISK, message, &viewer, "{}")
+        .context("missing grant guidance")?;
+    anyhow::ensure!(response.contains("No isolated compute grant") && !response.contains("to 2Gi"));
     let foreign_failure = api(history::detail_in(
         &mut tx,
         &alice_access,

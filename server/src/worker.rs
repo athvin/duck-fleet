@@ -89,6 +89,7 @@ struct Session {
     conn: Connection,
     profile: crate::profiling::Profile,
     job_binding: Option<jobs::BindingToken>,
+    dbt_node: bool,
 }
 
 struct Completion<'a> {
@@ -129,6 +130,7 @@ fn admitted_identity(claimed: &Identity, resolved: Option<Identity>) -> Result<I
         })
 }
 pub(crate) struct Worker {
+    isolated_ceiling: crate::isolated::Ceiling,
     root: Connection,
     resources: Resources,
     placement: Value,
@@ -884,6 +886,7 @@ impl Worker {
         )
         .map_err(|error| anyhow::anyhow!(error.1))?;
         Ok(Self {
+            isolated_ceiling: crate::isolated::Ceiling::from_env()?,
             root,
             resources,
             placement,
@@ -1222,6 +1225,11 @@ impl Worker {
                     revision.as_deref(),
                 )?;
                 system_dimensions.tags = request.tags;
+                let dbt_node = request
+                    .context
+                    .pointer("/dbt/node_id")
+                    .and_then(Value::as_str)
+                    .is_some();
                 let registration = queue::SessionRegistration {
                     session_id: id,
                     epoch: self.queue.epoch.clone(),
@@ -1258,6 +1266,7 @@ impl Worker {
                         conn,
                         profile,
                         job_binding: None,
+                        dbt_node,
                     },
                 );
                 self.queue.register_local(id);
@@ -1358,6 +1367,7 @@ impl Worker {
                 conn,
                 profile,
                 job_binding: Some(token),
+                dbt_node: false,
             },
         );
         self.queue.register_local(id);
@@ -1722,7 +1732,7 @@ impl Worker {
             .profile
             .clear();
         // The last metadata operation before engine entry is authoritative auth.
-        if let Err(refusal) = payload.operation.validate_sql(&req.sql).and_then(|()| {
+        let access = match payload.operation.validate_sql(&req.sql).and_then(|()| {
             authz::authorize_execution_for_owner(
                 &mut self.ledger.client,
                 &claimed,
@@ -1730,13 +1740,16 @@ impl Worker {
                 &payload.compute,
                 &payload.operation,
             )
-            .map(|_| ())
         }) {
-            let credential_denial =
-                (refusal.0 == failure::UNAUTHORIZED).then(|| payload.operation.action());
-            return self.abort_admission_with_audit(query_id, refusal, credential_denial);
-        }
+            Ok(access) => access,
+            Err(refusal) => {
+                let credential_denial =
+                    (refusal.0 == failure::UNAUTHORIZED).then(|| payload.operation.action());
+                return self.abort_admission_with_audit(query_id, refusal, credential_denial);
+            }
+        };
         let session = self.sessions.get_mut(&id).expect("engine session checked");
+        let dbt_node = session.dbt_node;
         let refusal = {
             let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());
             let failure = if self.ownership.is_closed() {
@@ -1872,11 +1885,22 @@ impl Worker {
         }
         result
             .map(|(bytes, _)| Output::Arrow(bytes, req.request_id))
-            // Reuses the scrubbed text, so the caller and history never disagree.
             .map_err(|_| {
+                let kind = failure.unwrap_or(failure::SQL_ERROR);
+                let raw = error.unwrap_or_else(|| "query failed".into());
+                let guidance = crate::sizing_diagnostic::Session {
+                    size: self.resources,
+                    persistent: !self.dedicated,
+                    dbt: dbt_node,
+                    grouped: self.group_generation.is_some(),
+                    protocol: payload.protocol,
+                    ceiling: self.isolated_ceiling,
+                };
                 ApiError::new(
-                    failure.unwrap_or(failure::SQL_ERROR),
-                    error.unwrap_or_else(|| "query failed".into()),
+                    kind,
+                    guidance
+                        .message(kind, &raw, &access, &capture.metrics)
+                        .unwrap_or(raw),
                 )
             })
     }
