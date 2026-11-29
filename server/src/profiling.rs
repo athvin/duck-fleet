@@ -96,26 +96,7 @@ impl Profile {
             Ok(Value::Object(value)) => Value::Object(value),
             _ => return Capture::missing("invalid"),
         };
-        let mut metrics = json!({});
-        for key in [
-            "latency",
-            "cpu_time",
-            "rows_returned",
-            "cumulative_rows_scanned",
-            "system_peak_buffer_memory",
-            "system_peak_temp_dir_size",
-            "total_bytes_read",
-            "total_bytes_written",
-        ] {
-            let number = value.get(key).or_else(|| {
-                ["query", "system", "io"]
-                    .iter()
-                    .find_map(|section| value.get(*section).and_then(|nested| nested.get(key)))
-            });
-            if let Some(number) = number.filter(|v| v.is_number()) {
-                metrics[key] = number.clone();
-            }
-        }
+        let metrics = profile_metrics(&value);
         Capture {
             status: if self.sampled {
                 "captured"
@@ -126,6 +107,35 @@ impl Profile {
             metrics: metrics.to_string(),
         }
     }
+}
+/// DuckDB 1.x emits flat metrics. DuckDB 2.x groups and renames several of them.
+/// Preserve the established wire keys and never treat an absent metric as zero.
+pub(crate) fn profile_metrics(profile: &Value) -> Value {
+    let mut out = json!({});
+    for (key, section, current) in [
+        ("latency", "query", "total_time"),
+        ("cpu_time", "query", "cpu_time"),
+        ("rows_returned", "query", "rows_returned"),
+        ("cumulative_rows_scanned", "query", "total_rows_scanned"),
+        ("system_peak_buffer_memory", "system", "peak_buffer_memory"),
+        ("system_peak_temp_dir_size", "system", "peak_temp_dir_size"),
+        ("total_bytes_spilled", "system", "total_bytes_spilled"),
+        ("total_bytes_read", "io", "total_bytes_read"),
+        ("total_bytes_written", "io", "total_bytes_written"),
+    ] {
+        if let Some(number) = [
+            profile.get(key),
+            profile[section].get(current),
+            profile[section].get(key),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|v| v.is_number())
+        {
+            out[key] = number.clone();
+        }
+    }
+    out
 }
 impl Drop for Profile {
     fn drop(&mut self) {

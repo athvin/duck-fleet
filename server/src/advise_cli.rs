@@ -223,6 +223,7 @@ struct Profile {
     latency_seconds: Option<f64>,
     peak_buffer_bytes: Option<u64>,
     peak_temp_bytes: Option<u64>,
+    spilled_bytes: Option<u64>,
 }
 
 impl Observation {
@@ -266,8 +267,9 @@ impl Observation {
                     peak_buffer_bytes: number(&record["peak_buffer_memory_bytes"])
                         .or_else(|| number(&system["peak_buffer_memory"])),
                     peak_temp_bytes: number(&record["peak_temp_dir_bytes"])
-                        .or_else(|| number(&system["peak_temp_dir_size"]))
-                        .max(number(&system["total_bytes_spilled"])),
+                        .or_else(|| number(&system["peak_temp_dir_size"])),
+                    spilled_bytes: number(&record["bytes_spilled"])
+                        .or_else(|| number(&system["total_bytes_spilled"])),
                 }
             });
         Ok(Observation {
@@ -346,7 +348,8 @@ fn assess(group: &[Observation], thresholds: &Thresholds, mixed: bool) -> Value 
         .iter()
         .filter_map(|(_, p)| p.peak_buffer_bytes)
         .max();
-    let peak_spill = profiled.iter().filter_map(|(_, p)| p.peak_temp_bytes).max();
+    let peak_temp = profiled.iter().filter_map(|(_, p)| p.peak_temp_bytes).max();
+    let peak_spill = profiled.iter().filter_map(|(_, p)| p.spilled_bytes).max();
     let memory_share = peak_memory
         .zip(first.engine_memory_limit)
         .map(|(peak, limit)| peak as f64 / limit.max(1) as f64);
@@ -377,7 +380,10 @@ fn assess(group: &[Observation], thresholds: &Thresholds, mixed: bool) -> Value 
             group.len()
         ));
     }
-    let memory_unknown = !profiled.is_empty() && peak_memory.is_none() && peak_spill.is_none();
+    let memory_unknown = !profiled.is_empty()
+        && peak_memory.is_none()
+        && peak_spill.is_none()
+        && peak_temp.is_none();
     if memory_unknown {
         qualifications.push(
             "engine memory and spill are not visible (profile detail withheld or not captured)"
@@ -416,6 +422,7 @@ fn assess(group: &[Observation], thresholds: &Thresholds, mixed: bool) -> Value 
             "none; nothing was changed".to_owned(),
         )
     } else if peak_spill.is_some_and(|bytes| bytes > 0)
+        || peak_temp.is_some_and(|bytes| bytes > 0)
         || memory_share.is_some_and(|share| share >= thresholds.memory_share)
     {
         let next_memory = first.memory_bytes.saturating_mul(2);
@@ -502,7 +509,8 @@ fn assess(group: &[Observation], thresholds: &Thresholds, mixed: bool) -> Value 
             "cpu_utilization": cpu_utilization,
             "peak_buffer_memory_bytes": peak_memory,
             "peak_buffer_memory_share": memory_share,
-            "peak_temp_dir_bytes": peak_spill,
+            "peak_temp_dir_bytes": peak_temp,
+            "bytes_spilled": peak_spill,
         },
         "recommendation": {
             "kind": kind,
@@ -728,7 +736,8 @@ mod tests {
     #[test]
     fn memory_and_cpu_pressure_get_distinct_bounded_recommendations() {
         let mut spilled = record("persistent", 5, 5, 10_000, Some(4.0));
-        spilled["peak_temp_dir_bytes"] = json!(2_000_000_000_u64);
+        spilled["bytes_spilled"] = json!(151_257_088_u64);
+        spilled["peak_temp_dir_bytes"] = json!(0);
         let report = advise(json!({}), &vec![spilled; 3], &Thresholds::default());
         assert_eq!(kind(&report).0, "try_more_memory");
         assert!(

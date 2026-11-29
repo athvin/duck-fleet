@@ -2621,7 +2621,19 @@ DETAIL: Key (typname, typnamespace)=(ducklake_metadata, 2200) already exists."#;
         let captured = profile.capture(cleared);
         assert_eq!(captured.status, "captured");
         let metrics: Value = serde_json::from_str(&captured.metrics)?;
-        assert!(metrics["cpu_time"].is_number(), "{metrics}");
+        for key in [
+            "latency",
+            "cpu_time",
+            "cumulative_rows_scanned",
+            "system_peak_buffer_memory",
+            "system_peak_temp_dir_size",
+            "total_bytes_spilled",
+        ] {
+            assert!(
+                metrics[key].is_number(),
+                "engine emitted no {key}: {metrics}"
+            );
+        }
         assert!(metrics["total_bytes_read"].is_number(), "{metrics}");
         assert!(metrics["total_bytes_written"].is_number(), "{metrics}");
         let value: Value = serde_json::from_str(captured.profile.as_deref().unwrap())?;
