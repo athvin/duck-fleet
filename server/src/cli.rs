@@ -204,6 +204,8 @@ pub async fn run(args: Vec<String>) -> i32 {
                         "model-id",
                         "invocation-id",
                         "model-run-id",
+                        "tag-key",
+                        "tag-value",
                     ]
                     .into_iter()
                     .filter_map(|name| {
@@ -266,12 +268,16 @@ pub async fn run(args: Vec<String>) -> i32 {
             }
         },
         "usage" => {
-            get(
-                &url,
-                &token,
-                &format!("/v1/usage?limit={}", parsed.limit(20)),
-            )
-            .await
+            let filters = ["tag-key", "tag-value"]
+                .into_iter()
+                .filter_map(|name| {
+                    parsed
+                        .value(name)
+                        .map(|v| (name.replace('-', "_"), v.to_owned()))
+                })
+                .collect::<Vec<_>>();
+            let path = crate::history_cli::list_path("/v1/usage", parsed.limit(20), None, &filters);
+            get(&url, &token, &path).await
         }
         "budget" => get(&url, &token, "/v1/budget").await,
         "workers" => get(&url, &token, "/v1/workers").await,
@@ -878,7 +884,7 @@ struct Parsed {
 }
 
 impl Parsed {
-    const VALUE_FLAGS: [&'static str; 37] = [
+    const VALUE_FLAGS: [&'static str; 39] = [
         "url",
         "token",
         "cpu",
@@ -895,6 +901,8 @@ impl Parsed {
         "before",
         "request-id",
         "retry-of",
+        "tag-key",
+        "tag-value",
         "timeout",
         "result-retention",
         "result-max-bytes",
@@ -1187,6 +1195,14 @@ impl Parsed {
             }
         } else if parsed.value("job").is_some() {
             return Err("--job applies only to export".into());
+        }
+        if parsed.value("tag-value").is_some() && parsed.value("tag-key").is_none() {
+            return Err("--tag-value requires --tag-key".into());
+        }
+        if parsed.value("tag-key").is_some()
+            && !matches!(parsed.command.as_str(), "history" | "usage")
+        {
+            return Err("--tag-key applies only to history or usage".into());
         }
         if parsed.command == "history" && !parsed.positionals.is_empty() {
             return Err("history takes no positional arguments".into());
@@ -1750,6 +1766,11 @@ mod tests {
             ])
             .is_ok()
         );
+        for command in ["history", "usage"] {
+            assert!(parse(&[command, "--tag-key", "team", "--tag-value", "A & B"]).is_ok());
+            assert!(parse(&[command, "--tag-value", "finance"]).is_err());
+        }
+        assert!(parse(&["status", "--tag-key", "team"]).is_err());
         let query_id = uuid::Uuid::new_v4().to_string();
         assert!(parse(&["profile", &query_id, "--raw"]).is_ok());
         assert!(parse(&["profile", &query_id, "--metrics"]).is_ok());

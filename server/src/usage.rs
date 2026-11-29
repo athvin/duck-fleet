@@ -30,6 +30,8 @@ pub(crate) struct Filter {
     pub before: Option<i64>,
     pub execution_id: Option<String>,
     pub source: Option<String>,
+    pub tag_key: Option<String>,
+    pub tag_value: Option<String>,
 }
 impl Default for Filter {
     fn default() -> Self {
@@ -38,11 +40,14 @@ impl Default for Filter {
             before: None,
             execution_id: None,
             source: None,
+            tag_key: None,
+            tag_value: None,
         }
     }
 }
 impl Filter {
     fn validate(&self) -> Result<(), ApiError> {
+        crate::compute::validate_tag_filter(self.tag_key.as_deref(), self.tag_value.as_deref())?;
         if !(1..=500).contains(&self.limit) || self.before.is_some_and(|n| n <= 0) {
             return Err(ApiError::bad(
                 "limit must be 1–500 and before must be positive",
@@ -137,8 +142,10 @@ pub(crate) fn events_in(
         },
     );
     let rows=tx.query(&format!("SELECT {} FROM {} WHERE {}
-        AND ($6::BIGINT IS NULL OR ledger_id<$6) AND ($7::TEXT IS NULL OR execution_id=$7) AND ($8::TEXT IS NULL OR source=$8) ORDER BY ledger_id DESC LIMIT $9",columns(&policy),policy.from,policy.visible),
-        &[&plan.namespace_id,&plan.principal_id,&plan.all,&plan.sql_all,&plan.sql_own,&filter.before,&filter.execution_id,&filter.source,&(filter.limit+1)])
+        AND ($6::BIGINT IS NULL OR ledger_id<$6) AND ($7::TEXT IS NULL OR execution_id=$7) AND ($8::TEXT IS NULL OR source=$8)
+        AND ($10::text IS NULL OR u.tags ? $10)
+        AND ($11::text IS NULL OR u.tags ->> $10 = $11) ORDER BY ledger_id DESC LIMIT $9",columns(&policy),policy.from,policy.visible),
+        &[&plan.namespace_id,&plan.principal_id,&plan.all,&plan.sql_all,&plan.sql_own,&filter.before,&filter.execution_id,&filter.source,&(filter.limit+1),&filter.tag_key,&filter.tag_value])
         .map_err(|_|ApiError::internal())?;
     let mut events: Vec<_> = rows.iter().map(record).collect();
     let more = events.len() > filter.limit as usize;

@@ -2382,14 +2382,13 @@ impl crate::pgwire::Platform for PgPlatform {
     async fn open_session(
         &self,
         identity: &Identity,
-        compute: &crate::compute::ComputeRequest,
+        settings: &SessionRequest,
     ) -> Result<crate::pgwire::Session, ApiError> {
         // The connection's own compute request (#204), through the same selection,
         // authorization and history as `POST /v1/sessions`.
         let request = SessionRequest {
-            tags: Default::default(),
             context: json!({"operation": "pgwire"}),
-            compute: compute.clone(),
+            ..settings.clone()
         };
         match self.0.open_session(request, identity).await? {
             SessionOutcome::Opened { endpoint, id, .. } => Ok(crate::pgwire::Session {
@@ -3735,7 +3734,7 @@ mod tests {
         let http_id = *app.routes.lock().await.keys().next().unwrap();
         let pg = PgPlatform(app.clone());
         let refused = pg
-            .open_session(&identity, &crate::compute::ComputeRequest::default())
+            .open_session(&identity, &SessionRequest::default())
             .await
             .err()
             .unwrap();
@@ -3747,7 +3746,7 @@ mod tests {
         assert_eq!(server.opens.load(Ordering::SeqCst), 1);
         app.close_internal(http_id).await;
         let session = pg
-            .open_session(&identity, &crate::compute::ComputeRequest::default())
+            .open_session(&identity, &SessionRequest::default())
             .await
             .unwrap();
         let refused = open(

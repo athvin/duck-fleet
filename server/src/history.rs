@@ -29,6 +29,8 @@ pub(crate) struct Filter {
     pub model_run_id: Option<String>,
     /// Repeat runs of one normalized statement, for evidence-based advice.
     pub fingerprint: Option<String>,
+    pub tag_key: Option<String>,
+    pub tag_value: Option<String>,
 }
 impl Default for Filter {
     fn default() -> Self {
@@ -42,11 +44,14 @@ impl Default for Filter {
             invocation_id: None,
             model_run_id: None,
             fingerprint: None,
+            tag_key: None,
+            tag_value: None,
         }
     }
 }
 impl Filter {
     fn validate(&self) -> Result<(), ApiError> {
+        crate::compute::validate_tag_filter(self.tag_key.as_deref(), self.tag_value.as_deref())?;
         if !(1..=500).contains(&self.limit) || self.before.is_some_and(|n| n <= 0) {
             return Err(ApiError::bad(
                 "limit must be 1–500 and before must be positive",
@@ -208,7 +213,9 @@ pub(crate) fn list_in(
         AND ($10::text IS NULL OR h.context::jsonb #>> '{{dbt,invocation_id}}'=$10)
         AND ($11::text IS NULL OR h.context::jsonb ->> 'model_run_id'=$11)
         AND ($12::text IS NULL OR h.failure_kind=$12)
-        AND ($14::text IS NULL OR d.query_fingerprint=$14) ORDER BY h.history_id DESC LIMIT $13",
+        AND ($14::text IS NULL OR d.query_fingerprint=$14)
+        AND ($15::text IS NULL OR h.tags ? $15)
+        AND ($16::text IS NULL OR h.tags ->> $15 = $16) ORDER BY h.history_id DESC LIMIT $13",
                 columns(&policy)
             ),
             &[
@@ -226,6 +233,8 @@ pub(crate) fn list_in(
                 &filter.failure_kind,
                 &(filter.limit + 1),
                 &filter.fingerprint,
+                &filter.tag_key,
+                &filter.tag_value,
             ],
         )
         .map_err(|_| ApiError::internal())?;

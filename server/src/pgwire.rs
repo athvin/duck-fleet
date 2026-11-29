@@ -23,7 +23,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::{ApiError, compute::ComputeRequest, credentials::Identity, system_query};
+use crate::{ApiError, compute::SessionRequest, credentials::Identity, system_query};
 
 /// Separate bound on wire sockets, including unauthenticated and idle clients.
 /// Backend sessions also acquire the gateway's shared HTTP/pgwire/platform permit.
@@ -72,7 +72,7 @@ pub(crate) trait Platform: Send + Sync + 'static {
     fn open_session(
         &self,
         identity: &Identity,
-        compute: &ComputeRequest,
+        request: &SessionRequest,
     ) -> impl std::future::Future<Output = std::result::Result<Session, ApiError>> + Send;
     fn query(
         &self,
@@ -379,8 +379,8 @@ async fn established<P: Platform>(
             return Ok(());
         }
     };
-    let mut compute = match startup_compute(startup) {
-        Ok(compute) => compute,
+    let mut request = match startup_settings(startup) {
+        Ok(request) => request,
         Err(refusal) => {
             error_response(stream, refusal.code, &refusal.message).await?;
             return Ok(());
@@ -466,7 +466,7 @@ async fn established<P: Platform>(
                 mode,
                 &mut session,
                 &mut prepared,
-                &mut compute,
+                &mut request,
             ),
         )
         .await;
@@ -550,12 +550,36 @@ struct ComputeRefusal {
     message: String,
 }
 
+// PostgreSQL startup options use backslash to escape whitespace and backslashes.
+fn startup_option_words(options: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut chars = options.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if let Some(escaped) = chars.next() {
+                word.push(escaped);
+            }
+        } else if ch.is_ascii_whitespace() {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+        } else {
+            word.push(ch);
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
 /// The connection's compute request (#204), from `duckfleet.*` startup parameters
 /// and `-c duckfleet.*=…` / `--duckfleet.*=…` entries in `options`, the way libpq
 /// passes a setting at connect time. Other options keep being ignored.
-fn startup_compute(body: &[u8]) -> Result<ComputeRequest, ComputeRefusal> {
+fn startup_settings(body: &[u8]) -> Result<SessionRequest, ComputeRefusal> {
     let mut fields = Fields(body);
-    let mut compute = ComputeRequest::default();
+    let mut request = SessionRequest::default();
     let mut settings: Vec<(String, String)> = Vec::new();
     while let Ok(key) = fields.string() {
         if key.is_empty() {
@@ -565,7 +589,8 @@ fn startup_compute(body: &[u8]) -> Result<ComputeRequest, ComputeRefusal> {
         if key.starts_with("duckfleet.") {
             settings.push((key.to_owned(), value.to_owned()));
         } else if key == "options" {
-            let mut words = value.split_whitespace();
+            let options = startup_option_words(value);
+            let mut words = options.iter().map(String::as_str);
             while let Some(word) = words.next() {
                 let setting = if word == "-c" {
                     words.next().unwrap_or_default()
@@ -585,23 +610,28 @@ fn startup_compute(body: &[u8]) -> Result<ComputeRequest, ComputeRefusal> {
         }
     }
     for (name, value) in settings {
-        apply_compute_setting(&mut compute, &name, Some(&value))?;
+        apply_session_setting(&mut request, &name, Some(&value))?;
     }
-    Ok(compute)
+    Ok(request)
 }
 
 /// One `duckfleet.*` setting applied to the request; `None` resets it. Checked with
 /// the HTTP API's own validation, so a size is held to one rule however it arrives.
-fn apply_compute_setting(
-    compute: &mut ComputeRequest,
+fn apply_session_setting(
+    request: &mut SessionRequest,
     name: &str,
     value: Option<&str>,
 ) -> Result<(), ComputeRefusal> {
-    let value = value.map(|v| v.trim().trim_matches('\'').to_owned());
-    let mut next = compute.clone();
+    let value = value.map(|v| {
+        let v = v.trim();
+        v.strip_prefix('\'')
+            .and_then(|s| s.strip_suffix('\''))
+            .map_or_else(|| v.to_owned(), |s| s.replace("''", "'"))
+    });
+    let mut next = request.clone();
     match name.to_ascii_lowercase().as_str() {
         "duckfleet.mode" => {
-            next.mode = match value.as_deref() {
+            next.compute.mode = match value.as_deref() {
                 None => None,
                 Some(v) => Some(
                     serde_json::from_value(serde_json::Value::String(v.to_ascii_lowercase()))
@@ -614,9 +644,9 @@ fn apply_compute_setting(
                 ),
             };
         }
-        "duckfleet.pool" => next.pool = value,
+        "duckfleet.pool" => next.compute.pool = value,
         "duckfleet.cpu" => {
-            next.cpu = match value.as_deref() {
+            next.compute.cpu = match value.as_deref() {
                 None => None,
                 Some(v) => Some(v.parse::<u16>().map_err(|_| ComputeRefusal {
                     code: "22023",
@@ -624,23 +654,32 @@ fn apply_compute_setting(
                 })?),
             };
         }
-        "duckfleet.memory" => next.memory = value,
-        "duckfleet.disk" => next.disk = value,
+        "duckfleet.memory" => next.compute.memory = value,
+        "duckfleet.disk" => next.compute.disk = value,
+        "duckfleet.tags" => {
+            next.tags = match value {
+                None => Default::default(),
+                Some(raw) => serde_json::from_str(&raw).map_err(|_| ComputeRefusal {
+                    code: "22023",
+                    message: "duckfleet.tags requires a JSON object with string values".into(),
+                })?,
+            };
+        }
         other => {
             return Err(ComputeRefusal {
                 code: "42704",
                 message: format!(
                     "unrecognized configuration parameter \"{other}\" (duckfleet.mode, \
-                     duckfleet.pool, duckfleet.cpu, duckfleet.memory, duckfleet.disk)"
+                     duckfleet.pool, duckfleet.cpu, duckfleet.memory, duckfleet.disk, duckfleet.tags)"
                 ),
             });
         }
     }
     next.validate().map_err(|error| ComputeRefusal {
         code: "22023",
-        message: format!("invalid compute request: {}", error.1),
+        message: format!("invalid session setting: {}", error.1),
     })?;
-    *compute = next;
+    *request = next;
     Ok(())
 }
 
@@ -664,15 +703,17 @@ fn compute_statement(sql: &str) -> Option<(String, Option<String>)> {
                 .or_else(|| rest.strip_prefix("session "))
                 .unwrap_or(rest)
                 .trim();
-            let (name, value) = if let Some((name, value)) = rest.split_once('=') {
-                (name.trim(), value.trim())
+            let end = rest.find(|ch: char| ch.is_whitespace() || ch == '=')?;
+            let name = &rest[..end];
+            let tail = rest[end..].trim_start();
+            let value = if let Some(value) = tail.strip_prefix('=') {
+                value.trim_start()
             } else {
-                let mut parts = rest.splitn(3, char::is_whitespace);
-                let name = parts.next()?;
-                if !parts.next()?.eq_ignore_ascii_case("to") {
+                let (to, value) = tail.split_once(char::is_whitespace)?;
+                if !to.eq_ignore_ascii_case("to") {
                     return None;
                 }
-                (name, parts.next()?.trim())
+                value.trim_start()
             };
             name.to_ascii_lowercase()
                 .starts_with("duckfleet.")
@@ -836,7 +877,7 @@ async fn connection_loop<P: Platform>(
     mode: ConnectionMode,
     session: &mut Option<Session>,
     prepared: &mut Option<String>,
-    compute: &mut ComputeRequest,
+    request: &mut SessionRequest,
 ) -> Result<()> {
     let mut auth_checks = tokio::time::interval_at(
         tokio::time::Instant::now() + AUTH_CHECK_INTERVAL,
@@ -889,7 +930,7 @@ async fn connection_loop<P: Platform>(
                         identity,
                         mode,
                         session,
-                        compute,
+                        request,
                         sql,
                         &mut transaction,
                     )
@@ -955,7 +996,7 @@ async fn connection_loop<P: Platform>(
                             identity,
                             mode,
                             session,
-                            compute,
+                            request,
                             sql,
                             &mut transaction,
                         )
@@ -1002,7 +1043,7 @@ async fn run_statement<P: Platform>(
     identity: &Identity,
     mode: ConnectionMode,
     session: &mut Option<Session>,
-    compute: &mut ComputeRequest,
+    request: &mut SessionRequest,
     sql: &str,
     transaction: &mut Transaction,
 ) -> Result<bool> {
@@ -1025,7 +1066,7 @@ async fn run_statement<P: Platform>(
             .await?;
             return Ok(false);
         }
-        return match apply_compute_setting(compute, &name, value.as_deref()) {
+        return match apply_session_setting(request, &name, value.as_deref()) {
             Ok(()) => {
                 let tag: &[u8] = if value.is_some() {
                     b"SET\0"
@@ -1057,7 +1098,7 @@ async fn run_statement<P: Platform>(
         return refuse_access(stream, error).await;
     }
     if session.is_none() {
-        match platform.open_session(identity, compute).await {
+        match platform.open_session(identity, request).await {
             Ok(opened) => {
                 if let Ok(pid) = CANCEL_KEY.try_with(|pid| *pid) {
                     cancel_keys::publish(pid, &opened);
@@ -1760,7 +1801,7 @@ mod tests {
         canceled: AtomicUsize,
         statements: Mutex<Vec<String>>,
         request_ids: Mutex<Vec<Uuid>>,
-        computes: Mutex<Vec<ComputeRequest>>,
+        computes: Mutex<Vec<SessionRequest>>,
         hold_open: bool,
         hold_query: bool,
         system_queries: AtomicUsize,
@@ -1832,9 +1873,9 @@ mod tests {
         async fn open_session(
             &self,
             identity: &Identity,
-            compute: &ComputeRequest,
+            request: &SessionRequest,
         ) -> std::result::Result<Session, ApiError> {
-            self.computes.lock().unwrap().push(compute.clone());
+            self.computes.lock().unwrap().push(request.clone());
             assert_eq!(identity.principal, "test-user");
             self.opened.fetch_add(1, Ordering::SeqCst);
             if self.hold_open {
@@ -2126,7 +2167,7 @@ mod tests {
             out.push(0);
             out
         };
-        let compute = startup_compute(&packet(&[
+        let request = startup_settings(&packet(&[
             ("user", "u"),
             (
                 "options",
@@ -2134,22 +2175,37 @@ mod tests {
             ),
         ]))
         .unwrap();
-        assert_eq!(compute.cpu, Some(2));
-        assert_eq!(compute.memory.as_deref(), Some("4Gi"));
-        assert_eq!(compute.pool, None, "other options are ignored, as before");
-        // asyncpg's server_settings arrive as top-level startup parameters.
-        let compute = startup_compute(&packet(&[("duckfleet.mode", "isolated")])).unwrap();
-        assert_eq!(compute.mode, Some(crate::compute::Mode::Isolated));
+        assert_eq!(request.compute.cpu, Some(2));
+        assert_eq!(request.compute.memory.as_deref(), Some("4Gi"));
         assert_eq!(
-            startup_compute(&packet(&[])).unwrap(),
-            ComputeRequest::default(),
+            request.compute.pool, None,
+            "other options are ignored, as before"
+        );
+        // asyncpg's server_settings arrive as top-level startup parameters.
+        let request = startup_settings(&packet(&[("duckfleet.mode", "isolated")])).unwrap();
+        assert_eq!(request.compute.mode, Some(crate::compute::Mode::Isolated));
+        assert_eq!(
+            startup_settings(&packet(&[])).unwrap().compute,
+            crate::compute::ComputeRequest::default(),
             "no request keeps the default pool"
         );
-        let unknown = startup_compute(&packet(&[("options", "-c duckfleet.gpu=1")])).unwrap_err();
+        let tagged =
+            startup_settings(&packet(&[("duckfleet.tags", r#"{"team":"finance ops"}"#)])).unwrap();
+        assert_eq!(tagged.tags["team"], "finance ops");
+        let tagged = startup_settings(&packet(&[(
+            "options",
+            r#"-c duckfleet.tags={"team":"finance\ ops"}"#,
+        )]))
+        .unwrap();
+        assert_eq!(tagged.tags["team"], "finance ops");
+        let invalid =
+            startup_settings(&packet(&[("duckfleet.tags", r#"{"team":7}"#)])).unwrap_err();
+        assert_eq!(invalid.code, "22023");
+        let unknown = startup_settings(&packet(&[("options", "-c duckfleet.gpu=1")])).unwrap_err();
         assert_eq!(unknown.code, "42704");
-        let bad = startup_compute(&packet(&[("options", "-c duckfleet.cpu=lots")])).unwrap_err();
+        let bad = startup_settings(&packet(&[("options", "-c duckfleet.cpu=lots")])).unwrap_err();
         assert_eq!(bad.code, "22023");
-        let conflicting = startup_compute(&packet(&[(
+        let conflicting = startup_settings(&packet(&[(
             "options",
             "-c duckfleet.pool=etl -c duckfleet.mode=isolated",
         )]))
@@ -2179,10 +2235,10 @@ mod tests {
         ] {
             assert_eq!(compute_statement(other), None, "{other}");
         }
-        let mut compute = ComputeRequest::default();
-        apply_compute_setting(&mut compute, "duckfleet.memory", Some("'32Gi'")).unwrap();
+        let mut request = SessionRequest::default();
+        apply_session_setting(&mut request, "duckfleet.memory", Some("'32Gi'")).unwrap();
         assert_eq!(
-            compute.memory.as_deref(),
+            request.compute.memory.as_deref(),
             Some("32Gi"),
             "quotes are a value's, not part of it"
         );
@@ -2193,6 +2249,12 @@ mod tests {
         let platform = Arc::new(TestPlatform::default());
         let (mut client, task) = test_connection(platform.clone()).await;
         statement(&mut client, "SET duckfleet.cpu = 4").await;
+        successful_response(&mut client).await;
+        statement(
+            &mut client,
+            r#"SET SESSION duckfleet.tags TO '{"team":"owner''s = group"}'"#,
+        )
+        .await;
         successful_response(&mut client).await;
         statement(&mut client, "SET duckfleet.memory TO '8Gi'").await;
         successful_response(&mut client).await;
@@ -2205,8 +2267,12 @@ mod tests {
         successful_response(&mut client).await;
         let opened = platform.computes.lock().unwrap().clone();
         assert_eq!(opened.len(), 1);
-        assert_eq!(opened[0].cpu, Some(4));
-        assert_eq!(opened[0].memory.as_deref(), Some("8Gi"));
+        assert_eq!(opened[0].compute.cpu, Some(4));
+        assert_eq!(opened[0].compute.memory.as_deref(), Some("8Gi"));
+        assert_eq!(
+            opened[0].tags.get("team").map(String::as_str),
+            Some("owner's = group")
+        );
         assert!(
             !platform
                 .statements
