@@ -54,6 +54,7 @@ mod shell;
 mod sizing_diagnostic;
 mod snapshot_cli;
 mod sql_limits;
+mod statement_software;
 mod statement_type;
 mod system_admission;
 mod system_query;
@@ -516,8 +517,9 @@ async fn query(
     State(app): State<App>,
     Path(id): Path<Uuid>,
     headers: HeaderMap,
-    Json(req): Json<QueryRequest>,
+    Json(mut req): Json<QueryRequest>,
 ) -> Response {
+    req.software = statement_software::StatementSoftware::forwarded(&headers);
     let request_id = req.request_id;
     let (acceptance, reply) = match worker_identity(&headers).and_then(|identity| {
         worker_operation(&headers)?;

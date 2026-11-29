@@ -355,6 +355,7 @@ pub(crate) fn submit(
     let pending = PendingPayload {
         target: WorkTarget::UnboundJob,
         request: QueryRequest {
+            software: request.software.clone(),
             request_id: id,
             retry_of: r.retry_of,
             sql: r.sql.clone(),
@@ -384,8 +385,7 @@ pub(crate) fn submit(
         &id_text,
         &dims,
         &shape,
-        &r.context,
-        policy.limits.runtime_seconds,
+        &pending.request,
         "",
     ))?;
     api(tx.execute(

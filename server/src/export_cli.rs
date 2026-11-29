@@ -118,7 +118,7 @@ pub async fn run(url: &str, token: &str, options: Options) -> Result<(), RemoteE
             output.display()
         )));
     }
-    let client = Client::new(url, token)?;
+    let client = crate::client::cli_client(url, token)?;
     let id = match &options.source {
         Source::Sql(request) => {
             let id = request.request_id;

@@ -90,10 +90,10 @@ pub(crate) fn record_dimensions(
     id: &str,
     d: &SessionDimensions,
     shape: &QueryShape,
-    context: &Value,
-    timeout: u64,
+    request: &crate::QueryRequest,
     open_span: &str,
 ) -> anyhow::Result<()> {
+    let context = &request.context;
     let model = label(context.get("dbt").and_then(|v| v.get("node_id")));
     let invocation = label(context.get("dbt").and_then(|v| v.get("invocation_id")));
     let run = label(context.get("model_run_id"));
@@ -103,8 +103,8 @@ pub(crate) fn record_dimensions(
  model_id=$17,invocation_id=$18,model_run_id=$19,execution_timeout_seconds=$20,open_span_id=$21,tags=$22::text::jsonb WHERE request_id=$1",
  &[&id,&d.requested_mode,&d.requested_pool,&d.requested_cpu,&d.requested_memory_bytes,&d.requested_disk_bytes,
  &d.selected_mode,&d.selected_pool,&d.selected_cpu,&d.selected_memory_bytes,&d.selected_disk_bytes,&d.engine_version,&d.registry_revision,
- &shape.fingerprint,&i64::from(shape.version),&shape.status.as_str(),&model,&invocation,&run,&i64::try_from(timeout)?,&open_span,&serde_json::to_string(&d.tags)?])?;
-    tx.execute("UPDATE query_history h SET tags=r.tags,statement_type=$2 FROM requests r WHERE h.query_id=$1 AND r.request_id=h.query_id",&[&id,&shape.statement_type])?;
+ &shape.fingerprint,&i64::from(shape.version),&shape.status.as_str(),&model,&invocation,&run,&i64::try_from(request.timeout_seconds)?,&open_span,&serde_json::to_string(&d.tags)?])?;
+    tx.execute("UPDATE query_history h SET tags=r.tags,statement_type=$2,client_name=$3,client_version=$4,gateway_version=$5 FROM requests r WHERE h.query_id=$1 AND r.request_id=h.query_id",&[&id,&shape.statement_type,&request.software.client_name,&request.software.client_version,&request.software.gateway_version])?;
     Ok(())
 }
 #[derive(Debug, Default, PartialEq)]

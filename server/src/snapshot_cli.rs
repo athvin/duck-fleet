@@ -69,7 +69,7 @@ pub async fn run(
             ),
         ));
     }
-    let mut connection = RemoteConnection::open(url, token, "snapshots", None, None, 90).await?;
+    let mut connection = crate::client::open_cli(url, token, "snapshots", None, None, 90).await?;
     let result = tokio::select! {
         result = execute(&connection, command, format) => result,
         _ = tokio::signal::ctrl_c() => {

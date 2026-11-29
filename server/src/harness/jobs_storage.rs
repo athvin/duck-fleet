@@ -380,6 +380,7 @@ fn acceptance(
     };
     api(queue::register_session(engine, &s))?;
     let iq = QueryRequest {
+        software: Default::default(),
         request_id: Uuid::new_v4(),
         retry_of: None,
         sql: "SELECT 1".into(),
