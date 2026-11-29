@@ -32,7 +32,7 @@ struct Host {
     id: String,
     host_type: String,
     window: Window,
-    cpu: u32,
+    cpu: f64,
     memory_bytes: u64,
     hourly_micros: Option<u64>,
 }
@@ -52,7 +52,7 @@ struct Placement {
     workload: Option<String>,
     host: Option<String>,
     window: Window,
-    cpu: u32,
+    cpu: f64,
     memory_bytes: u64,
     outcome: Outcome,
 }
@@ -162,10 +162,10 @@ impl Report {
         }
         let mut active = BTreeSet::<usize>::new();
         let mut start = from;
-        let (cpu, gib) = (f64::from(h.cpu), h.memory_bytes as f64 / GIB);
+        let (cpu, gib) = (h.cpu, h.memory_bytes as f64 / GIB);
         for (end, events) in changes {
             let seconds = (end - start) as f64 / 1e6;
-            let demand_cpu: f64 = active.iter().map(|&i| f64::from(placements[i].p.cpu)).sum();
+            let demand_cpu: f64 = active.iter().map(|&i| placements[i].p.cpu).sum();
             let demand_gib: f64 = active
                 .iter()
                 .map(|&i| placements[i].p.memory_bytes as f64 / GIB)
@@ -174,7 +174,7 @@ impl Report {
             self.over_gib += (demand_gib - gib).max(0.0) * seconds;
             for &i in &active {
                 let p = placements[i].p;
-                let cpu_share = f64::from(p.cpu) / cpu.max(demand_cpu);
+                let cpu_share = p.cpu / cpu.max(demand_cpu);
                 let mem_share = (p.memory_bytes as f64 / GIB) / gib.max(demand_gib);
                 let allocation = match &p.workload {
                     Some(workload) => {
@@ -263,8 +263,8 @@ fn report(input: Input) -> Result<Value> {
         ensure!(
             p.workload.as_ref().is_none_or(|s| !s.trim().is_empty())
                 && p.host.as_ref().is_none_or(|s| !s.trim().is_empty())
-                && p.cpu > 0
-                && p.memory_bytes > 0,
+                && p.cpu.is_finite()
+                && p.cpu >= 0.0,
             "invalid placement for {}",
             p.attempt
         );
@@ -292,7 +292,8 @@ fn report(input: Input) -> Result<Value> {
     let mut intervals = BTreeMap::<&str, Vec<(i64, i64)>>::new();
     for h in &input.hosts {
         ensure!(
-            h.cpu > 0
+            h.cpu.is_finite()
+                && h.cpu > 0.0
                 && h.memory_bytes > 0
                 && !h.id.trim().is_empty()
                 && !h.host_type.trim().is_empty(),
@@ -333,7 +334,7 @@ fn report(input: Input) -> Result<Value> {
     let mut requested_cpu_seconds = 0.0;
     let mut matched_cpu_seconds = 0.0;
     for obs in &placements {
-        let cpu = f64::from(obs.p.cpu);
+        let cpu = obs.p.cpu;
         let seconds = (obs.until - obs.from) as f64 / 1e6;
         let matched = obs.matched_micros as f64 / 1e6;
         requested_cpu_seconds += seconds * cpu;
@@ -436,6 +437,7 @@ fn report(input: Input) -> Result<Value> {
         "oversubscribed_gib_seconds":state.over_gib,
         "workloads":workloads,
         "successful_attempts":completions,
+        "cost_per_observed_success_micros":(priced && completions>0).then(||state.total.known_micros/completions as f64),
         "window_cost_per_success_micros":(priced && input.placement_coverage_complete && completions>0)
             .then(||state.total.known_micros/completions as f64),
         "reference":validation,
@@ -500,6 +502,20 @@ mod tests {
         assert!(actual["workloads"]["batch"]["allocated_cost_per_success_micros"].is_null());
         assert_eq!(actual["unattributed"]["cpu_seconds"], 5400.0);
         assert_eq!(actual["reconciled_charge"], false);
+    }
+
+    #[test]
+    fn partial_coverage_distinguishes_observed_and_total_successes() {
+        let mut input = sample();
+        input["placement_coverage_complete"] = json!(false);
+        input["placements"][0]["cpu"] = json!(0.5);
+        let actual = calculate(input).unwrap();
+        assert_eq!(actual["cost_per_observed_success_micros"], 1000.0);
+        assert!(actual["window_cost_per_success_micros"].is_null());
+        assert_eq!(
+            actual["workloads"]["batch"]["capacity"]["cpu_seconds"],
+            3600.0
+        );
     }
 
     #[test]

@@ -78,3 +78,58 @@ with an independent monotonic clock to within 5% in all three windows. The
 faster query released worker capacity earlier and used the same 15 seconds of
 host uptime. The monetary amount is unknown. The observation files include the
 raw interval boundaries used for these figures.
+
+## AWS measurements
+
+Two concurrent isolated workers ran the single-host checksum on the development
+EKS deployment in us-east-2. Each arm included two successes and one intentional
+conversion error on the first worker before its successful query. Each window
+lasted six minutes, including scale-down. The shared and faster arms requested
+one vCPU and 1 GiB per worker. The burst requested three vCPUs and 1 GiB each.
+An earlier attempt at the faster expression overflowed an integer. Both workers
+were closed before starting the recorded window with a BIGINT expression.
+
+| Arm | Host-minutes by type (xlarge / 2xlarge) | Allocated CPU-s / GiB-s | Unattributed CPU-s / GiB-s | Median caller query / open through close (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Shared | 6.0002 / 0 | 33.39 / 33.39 | 1,406.65 / 5,726.76 | 0.952 / 20.037 |
+| Burst | 6.0001 / 2.1577 | 165.13 / 55.04 | 2,310.60 / 9,847.88 | 1.040 / 41.117 |
+| Faster | 6.0000 / 0 | 32.24 / 32.24 | 1,407.75 / 5,727.73 | 0.936 / 19.863 |
+
+The price basis was the AWS Price List effective November 1, 2026, for shared
+tenancy, on-demand Linux EC2. The m6a.xlarge was $0.1728/hour and the
+m6a.2xlarge was $0.3456/hour. The boundary includes the registered DuckFleet
+node pool and excludes EBS, network, cluster fees, discounts and other pools.
+All sampled DuckFleet hosts and both controlled workers are represented. Other
+pods were outside the placement measurement, so unused or shared capacity is
+unattributed. All six workers returned the expected checksum. Monetary columns
+below are millionths of one USD.
+
+| Arm | Existing DuckFleet worker estimate | Whole host window | Allocated to workers (failed portion) | Whole window per observed success |
+| --- | ---: | ---: | ---: | ---: |
+| Shared | 494 | 17,280.44 | 250.40 (68.44) | 8,640.22 |
+| Burst | 1,683 | 29,708.77 | 1,073.33 (312.89) | 14,854.39 |
+| Faster | 501 | 17,279.93 | 241.83 (80.47) | 8,639.97 |
+
+The existing estimate sums the two compute-history entries at the deployment's
+`local-dev-1` worker rate. The allocation column applies the host rate and
+equal CPU and memory weights. The per-success figure divides the whole host
+estimate by the two observed successes and includes the failed attempt.
+Deployments with complete placement coverage also get a whole-window ratio
+over all successes.
+
+Kubernetes node intervals were checked against EC2 launch times and sampled
+instance states for the discovered instances. The existing m6a.xlarge stayed
+up in all three windows. In the burst EC2 recorded 2.0729 minutes for the
+additional m6a.2xlarge and then reported it terminated. Kubernetes recorded
+2.1577 minutes, 4.09% higher. At the same list price, those additional 5.09
+seconds explain a difference of 489 millionths of a dollar. Polls were spaced
+three seconds plus request time. Very short-lived instances between node polls
+could escape both series. The per-type differences met the 5% host-time target.
+A matching finalized EC2 charge was unavailable, so all three reports return
+`reconciled_charge: false`. The faster expression reduced worker execution
+from 239–247 ms to 6–9 ms while the baseline host stayed online for the full
+six minutes.
+
+The three `observations/aws-*.json` files contain the intervals, rates and EC2
+reference used to generate the host columns. Run the same operator command
+against each file to inspect per-workload results and coverage.
