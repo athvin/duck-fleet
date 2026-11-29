@@ -2,7 +2,7 @@ use crate::util;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 
-const PLATFORM_SCHEMA: u32 = 15;
+pub(super) const PLATFORM_SCHEMA: u32 = 15;
 const SCHEMA_MARKER: &str = "duckfleet.io/platform-schema";
 const GATEWAY: &str = "duckfleet-gateway";
 const WORKER: &str = "duckfleet-worker";
