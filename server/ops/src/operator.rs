@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 
 pub fn clone_job(source: &Value, name: &str, role: &str) -> Result<Value> {
     ensure!(
-        source["metadata"]["annotations"]["duckfleet.io/platform-schema"] == PLATFORM_SCHEMA.to_string(),
+        source["metadata"]["annotations"]["duckfleet.io/platform-schema"]
+            == PLATFORM_SCHEMA.to_string(),
         "Migration template does not match platform schema {PLATFORM_SCHEMA}; stop compute and apply the desired chart/image first"
     );
     ensure!(
