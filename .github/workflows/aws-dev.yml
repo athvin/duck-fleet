@@ -144,7 +144,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: athvin/duck-fleet-demo-dbt
-          ref: ${{ inputs.demo_trial == 'fanout' && '8abe0b47eb8969a94a4ca2cbe14d1b6cf4518ab5' || 'c5d7cb0791d2cf9cb94d0dd82c98af77fe47f010' }}
+          ref: ${{ inputs.demo_trial == 'fanout' && '3af20f85d9d933f14aec46502e9a9fb39ed45cb0' || 'c5d7cb0791d2cf9cb94d0dd82c98af77fe47f010' }}
           path: demo-project
           persist-credentials: false
       - name: Measure the selected demo on er-dev
