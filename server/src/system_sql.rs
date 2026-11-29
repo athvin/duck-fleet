@@ -881,15 +881,24 @@ impl<'a> Compiler<'a> {
             else {
                 return false;
             };
+            let left = self.plan.sources[*sa].relation;
+            let right = self.plan.sources[*sb].relation;
+            let key = match (left, right) {
+                (Relation::Compute, Relation::History) | (Relation::History, Relation::Compute) => {
+                    "session_id"
+                }
+                (Relation::Compute, _) | (_, Relation::Compute) => return false,
+                _ => "request_id",
+            };
             ((*sa == new && *sb < new) || (*sb == new && *sa < new))
-                && metadata::find_column(self.plan.sources[*sa].relation, "request_id") == Some(*ca)
-                && metadata::find_column(self.plan.sources[*sb].relation, "request_id") == Some(*cb)
+                && metadata::find_column(left, key) == Some(*ca)
+                && metadata::find_column(right, key) == Some(*cb)
         });
         if matched {
             Ok(())
         } else {
             Err(unsupported(
-                "each join needs a positive request_id equality connecting its new source to a previous source",
+                "each join needs a positive identity equality (session_id between compute and query history, otherwise request_id) connecting its new source to a previous source",
             ))
         }
     }
@@ -1160,7 +1169,7 @@ pub(crate) fn compile(
         };
         let JoinConstraint::On(on) = constraint else {
             return Err(unsupported(
-                "joins require an explicit ON request_id equality",
+                "joins require an explicit ON identity equality",
             ));
         };
         c.source(&join.relation, left)?;

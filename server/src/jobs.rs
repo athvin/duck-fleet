@@ -543,6 +543,15 @@ pub(crate) fn record_binding_target(
             &target.pod_name,
         ],
     )?;
+    if let Some(pod) = &target.pod_name {
+        let placement: Placement = serde_json::from_str(j.get::<_, &str>(4))?;
+        tx.execute("INSERT INTO compute_history(pod_name,open_span_id,namespace_id,owner_principal_id,principal,
+            requested_cpu,requested_memory_bytes,requested_disk_bytes,model_id,invocation_id,tags)
+            SELECT $2,$3,namespace_id,owner_principal_id,principal,$4,$5,$6,model_id,invocation_id,'{}'
+            FROM requests WHERE request_id=$1 ON CONFLICT(pod_name) DO NOTHING",
+            &[&token.request_id.to_string(),pod,&token.open_span_id.to_string(),&i64::from(placement.resources.cpu),
+            &(placement.resources.memory_bytes as i64),&(placement.resources.disk_bytes as i64)])?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -1201,6 +1210,19 @@ pub(crate) fn confirm_pod_cleanup(client: &mut Client, pod: &PodCleanup) -> Resu
     queue::lock_job_in(&mut tx, &pod.request_id.to_string())?;
     let n=tx.execute("UPDATE job_bindings b SET cleanup_confirmed_at=clock_timestamp(),cleanup_next_probe_at=CASE WHEN b.pod_uid IS NULL THEN clock_timestamp()+interval '1 day' ELSE NULL END,state='closed',closed_at=COALESCE(closed_at,clock_timestamp()) FROM requests r WHERE b.request_id=$1 AND b.generation=$2 AND b.pod_name=$3 AND b.pod_uid IS NOT DISTINCT FROM $4 AND r.request_id=b.request_id AND (r.state='terminal' OR b.state='closed')",&[&pod.request_id.to_string(),&pod.generation,&pod.pod_name,&pod.pod_uid])?;
     anyhow::ensure!(n == 1, "pod cleanup proof is stale");
+    tx.execute(
+        "UPDATE compute_history h SET session_id=b.session_id FROM job_bindings b
+        WHERE h.pod_name=b.pod_name AND b.pod_name=$1 AND b.opened_at IS NOT NULL",
+        &[&pod.pod_name],
+    )?;
+    tx.execute(
+        "UPDATE compute_history h SET failure_kind=COALESCE(h.failure_kind,r.failure_kind),
+        failure_reason=COALESCE(h.failure_reason,r.failure_kind) FROM requests r
+        WHERE h.pod_name=$1 AND r.request_id=$2 AND h.ready_at IS NULL",
+        &[&pod.pod_name, &pod.request_id.to_string()],
+    )?;
+    crate::compute_history::confirmed_absent(&mut tx, &pod.pod_name, None)
+        .map_err(|error| anyhow::anyhow!(error.1))?;
     tx.commit()?;
     Ok(())
 }

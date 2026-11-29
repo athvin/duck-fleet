@@ -1269,6 +1269,205 @@
           "description": "Settlement-derived accounting interval end, not observed engine end."
         }
       ]
+    },
+    {
+      "name": "compute_history",
+      "description": "One row per isolated pod request, including unsuccessful placement.",
+      "time_column": "requested_at",
+      "columns": [
+        {
+          "name": "request_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Durable request identifier."
+        },
+        {
+          "name": "session_id",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Engine session identifier."
+        },
+        {
+          "name": "pod_name",
+          "type": "VARCHAR",
+          "nullable": false,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Kubernetes pod name reserved for this request."
+        },
+        {
+          "name": "observation_source",
+          "type": "VARCHAR",
+          "nullable": false,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Source of lifecycle timestamps. Kubernetes records pod transitions. Historical worker_lifecycle rows have worker readiness and retirement times."
+        },
+        {
+          "name": "namespace_id",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Authenticated platform namespace identifier."
+        },
+        {
+          "name": "owner_principal_id",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Immutable workload owner identifier; unknown legacy owners remain NULL."
+        },
+        {
+          "name": "owner_principal_name",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Recorded workload owner name."
+        },
+        {
+          "name": "model_id",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Sql",
+          "units": null,
+          "description": "Recorded application model label; not authenticated identity."
+        },
+        {
+          "name": "invocation_id",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Sql",
+          "units": null,
+          "description": "Recorded application invocation label."
+        },
+        {
+          "name": "tags",
+          "type": "JSON_TEXT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Session labels attached to this compute request."
+        },
+        {
+          "name": "requested_cpu",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "vCPU",
+          "description": "Explicit requested CPU requirement."
+        },
+        {
+          "name": "requested_memory_bytes",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "bytes",
+          "description": "Explicit requested memory requirement."
+        },
+        {
+          "name": "requested_disk_bytes",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "bytes",
+          "description": "Explicit requested disk requirement."
+        },
+        {
+          "name": "requested_at",
+          "type": "TIMESTAMPTZ",
+          "nullable": false,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Time the gateway accepted the isolated compute request for placement."
+        },
+        {
+          "name": "pod_created_at",
+          "type": "TIMESTAMPTZ",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Kubernetes creation time after quota admission."
+        },
+        {
+          "name": "started_at",
+          "type": "TIMESTAMPTZ",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Time the pod was scheduled onto a node."
+        },
+        {
+          "name": "ready_at",
+          "type": "TIMESTAMPTZ",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "First observed Kubernetes Ready condition transition."
+        },
+        {
+          "name": "ended_at",
+          "type": "TIMESTAMPTZ",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Time the gateway confirmed pod absence or refused before provisioning."
+        },
+        {
+          "name": "node_name",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Kubernetes node selected by the scheduler."
+        },
+        {
+          "name": "instance_type",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Instance type advertised by the assigned node."
+        },
+        {
+          "name": "node_newly_added",
+          "type": "BOOLEAN",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Whether the assigned node registered at or after this pod request."
+        },
+        {
+          "name": "state",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Durable request lifecycle state."
+        },
+        {
+          "name": "failure_kind",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Stable classified failure kind."
+        },
+        {
+          "name": "failure_reason",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Sql",
+          "units": null,
+          "description": "Reason returned while placing or opening the isolated worker."
+        }
+      ]
     }
   ]
 }
