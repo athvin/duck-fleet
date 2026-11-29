@@ -23,3 +23,7 @@ seeds:
 data_tests:
   duckfleet_package_compat:
     +meta: {platform: {tags: {suite: package-compat}}}
+
+unit_tests:
+  duckfleet_package_compat:
+    +meta: {platform: {tags: {suite: package-compat}}}

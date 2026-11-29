@@ -24,6 +24,18 @@ if [[ ${DUCKFLEET_VERIFY_PACKAGE_TAGS:-false} == true ]]; then
   duckfleet-server --dbt-package-tags
 fi
 
+# Unit tests (#251): the build above ran region_spend_sums_each_region. A wrong
+# expectation must fail with dbt's row diff rather than an internal error, and no
+# unit test may leave a relation behind in the lake.
+relations_before=$("${dbt[@]}" show --inline "select count(*) as n from information_schema.tables where table_catalog = 'lake' and table_schema like 'package_compat%'" --output json | grep -o '"n": *[0-9]*' | grep -o '[0-9]*$')
+sed 's/orders: 1, spend: 1.25/orders: 1, spend: 9.99/' models/unit_tests.yml > models/unit_tests.yml.wrong
+mv models/unit_tests.yml models/unit_tests.yml.right && mv models/unit_tests.yml.wrong models/unit_tests.yml
+wrong=$("${dbt[@]}" test --select test_type:unit 2>&1) && { mv models/unit_tests.yml.right models/unit_tests.yml; echo "a wrong unit-test expectation passed" >&2; echo "$wrong" >&2; exit 1; }
+mv models/unit_tests.yml.right models/unit_tests.yml
+grep -q "differ" <<< "$wrong" || { echo "a failing unit test did not print dbt's row diff" >&2; echo "$wrong" >&2; exit 1; }
+relations_after=$("${dbt[@]}" show --inline "select count(*) as n from information_schema.tables where table_catalog = 'lake' and table_schema like 'package_compat%'" --output json | grep -o '"n": *[0-9]*' | grep -o '[0-9]*$')
+[ "$relations_before" = "$relations_after" ] || { echo "a unit test left relations behind: $relations_before before, $relations_after after" >&2; exit 1; }
+
 # codegen reads the catalog back through the adapter's introspection.
 yaml=$("${dbt[@]}" run-operation codegen.generate_model_yaml --args '{"model_names": ["orders_enriched"]}')
 grep -q "name: order_key" <<< "$yaml" || { echo "codegen.generate_model_yaml did not list order_key" >&2; echo "$yaml" >&2; exit 1; }
@@ -35,4 +47,4 @@ source=$("${dbt[@]}" run-operation codegen.generate_source --args '{"schema_name
 grep -q "name: orders_enriched" <<< "$source" || { echo "codegen.generate_source did not find orders_enriched" >&2; echo "$source" >&2; exit 1; }
 base=$("${dbt[@]}" run-operation codegen.generate_base_model --args '{"source_name": "package_compat", "table_name": "orders"}')
 grep -q "amount" <<< "$base" || { echo "codegen.generate_base_model did not list amount" >&2; echo "$base" >&2; exit 1; }
-echo "PASS: dbt_utils, dbt_expectations, audit_helper, and codegen on DuckFleet"
+echo "PASS: dbt_utils, dbt_expectations, audit_helper, codegen and unit tests on DuckFleet"

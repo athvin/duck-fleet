@@ -44,6 +44,18 @@ It reads each test's statement history for that invocation and checks the worker
 ID, compute mode and selected size. The remaining tests run on persistent
 workers. The Compose lane exercises the same two tests on its persistent pool.
 
+### dbt features
+
+| Feature | Since | Exercised | Result |
+| --- | --- | --- | --- |
+| Unit tests | dbt-duckfleet 0.1.16 | `region_spend_sums_each_region`: inline rows for two inputs and the expected output. `run.sh` also checks that a wrong expectation fails with dbt's row diff and that the lake gains no relation. | pass |
+
+Before 0.1.12 every unit test failed during schema inference with
+`expect schema as string` and skipped the model under test (#251). In 0.1.12 to
+0.1.15 a project with a unit test could fail an unrelated model whose render
+phase opened a transaction, such as `dbt_utils.date_spine`, with `cannot start a
+transaction within a transaction`. 0.1.16 fixes that.
+
 ## Known gaps
 
 - **`dbt_utils.get_relations_by_pattern`, and anything built on it.** That

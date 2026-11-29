@@ -1,0 +1,21 @@
+version: 2
+# dbt unit tests on DuckFleet (#251): inline rows for both inputs and the
+# expected output. run.sh also checks that a wrong expectation fails with dbt's
+# row diff and that a unit test leaves nothing behind in the lake.
+unit_tests:
+  - name: region_spend_sums_each_region
+    model: region_spend
+    given:
+      - input: ref('orders')
+        rows:
+          - {order_id: 1, customer_id: 1, amount: 2.50}
+          - {order_id: 2, customer_id: 1, amount: 4.00}
+          - {order_id: 3, customer_id: 2, amount: 1.25}
+      - input: ref('customers')
+        rows:
+          - {customer_id: 1, region: north}
+          - {customer_id: 2, region: south}
+    expect:
+      rows:
+        - {region: north, orders: 2, spend: 6.50}
+        - {region: south, orders: 1, spend: 1.25}
