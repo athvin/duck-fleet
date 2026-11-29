@@ -21,6 +21,7 @@ fn api<T>(result: Result<T, ApiError>) -> Result<T> {
 fn rate() -> pricing::RateCard {
     pricing::RateCard {
         version: "rbac-storage".into(),
+        reserved_micro_usd_per_unit_hour: 125_000,
         compute_micro_usd_per_unit_hour: 100_000,
     }
 }

@@ -142,7 +142,7 @@ pub(crate) fn reconcile(transaction: &mut Transaction) -> Result<()> {
     )?;
     transaction.execute(
         "UPDATE budget SET
-            spent_micro_usd = (SELECT COALESCE(SUM(amount_micro_usd),0) FROM usage_events),
+            spent_micro_usd = (SELECT COALESCE(SUM(amount_micro_usd),0) FROM usage_events WHERE meter_name <> 'isolated_reserved'),
             held_micro_usd = (SELECT COALESCE(SUM(reserved_micro_usd),0) FROM reservations WHERE state='held'),
             reconciled_at = now()
          WHERE budget_id=$1",
@@ -384,6 +384,10 @@ pub(crate) fn admit_in(
         transaction.execute("UPDATE reservations SET selected_mode=$2,selected_pool=$3,owner_principal_name=$4,model_id=$5,invocation_id=$6,model_run_id=$7 WHERE execution_id=$1",
         &[&execution_id,&attribution["selected_mode"].as_str(),&attribution["selected_pool"].as_str(),&attribution["principal"].as_str(),&attribution["model_id"].as_str(),&attribution["invocation_id"].as_str(),&attribution["model_run_id"].as_str()]).map_err(|_|ApiError::internal())?;
     }
+    if attribution.get("tags").is_some() {
+        transaction.execute("UPDATE reservations SET tags=r.tags FROM requests r WHERE execution_id=$1 AND r.request_id=$1",
+            &[&execution_id]).map_err(|_|ApiError::internal())?;
+    }
     apply_deltas(transaction, 0, reserved_micro_usd).map_err(|_| ApiError::internal())?;
     Ok(Admission {
         execution_id: execution_id.to_owned(),
@@ -482,8 +486,18 @@ fn record(
     } else {
         ("", String::new())
     };
-    let inserted=transaction.execute(&format!("INSERT INTO usage_events(event_id,execution_id,meter_name,quantity,unit,resource_units,amount_micro_usd,rate_card_version,worker_id,context,source,started_at,ended_at{actor_columns}{dimension_columns})
-        VALUES($1,$2,$3,$4,'millisecond',$5,$6,$7,$8,$9,$10,now()-($4::BIGINT*interval '1 millisecond'),now(){actor_values}{dimension_values}) ON CONFLICT(event_id) DO NOTHING"),&params)?;
+    let tags = attribution
+        .get("tags")
+        .filter(|tags| tags.is_object())
+        .map(Value::to_string);
+    let (tag_column, tag_value) = if let Some(ref labels) = tags {
+        params.push(labels);
+        (",tags", format!(",${}::text::jsonb", params.len()))
+    } else {
+        ("", String::new())
+    };
+    let inserted=transaction.execute(&format!("INSERT INTO usage_events(event_id,execution_id,meter_name,quantity,unit,resource_units,amount_micro_usd,rate_card_version,worker_id,context,source,started_at,ended_at{actor_columns}{dimension_columns}{tag_column})
+        VALUES($1,$2,$3,$4,'millisecond',$5,$6,$7,$8,$9,$10,now()-($4::BIGINT*interval '1 millisecond'),now(){actor_values}{dimension_values}{tag_value}) ON CONFLICT(event_id) DO NOTHING"),&params)?;
     Ok(inserted)
 }
 
@@ -542,6 +556,7 @@ pub(crate) fn settle_saved_in(
     let units: i64 = row.get(0);
     let reserved: i64 = row.get(1);
     let rate = pricing::RateCard {
+        reserved_micro_usd_per_unit_hour: 0,
         compute_micro_usd_per_unit_hour: row
             .get::<_, Option<i64>>(2)
             .ok_or_else(|| anyhow::anyhow!("queued reservation has no saved rate"))?,
@@ -628,6 +643,7 @@ pub(crate) fn summary(
         "held_reservations": totals.get::<_, i64>(1),
         "rate_card_version": rate.version,
         "compute_micro_usd_per_unit_hour": rate.compute_micro_usd_per_unit_hour,
+        "reserved_micro_usd_per_unit_hour": rate.reserved_micro_usd_per_unit_hour,
     }))
 }
 
@@ -692,6 +708,7 @@ mod tests {
         // The deployment's rate has since doubled; the orphan keeps its old price.
         let doubled = pricing::RateCard {
             version: "dev-2x".into(),
+            reserved_micro_usd_per_unit_hour: 125_000,
             compute_micro_usd_per_unit_hour: 2 * HOUR,
         };
         let at_old_rate = recovery_amount(Some(HOUR), &doubled, 1, 36_000, HOUR);
@@ -712,6 +729,7 @@ mod tests {
     fn a_doubled_rate_halves_the_deadline_a_budget_buys() {
         let doubled = pricing::RateCard {
             version: "dev-2x".into(),
+            reserved_micro_usd_per_unit_hour: 125_000,
             compute_micro_usd_per_unit_hour: 2 * HOUR,
         };
         let (at_dev, _) = decide(HOUR, HOUR, 1, 7200, &card()).unwrap();

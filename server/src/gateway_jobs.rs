@@ -146,6 +146,7 @@ impl Gateway {
                 .await?;
             let lifecycle_id = pod_name.clone();
             let principal_id = claim.principal_id.clone();
+            let rate = self.rate.clone();
             let reserved = self
                 .control_db(move |db| {
                     let mut tx = db.transaction().map_err(|_| ApiError::internal())?;
@@ -156,12 +157,19 @@ impl Gateway {
                         "isolated",
                         claim.placement.resources,
                     )?;
+                    crate::compute_history::provisioning(&mut tx, &lifecycle_id, &rate)?;
                     tx.commit().map_err(|_| ApiError::internal())
                 })
                 .await;
             if let Err(error) = reserved {
                 if error.0 == failure::CAPACITY {
                     self.control_db(move |db| {
+                        crate::compute_history::outcome(
+                            db,
+                            &token.open_span_id.to_string(),
+                            None,
+                            Some((error.0.kind, &error.1)),
+                        )?;
                         jobs::refuse_unbound(db, &token, failure::CAPACITY)
                             .map_err(|_| ApiError::internal())
                     })
@@ -176,19 +184,35 @@ impl Gateway {
                     &pod_name,
                     existing.pod_uid.as_deref(),
                     claim.policy.limits.runtime_seconds,
+                    |event| self.observe_pod(&pod_name, event),
                 )
                 .await;
             let pod = match pod {
                 Ok(pod) => pod,
-                Err(error) if error.0 == failure::JOB_PREPARE_REFUSED => {
+                Err(error) => {
+                    let reason = error.1.clone();
+                    let kind = error.0;
+                    let binding = token.clone();
                     self.control_db(move |db| {
-                        jobs::refuse_unbound(db, &token, failure::JOB_PREPARE_REFUSED)
-                            .map_err(|_| ApiError::internal())
+                        crate::compute_history::outcome(
+                            db,
+                            &binding.open_span_id.to_string(),
+                            None,
+                            Some((kind.kind, &reason)),
+                        )?;
+                        if kind == failure::JOB_PREPARE_REFUSED {
+                            jobs::refuse_unbound(db, &binding, kind)
+                                .map_err(|_| ApiError::internal())?;
+                        }
+                        Ok(())
                     })
                     .await?;
-                    return Ok(());
+                    return if kind == failure::JOB_PREPARE_REFUSED {
+                        Ok(())
+                    } else {
+                        Err(error)
+                    };
                 }
-                Err(error) => return Err(error),
             };
             let binding = token.clone();
             self.control_db(move |db| {
@@ -224,6 +248,17 @@ impl Gateway {
             .await?;
         if !matches!(observed.state.as_str(), "bound" | "closed") {
             return Err(ApiError::internal());
+        }
+        if target.pod_name.is_some() {
+            self.control_db(move |db| {
+                crate::compute_history::outcome(
+                    db,
+                    &token.open_span_id.to_string(),
+                    Some(&token.session_id.to_string()),
+                    None,
+                )
+            })
+            .await?;
         }
         Ok(())
     }

@@ -79,6 +79,7 @@ platformMigration:
 rateCard:
   version: local-dev-1
   computeMicroUsdPerUnitHour: 100000
+  reservedMicroUsdPerUnitHour: 100000
 
 # Days of query history to keep; 0 keeps everything, and is the default — history
 # rows carry SQL text and profiles, so throwing them away is an operator's

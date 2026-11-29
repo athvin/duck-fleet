@@ -277,7 +277,12 @@ async fn totals(admin: &Client) -> Result<Value> {
     let until =
         (now + chrono::Duration::hours(1)).to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
     let mut counts = serde_json::Map::new();
-    for relation in ["query_history", "query_attempts", "usage"] {
+    for relation in [
+        "query_history",
+        "query_attempts",
+        "usage",
+        "compute_history",
+    ] {
         let value=request_json(admin,Method::POST,"/v1/system/query",Some(&json!({"sql":format!("SELECT COUNT(*) AS total FROM duckfleet_system.{relation}"),"bounds":{relation:{"from":from,"until":until}}}))).await?;
         counts.insert(relation.into(), cell(&value, 0, 0)?.clone());
     }
@@ -478,7 +483,7 @@ pub(super) async fn checks(ctx: &Ctx) -> Result<()> {
         let pg=Pg::open(ctx,&ctx.token).await?;
         same_pg(&pg,&admin,"SHOW TABLES").await?;
         same_pg(&pg,&admin,"SHOW TABLES FROM duckfleet_system").await?;
-        for relation in ["query_history","query_attempts","usage"] {
+        for relation in ["query_history","query_attempts","usage","compute_history"] {
             same_pg(&pg,&admin,&format!("DESCRIBE duckfleet_system.{relation}")).await?;
         }
         let utc=query(&admin,&format!("SELECT accepted_at FROM query_attempts WHERE request_id='{}'",ids[0])).await?;
@@ -525,11 +530,16 @@ pub(super) async fn workers_down(ctx: &Ctx) -> Result<()> {
     )
     .await?;
     let pg = Pg::open(ctx, &ctx.token).await?;
-    for relation in ["query_history", "query_attempts", "usage"] {
+    for relation in [
+        "query_history",
+        "query_attempts",
+        "usage",
+        "compute_history",
+    ] {
         same_pg(&pg,&admin,&format!("SELECT COUNT(*) AS records FROM duckfleet_system.{relation} WHERE request_id='{id}'")).await?;
     }
     println!(
-        "PASS: existing HTTP diagnostics and all three system SQL relations remain available with all workers stopped"
+        "PASS: existing HTTP diagnostics and all system SQL relations remain available with all workers stopped"
     );
     Ok(())
 }

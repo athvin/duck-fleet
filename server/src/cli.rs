@@ -204,6 +204,8 @@ pub async fn run(args: Vec<String>) -> i32 {
                         "model-id",
                         "invocation-id",
                         "model-run-id",
+                        "tag-key",
+                        "tag-value",
                     ]
                     .into_iter()
                     .filter_map(|name| {
@@ -266,12 +268,23 @@ pub async fn run(args: Vec<String>) -> i32 {
             }
         },
         "usage" => {
-            get(
-                &url,
-                &token,
-                &format!("/v1/usage?limit={}", parsed.limit(20)),
-            )
-            .await
+            let filters = ["tag-key", "tag-value"]
+                .into_iter()
+                .filter_map(|name| {
+                    parsed
+                        .value(name)
+                        .map(|v| (name.replace('-', "_"), v.to_owned()))
+                })
+                .collect::<Vec<_>>();
+            let path = crate::history_cli::list_path(
+                "/v1/usage",
+                parsed.limit(20),
+                parsed
+                    .value("before")
+                    .map(|v| v.parse().expect("validated cursor")),
+                &filters,
+            );
+            get(&url, &token, &path).await
         }
         "budget" => get(&url, &token, "/v1/budget").await,
         "workers" => get(&url, &token, "/v1/workers").await,
@@ -514,6 +527,11 @@ async fn run_catalog(url: &str, token: &str, parsed: &Parsed) -> Result<(), Remo
 async fn run_system(url: &str, token: &str, parsed: &Parsed) -> Result<(), RemoteError> {
     let sql = match parsed.positionals[0].as_str() {
         "tables" => "SHOW TABLES FROM duckfleet_system".into(),
+        "compute-history" => "SELECT pod_name, observation_source, session_id, owner_principal_name, model_id,
+            invocation_id, tags, requested_cpu, requested_memory_bytes, requested_disk_bytes,
+            requested_at, pod_created_at, started_at, ready_at, ended_at, node_name, instance_type,
+            node_newly_added, state, failure_kind, failure_reason FROM duckfleet_system.compute_history
+            WHERE requested_at >= $1 AND requested_at < $2 ORDER BY requested_at DESC LIMIT 1000".into(),
         "describe" => format!("DESCRIBE duckfleet_system.{}", parsed.positionals[1]),
         "sql" => parsed.positionals[1].clone(),
         _ => unreachable!("validated system command"),
@@ -873,7 +891,7 @@ struct Parsed {
 }
 
 impl Parsed {
-    const VALUE_FLAGS: [&'static str; 37] = [
+    const VALUE_FLAGS: [&'static str; 39] = [
         "url",
         "token",
         "cpu",
@@ -890,6 +908,8 @@ impl Parsed {
         "before",
         "request-id",
         "retry-of",
+        "tag-key",
+        "tag-value",
         "timeout",
         "result-retention",
         "result-max-bytes",
@@ -1183,6 +1203,14 @@ impl Parsed {
         } else if parsed.value("job").is_some() {
             return Err("--job applies only to export".into());
         }
+        if parsed.value("tag-value").is_some() && parsed.value("tag-key").is_none() {
+            return Err("--tag-value requires --tag-key".into());
+        }
+        if parsed.value("tag-key").is_some()
+            && !matches!(parsed.command.as_str(), "history" | "usage")
+        {
+            return Err("--tag-key applies only to history or usage".into());
+        }
         if parsed.command == "history" && !parsed.positionals.is_empty() {
             return Err("history takes no positional arguments".into());
         }
@@ -1245,6 +1273,9 @@ impl Parsed {
         }
         if parsed.command == "system" {
             let valid = match parsed.positionals.first().map(String::as_str) {
+                Some("compute-history") => {
+                    parsed.positionals.len() == 1 && parsed.params.len() == 2
+                }
                 Some("tables") => parsed.positionals.len() == 1 && parsed.params.is_empty(),
                 Some("describe") => {
                     parsed.positionals.len() == 2
@@ -1255,7 +1286,7 @@ impl Parsed {
                 _ => false,
             };
             if !valid {
-                return Err("system needs tables, describe <query_history|query_attempts|usage>, or sql <one SQL statement>".into());
+                return Err("system needs tables, compute-history --param FROM --param UNTIL, describe <relation>, or sql <one SQL statement>".into());
             }
             if parsed
                 .value("format")
@@ -1295,9 +1326,9 @@ impl Parsed {
                     crate::snapshot_cli::parse_id("--before", value)?;
                     continue;
                 }
-                if cursor == "before" && parsed.command == "history" {
+                if cursor == "before" && matches!(parsed.command.as_str(), "history" | "usage") {
                     if value.parse::<i64>().ok().is_none_or(|before| before <= 0) {
-                        return Err("--before needs a positive history cursor".into());
+                        return Err("--before needs a positive ledger or history cursor".into());
                     }
                     continue;
                 }
@@ -1742,6 +1773,11 @@ mod tests {
             ])
             .is_ok()
         );
+        for command in ["history", "usage"] {
+            assert!(parse(&[command, "--tag-key", "team", "--tag-value", "A & B"]).is_ok());
+            assert!(parse(&[command, "--tag-value", "finance"]).is_err());
+        }
+        assert!(parse(&["status", "--tag-key", "team"]).is_err());
         let query_id = uuid::Uuid::new_v4().to_string();
         assert!(parse(&["profile", &query_id, "--raw"]).is_ok());
         assert!(parse(&["profile", &query_id, "--metrics"]).is_ok());

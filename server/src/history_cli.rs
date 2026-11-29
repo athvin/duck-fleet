@@ -18,7 +18,12 @@ pub async fn history(url: &str, token: &str, options: HistoryOptions) -> Result<
     tokio::pin!(interrupt);
     let mut previous = BTreeSet::new();
     loop {
-        let path = history_path(&options);
+        let path = list_path(
+            "/v1/queries",
+            options.limit,
+            options.before,
+            &options.filters,
+        );
         let value = tokio::select! {
             result = get_value(&client, &path) => result?,
             _ = &mut interrupt => {
@@ -66,21 +71,26 @@ pub async fn history(url: &str, token: &str, options: HistoryOptions) -> Result<
     }
 }
 
-fn history_path(options: &HistoryOptions) -> String {
-    let mut url = reqwest::Url::parse("http://duckfleet.local/v1/queries").expect("static URL");
+pub(crate) fn list_path(
+    path: &str,
+    limit: u32,
+    before: Option<i64>,
+    filters: &[(String, String)],
+) -> String {
+    let mut url = reqwest::Url::parse("http://duckfleet.local").expect("static URL");
     {
         let mut query = url.query_pairs_mut();
-        query.append_pair("limit", &options.limit.to_string());
-        if let Some(before) = options.before {
+        query.append_pair("limit", &limit.to_string());
+        if let Some(before) = before {
             query.append_pair("before", &before.to_string());
         }
-        for (name, value) in &options.filters {
+        for (name, value) in filters {
             query.append_pair(name, value);
         }
     }
     match url.query() {
-        Some(query) => format!("/v1/queries?{query}"),
-        None => "/v1/queries".into(),
+        Some(query) => format!("{path}?{query}"),
+        None => path.into(),
     }
 }
 

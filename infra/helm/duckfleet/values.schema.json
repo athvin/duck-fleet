@@ -259,7 +259,8 @@
       "additionalProperties": false,
       "properties": {
         "version": {"type": "string", "minLength": 1, "maxLength": 64},
-        "computeMicroUsdPerUnitHour": {"type": "integer", "minimum": 1}
+        "computeMicroUsdPerUnitHour": {"type": "integer", "minimum": 1},
+        "reservedMicroUsdPerUnitHour": {"type": "integer", "minimum": 0}
       }
     },
     "historyRetentionDays": {"type": "integer", "minimum": 0, "maximum": 3650},

@@ -1,7 +1,7 @@
 # Query operational metadata with SQL
 
-DuckFleet exposes three version 1 relations: `duckfleet_system.query_history`,
-`duckfleet_system.query_attempts`, and `duckfleet_system.usage`. They read the
+DuckFleet exposes four version 1 relations: `duckfleet_system.query_history`,
+`duckfleet_system.query_attempts`, `duckfleet_system.usage`, and `duckfleet_system.compute_history`. They read the
 authoritative platform PostgreSQL database through the gateway. They need no
 execution worker, compute session, lake attachment, or additional service.
 
@@ -99,6 +99,141 @@ events; summing history durations after such a join can double-count them. Missi
 usage is not proof that work was free. Model and fingerprint grouping requires
 SQL-read permission over all visible rows.
 
+## Isolated pod usage and budgets
+
+`duckfleet usage` reports the `compute` meter for statement engine time and
+`isolated_reserved` for an isolated pod’s scheduled lifetime. The reserved
+interval starts at the Kubernetes PodScheduled transition and ends when the
+gateway confirms that the pod is gone. It includes startup, idle time, failed
+opens after scheduling, and sessions that execute zero statements. Use the
+reserved event’s `execution_id` to look up the pod’s `request_id` in compute
+history. Both timestamps come from that same history row.
+
+The gateway snapshots `DUCKFLEET_RESERVED_MICRO_USD_PER_UNIT_HOUR` and the
+rate-card version when it reserves the pod. The default development rate is
+100,000 micro-USD per normalized unit-hour. The charge uses the requested size
+and rounds up to the next micro-USD. Operators can set this rate independently
+of the engine rate. An installation that measures allocation without attaching
+a price can configure it to zero. The rate is a deployment price estimate.
+Historical worker-only observations lack a scheduled timestamp and a recorded
+reserved-time rate. They remain available in compute history.
+
+Prepaid budgets and per-job checks use engine charges. The reserved-time meter
+reports allocation cost separately, including time before admission of the
+first statement. Reservations, budget reconciliation, and historical engine
+charges retain the existing prepaid accounting. The `page_summary` in
+`duckfleet usage` shows both meter amounts and their combined total for the
+returned page, in integer micro-USD formatted as decimal strings. The combined
+amount includes two overlapping meters. For an entire reporting window use
+`SUM(amount_micro_usd)` grouped by `meter_name` in system SQL.
+
+## Session tags
+
+Send a top-level `tags` object with `POST /v1/sessions`. Each session accepts up to
+16 string pairs. Keys must contain 1–64 UTF-8 bytes and values may contain up to
+256 UTF-8 bytes. Control characters are refused. Anyone who can read a history
+or usage row can see its labels. Keep secrets out of tags.
+
+```json
+{"compute":{"pool":"small"},"tags":{"team":"finance","pipeline":"daily"}}
+```
+
+In a pgwire connection, set the labels before the first warehouse statement.
+`RESET duckfleet.tags` clears them before the session opens.
+
+```sql
+SET duckfleet.tags TO '{"team":"finance","pipeline":"daily"}';
+```
+
+Filter by key and value, or supply only a key to match any row carrying that key.
+
+```sh
+duckfleet history --tag-key team --tag-value finance --format json
+duckfleet usage --tag-key pipeline --tag-value daily
+```
+
+System SQL supports `tags ->> 'key'` in projections, filters, and grouping. A
+missing key yields SQL NULL. To report engine time by team for a calendar month,
+bind its UTC start and the start of the next month to this query.
+
+```sql
+SELECT tags ->> 'team' AS team, SUM(engine_elapsed_ms) AS engine_ms
+FROM query_history
+WHERE accepted_at >= $1 AND accepted_at < $2
+GROUP BY tags ->> 'team';
+
+SELECT SUM(amount_micro_usd) AS team_micro_usd
+FROM usage
+WHERE observed_at >= $1 AND observed_at < $2 AND tags ->> 'team' = 'finance';
+```
+
+## Isolated compute history
+
+Every authorized isolated pod request gets one row, even if it never executes a
+statement. List a UTC window with the CLI. The same columns are available over
+HTTP system SQL and pgwire.
+
+```sh
+duckfleet system compute-history --param 2026-11-29T00:00:00Z --param 2026-11-30T00:00:00Z
+```
+
+`request_id` identifies the pod open request. Join on `session_id` to see its
+statements. A refused open can have a NULL session ID. Each relation needs its own
+time bound. A session's pod timestamps repeat on every joined statement.
+
+```sql
+SELECT c.pod_name, c.requested_at, c.ready_at, h.request_id, h.engine_elapsed_ms
+FROM duckfleet_system.compute_history c
+LEFT JOIN duckfleet_system.query_history h
+  ON h.session_id = c.session_id AND h.accepted_at >= $1 AND h.accepted_at < $2
+WHERE c.requested_at >= $1 AND c.requested_at < $2
+ORDER BY c.requested_at LIMIT 100;
+```
+
+For new opens, `requested_at` precedes admission, `pod_created_at` comes from the
+Kubernetes object, `started_at` is the scheduler's successful transition, and
+`ready_at` comes from the Ready condition. `ended_at` records confirmed absence
+or refusal before provisioning. Missing observations are NULL. `node_newly_added`
+compares the scheduled node's registration time with the request time. The
+optional operator manifest `infra/kubernetes/boundary/optional/node-metadata.yaml`
+grants the gateway read access to individual nodes. Substitute the deployment
+namespace for `${namespace}` before applying it. Node type and registration
+time remain unknown if the cluster omits them or the gateway lacks access.
+
+Migration imports retained evidence with `observation_source='worker_lifecycle'`.
+For these older rows, readiness and retirement describe the worker process. Pod
+allocation times and node facts were never recorded. Both sources follow the
+configured history retention period and immutable principal ownership rules.
+
+### Historical 16-model qualification
+
+The er-dev invocation `01a225c8-e953-7090-85bf-9ae6a4b3ef16` ran on
+2026-11-29 UTC. The gateway's system SQL and operator compute report identified
+16 distinct dbt models, sessions, and isolated workers. A local PostgreSQL
+schema-9 replay used their retained identifiers, dimensions, and lifecycle times.
+The schema-10 migration returned the following rows. Request time here is the
+recorded reservation time. Readiness is the worker process observation. The
+old deployment did not capture Kubernetes scheduling or node-registration times.
+
+| Model | Requested UTC | Ready UTC | Wait (s) |
+| --- | --- | --- | ---: |
+| fan_12 | 05:31:28.617388 | 05:31:50.295588 | 21.678 |
+| fan_05 | 05:31:23.258582 | 05:31:50.313531 | 27.055 |
+| fan_14 | 05:31:43.258324 | 05:31:54.562655 | 11.304 |
+| fan_01 | 05:31:46.658447 | 05:31:58.995228 | 12.337 |
+| fan_06 | 05:31:53.520302 | 05:32:04.949789 | 11.429 |
+| fan_07 | 05:31:35.857924 | 05:32:07.995852 | 32.138 |
+| fan_15 | 05:31:50.019124 | 05:32:12.931994 | 22.913 |
+| fan_08 | 05:31:56.321294 | 05:32:12.957787 | 16.636 |
+| fan_16 | 05:31:22.357942 | 05:32:14.807706 | 52.450 |
+| fan_09 | 05:31:49.417553 | 05:32:15.77384 | 26.356 |
+| fan_02 | 05:31:33.558661 | 05:32:20.786628 | 47.228 |
+| fan_11 | 05:31:44.717077 | 05:32:22.811303 | 38.094 |
+| fan_10 | 05:32:00.217644 | 05:32:30.305238 | 30.088 |
+| fan_13 | 05:32:02.95883 | 05:32:32.690861 | 29.732 |
+| fan_03 | 05:31:58.517621 | 05:32:38.497422 | 39.980 |
+| fan_04 | 05:32:54.417594 | 05:32:59.604938 | 5.187 |
+
 ## Permissions, bounds, and freshness
 
 The existing history/usage policy applies before predicates, joins, aggregation,
@@ -112,7 +247,7 @@ SQL identifier, parameter, or context value selects an authorization identity.
 
 The supported grammar includes SELECT, aliases, comparisons, AND/OR/NOT,
 IS NULL, IN, COUNT/SUM/AVG/MIN/MAX, GROUP BY/HAVING/ORDER BY/LIMIT, and INNER/LEFT
-joins on request identity across at most three distinct relations. There are no
+joins on request identity (session identity for compute and query history) across at most three distinct relations. There are no
 self joins, CTEs, subqueries, windows, arbitrary functions, casts, arithmetic,
 CASE, OFFSET, EXPLAIN, DDL, or writes. Unsupported statements fail explicitly.
 GROUP BY and ORDER BY use names or supported expressions, not numeric ordinals.
