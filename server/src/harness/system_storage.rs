@@ -127,6 +127,7 @@ fn session(
     client: &mut Client,
     epoch: &WorkerEpoch,
     actor: &Identity,
+    protocol: Protocol,
 ) -> Result<SessionRegistration> {
     let original: ComputeRequest = serde_json::from_value(json!({"pool":"small"}))?;
     let placement = Placement {
@@ -153,7 +154,7 @@ fn session(
         compute: json!({"mode":"persistent","pool":"small","cpu":1,"memory_bytes":1073741824_u64,"disk_bytes":2147483648_u64}),
         placement: json!({"worker_id":epoch.worker_id}),
         scope: "persistent:small".into(),
-        protocol: Protocol::Http,
+        protocol,
         open_span_id: Uuid::new_v4(),
         operation: TrustedOperation::Sql,
     };
@@ -184,7 +185,7 @@ fn submit(
                 s.session_id,
                 q,
                 actor,
-                Protocol::Http
+                s.protocol
             ))?,
             queue::SubmitResult::Accepted { .. }
         ),
@@ -777,8 +778,8 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
         )?,
         "worker policy missing"
     );
-    let alice_session = session(&mut worker, &epoch, &alice)?;
-    let bob_session = session(&mut worker, &epoch, &bob)?;
+    let alice_session = session(&mut worker, &epoch, &alice, Protocol::Http)?;
+    let bob_session = session(&mut worker, &epoch, &bob, Protocol::Pgwire)?;
     let alice_id = complete(&mut worker, &alice_session, &alice, "SELECT 'system-alice'")?;
     let bob_id = complete(&mut worker, &bob_session, &bob, "SELECT 'system-bob'")?;
     policy(
