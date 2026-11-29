@@ -88,6 +88,38 @@ fn persistent_multiline_shell_and_active_cancellation() {
         .send_line("select sum(sin(i::double)) from range(100000000000) t(i);")
         .unwrap();
     shell.exp_string("request_id:").unwrap();
+    let (_, id) = shell
+        .exp_regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+        .unwrap();
+    // The shell prints its request ID before submitting. Cancel a running
+    // statement here so this PTY test actually exercises engine interruption.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let response = Command::new(env!("CARGO_BIN_EXE_duckfleet"))
+            .args(["request", &id])
+            .env(
+                "DUCKFLEET_TOKEN",
+                std::env::var("DUCKFLEET_TOKEN")
+                    .unwrap_or_else(|_| "duckfleet-local-development-token".into()),
+            )
+            .env(
+                "DUCKFLEET_URL",
+                std::env::var("DUCKFLEET_URL").unwrap_or_else(|_| "http://127.0.0.1:18080".into()),
+            )
+            .output()
+            .unwrap();
+        if response.status.success()
+            && serde_json::from_slice::<serde_json::Value>(&response.stdout)
+                .is_ok_and(|status| status["state"] == "executing")
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "request {id} never reached execution"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
     shell.send_control('c').unwrap();
     shell.exp_string("canceling request_id:").unwrap();
     shell.exp_string("cancellation requested for").unwrap();
