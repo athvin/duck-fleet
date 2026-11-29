@@ -38,6 +38,7 @@ fn config(dsn: &str, schema: &str) -> Result<Config> {
 fn rate() -> pricing::RateCard {
     pricing::RateCard {
         version: "system-storage".into(),
+        reserved_micro_usd_per_unit_hour: 125_000,
         compute_micro_usd_per_unit_hour: 100_000,
     }
 }
@@ -132,12 +133,15 @@ fn session(
         resources: Resources::default(),
         authority: crate::compute::Authority::Writer,
     };
-    let dimensions = api(metadata::capture_session(
+    let mut dimensions = api(metadata::capture_session(
         &original,
         &placement,
         "v1.5.4",
         Some("fixture-revision"),
     ))?;
+    dimensions
+        .tags
+        .insert("team".into(), actor.principal.clone());
     let s = SessionRegistration {
         session_id: Uuid::new_v4(),
         epoch: epoch.clone(),
@@ -218,6 +222,206 @@ fn complete(client: &mut Client, s: &SessionRegistration, actor: &Identity) -> R
     tx.commit()?;
     Ok(id)
 }
+fn compute_history_checks(
+    gateway: &mut Client,
+    schema: &str,
+    alice: &authz::MetadataAccess,
+    bob: &authz::MetadataAccess,
+    session: &SessionRegistration,
+    query: Uuid,
+) -> Result<()> {
+    use crate::compute_history as compute;
+    let span = Uuid::new_v4().to_string();
+    let refused = Uuid::new_v4().to_string();
+    let pod = format!("duckfleet-session-{span}");
+    let size = Resources::parse("3", "2Gi", "4Gi").map_err(anyhow::Error::msg)?;
+    let context = json!({"dbt":{"node_id":"model.example.orders","invocation_id":"build"}});
+    let tags = [("team".into(), "finance".into())].into();
+    api(compute::begin(
+        gateway,
+        &pod,
+        &span,
+        &alice.actor,
+        size,
+        &context,
+        &tags,
+    ))?;
+    let mut tx = gateway.transaction()?;
+    api(compute::provisioning(&mut tx, &pod, &rate()))?;
+    tx.commit()?;
+    let times = gateway.query_one("SELECT (now()-interval '15 seconds')::text,(now()-interval '12 seconds')::text,(now()-interval '4 seconds')::text", &[])?;
+    let observed = compute::Observation {
+        created: times.get(0),
+        started: times.get(1),
+        ready: times.get(2),
+        node: Some("node-a".into()),
+        instance_type: Some("example".into()),
+        node_created: Some("2020-01-01T00:00:00Z".into()),
+    };
+    api(compute::observe(gateway, &pod, &observed))?;
+    api(compute::outcome(
+        gateway,
+        &span,
+        Some(&session.session_id.to_string()),
+        None,
+    ))?;
+    api(compute::confirmed_absent(gateway, &pod, None))?;
+    api(compute::confirmed_absent(
+        gateway,
+        &pod,
+        Some("gateway_restarted"),
+    ))?;
+    api(compute::begin(
+        gateway,
+        &format!("duckfleet-session-{refused}"),
+        &refused,
+        &bob.actor,
+        size,
+        &context,
+        &Default::default(),
+    ))?;
+    api(compute::outcome(
+        gateway,
+        &refused,
+        None,
+        Some(("capacity", "quota exceeded")),
+    ))?;
+    let event = gateway.query_one(
+        "SELECT u.quantity,u.resource_units,u.amount_micro_usd,h.reservation_rate_micro_usd,
+          u.started_at=h.started_at AND u.ended_at=h.ended_at,
+          FLOOR(EXTRACT(EPOCH FROM (h.ended_at-h.started_at))*1000)::bigint
+        FROM usage_events u JOIN compute_history h ON h.open_span_id=u.execution_id
+        WHERE h.pod_name=$1 AND u.meter_name='isolated_reserved'",
+        &[&pod],
+    )?;
+    let millis: i64 = event.get(0);
+    let units: i64 = event.get(1);
+    let amount: i64 = event.get(2);
+    let price: i64 = event.get(3);
+    anyhow::ensure!(
+        millis == event.get::<_, i64>(5)
+            && millis > 0
+            && units == 3
+            && event.get::<_, bool>(4)
+            && amount == pricing::charge_at(price, units, millis as u64),
+        "reserved meter differs from the pod lifetime"
+    );
+    let mut tx = gateway.transaction()?;
+    let usage = api(usage::events_in(
+        &mut tx,
+        alice,
+        usage::Filter {
+            execution_id: Some(span.clone()),
+            ..Default::default()
+        },
+    ))?;
+    tx.commit()?;
+    let billed = &usage["events"][0];
+    let expected_amount = amount.to_string();
+    anyhow::ensure!(
+        usage["events"]
+            .as_array()
+            .is_some_and(|events| events.len() == 1)
+            && billed["tags"]["team"] == "finance"
+            && billed["invocation_id"] == "build"
+            && billed["model_id"] == "model.example.orders"
+            && billed["owner_principal_id"] == json!(alice.actor.principal_id)
+            && billed["source"] == "gateway"
+            && usage["page_summary"]["total_micro_usd"] == expected_amount
+            && usage["page_summary"]["by_meter_micro_usd"]["compute"] == "0"
+            && usage["page_summary"]["by_meter_micro_usd"]["isolated_reserved"] == expected_amount,
+        "pod usage lost attribution or was settled twice"
+    );
+    anyhow::ensure!(
+        gateway
+            .query_one(
+                "SELECT count(*) FROM usage_events WHERE execution_id=$1",
+                &[&refused]
+            )?
+            .get::<_, i64>(0)
+            == 0,
+        "quota refusal was charged reserved time"
+    );
+    // A failed open can leave no session or statement. Cleanup may win the race
+    // with delivery of a scheduling observation. Settle once both are known.
+    let empty = Uuid::new_v4().to_string();
+    let empty_pod = format!("duckfleet-session-{empty}");
+    api(compute::begin(
+        gateway,
+        &empty_pod,
+        &empty,
+        &alice.actor,
+        size,
+        &context,
+        &tags,
+    ))?;
+    let mut tx = gateway.transaction()?;
+    api(compute::provisioning(&mut tx, &empty_pod, &rate()))?;
+    tx.commit()?;
+    api(compute::outcome(
+        gateway,
+        &empty,
+        None,
+        Some(("timeout", "worker failed before first statement")),
+    ))?;
+    api(compute::confirmed_absent(gateway, &empty_pod, None))?;
+    api(compute::observe(gateway, &empty_pod, &observed))?;
+    api(compute::observe(gateway, &empty_pod, &observed))?;
+    let empty_event = gateway.query_one("SELECT quantity FROM usage_events WHERE execution_id=$1 AND meter_name='isolated_reserved'", &[&empty])?;
+    anyhow::ensure!(
+        empty_event.get::<_, i64>(0) > 0,
+        "failed open with no statements lost reserved time"
+    );
+    let ids = vec![span.clone(), refused.clone()];
+    let columns = metadata::relation_def(Relation::Compute)
+        .columns
+        .iter()
+        .map(|c| c.id)
+        .collect::<Vec<_>>();
+    let all = source(gateway, schema, alice, Relation::Compute, &ids, &columns)?;
+    anyhow::ensure!(all.len() == 2);
+    let placed = all
+        .iter()
+        .find(|r| r.get::<_, &str>("request_id") == span)
+        .context("placed pod missing")?;
+    anyhow::ensure!(
+        placed.get::<_, &str>("state") == "terminated"
+            && placed.get::<_, Option<&str>>("failure_kind").is_none()
+            && placed.get::<_, Option<&str>>("instance_type") == Some("example")
+            && placed.get::<_, Option<bool>>("node_newly_added") == Some(false)
+            && placed.get::<_, Option<&str>>("tags") == Some(r#"{"team":"finance"}"#)
+            && placed.get::<_, Option<&str>>("model_id") == Some("model.example.orders")
+            && placed.get::<_, Option<SystemTime>>("ready_at").is_some()
+    );
+    let own = source(gateway, schema, bob, Relation::Compute, &ids, &columns)?;
+    anyhow::ensure!(
+        own.len() == 1
+            && own[0].get::<_, &str>("state") == "failed"
+            && own[0].get::<_, Option<&str>>("failure_reason") == Some("quota exceeded")
+            && own[0].get::<_, Option<SystemTime>>("ready_at").is_none()
+            && own[0].get::<_, Option<SystemTime>>("ended_at").is_some()
+    );
+    let statement = api(system_sql::compile("SELECT c.pod_name,h.request_id FROM compute_history c
+        JOIN query_history h ON h.session_id=c.session_id AND h.request_id=$2 WHERE c.request_id=$1",
+        &[json!(span),json!(query.to_string())],None))?;
+    let system_sql::Statement::Select(plan) = statement else {
+        anyhow::bail!("expected history join")
+    };
+    let rendered = api(system_sql::render(
+        &plan,
+        alice,
+        &api(StorageSchema::validated(schema))?,
+    ))?;
+    let joined = gateway.query_one(rendered.query.sql(), &rendered.query.params())?;
+    anyhow::ensure!(
+        joined.get::<_, &str>(0) == pod && joined.get::<_, &str>(1) == query.to_string()
+    );
+    println!(
+        "PASS: isolated pod lifecycle capture, pre-admission refusal, scoped history and session join"
+    );
+    Ok(())
+}
+
 fn resource_bounds(
     admin: &mut Client,
     gateway: &mut Client,
@@ -481,6 +685,28 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     let alice_access = access(&mut gateway, &alice)?;
     let bootstrap = access(&mut gateway, &Identity::bootstrap())?;
     let direct_access = access(&mut gateway, &direct)?;
+    let bob_access = access(&mut gateway, &bob)?;
+    let engine_spend: i64 = admin
+        .query_one("SELECT spent_micro_usd FROM budget", &[])?
+        .get(0);
+    compute_history_checks(
+        &mut gateway,
+        schema,
+        &alice_access,
+        &bob_access,
+        &alice_session,
+        alice_id,
+    )?;
+    let mut reconciliation = admin.transaction()?;
+    crate::metering::reconcile(&mut reconciliation)?;
+    anyhow::ensure!(
+        reconciliation
+            .query_one("SELECT spent_micro_usd FROM budget", &[])?
+            .get::<_, i64>(0)
+            == engine_spend,
+        "reserved-time reporting changed prepaid engine spend"
+    );
+    reconciliation.commit()?;
     let ids = vec![alice_id.to_string(), bob_id.to_string()];
     let columns = [
         ColumnId::RequestId,
@@ -545,6 +771,23 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
         "HTTP capture differs from system source"
     );
     let mut tx = gateway.transaction()?;
+    let tagged = api(history::list_in(
+        &mut tx,
+        &alice_access,
+        history::Filter {
+            tag_key: Some("team".into()),
+            tag_value: Some("system-bob".into()),
+            ..Default::default()
+        },
+    ))?;
+    anyhow::ensure!(
+        tagged["queries"]
+            .as_array()
+            .is_some_and(|rows| rows.len() == 1
+                && rows[0]["query_id"] == bob_id.to_string()
+                && rows[0]["tags"]["team"] == "system-bob"),
+        "tagged history list mismatch"
+    );
     let hidden = api(history::detail_in(&mut tx, &alice_access, bob_id))?;
     tx.commit()?;
     anyhow::ensure!(
@@ -618,6 +861,34 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
             );
         }
     }
+    for relation in ["query_history", "usage"] {
+        let sql = format!(
+            "SELECT tags ->> $1 AS team, COUNT(*) AS n FROM {relation} WHERE request_id IN ($2,$3) AND tags ->> $1 = $4 GROUP BY tags ->> $1"
+        );
+        let statement = api(system_sql::compile(
+            &sql,
+            &[
+                json!("team"),
+                json!(alice_id.to_string()),
+                json!(bob_id.to_string()),
+                json!("system-bob"),
+            ],
+            None,
+        ))?;
+        let system_sql::Statement::Select(plan) = statement else {
+            anyhow::bail!("expected grouped tag query");
+        };
+        let rendered = api(system_sql::render(
+            &plan,
+            &bootstrap,
+            &api(StorageSchema::validated(schema))?,
+        ))?;
+        let row = gateway.query_one(rendered.query.sql(), &rendered.query.params())?;
+        anyhow::ensure!(
+            row.get::<_, &str>(0) == "system-bob" && row.get::<_, i64>(1) == 1,
+            "tag grouping on {relation} failed"
+        );
+    }
     resource_bounds(
         admin,
         &mut gateway,
@@ -632,13 +903,16 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
         &mut tx,
         &alice_access,
         usage::Filter {
+            tag_key: Some("team".into()),
+            tag_value: Some("system-alice".into()),
             execution_id: Some(alice_id.to_string()),
             ..Default::default()
         },
     ))?;
     tx.commit()?;
     anyhow::ensure!(
-        events["events"][0]["selected_pool"] == "small"
+        events["events"][0]["tags"]["team"] == "system-alice"
+            && events["events"][0]["selected_pool"] == "small"
             && events["events"][0]["model_id"] == "model.system-alice"
             && events["events"][0]["rate_micro_usd_per_unit_hour"] == 100_000,
         "usage snapshot missing"

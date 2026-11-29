@@ -132,11 +132,131 @@ pub(crate) enum ColumnId {
     CorrectsEventId,
     ObservedAt,
     AccountingStartedAt,
+    PodName,
+    ObservationSource,
+    RequestedAt,
+    PodCreatedAt,
+    StartedAt,
+    ReadyAt,
+    EndedAt,
+    NodeName,
+    InstanceType,
+    NodeNewlyAdded,
+    FailureReason,
+    Tags,
     AccountingEndedAt,
 }
 impl ColumnId {
     const fn definition(self) -> ColumnDef {
         match self {
+            Self::ObservationSource => ColumnDef {
+                id: self,
+                name: "observation_source",
+                ty: SystemType::Utf8,
+                nullable: false,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Source of lifecycle timestamps. Kubernetes records pod transitions. Historical worker_lifecycle rows have worker readiness and retirement times.",
+            },
+            Self::PodName => ColumnDef {
+                id: self,
+                name: "pod_name",
+                ty: SystemType::Utf8,
+                nullable: false,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Kubernetes pod name reserved for this request.",
+            },
+            Self::RequestedAt => ColumnDef {
+                id: self,
+                name: "requested_at",
+                ty: SystemType::TimestampUtc,
+                nullable: false,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Time the gateway accepted the isolated compute request for placement.",
+            },
+            Self::PodCreatedAt => ColumnDef {
+                id: self,
+                name: "pod_created_at",
+                ty: SystemType::TimestampUtc,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Kubernetes creation time after quota admission.",
+            },
+            Self::StartedAt => ColumnDef {
+                id: self,
+                name: "started_at",
+                ty: SystemType::TimestampUtc,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Time the pod was scheduled onto a node.",
+            },
+            Self::ReadyAt => ColumnDef {
+                id: self,
+                name: "ready_at",
+                ty: SystemType::TimestampUtc,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "First observed Kubernetes Ready condition transition.",
+            },
+            Self::EndedAt => ColumnDef {
+                id: self,
+                name: "ended_at",
+                ty: SystemType::TimestampUtc,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Time the gateway confirmed pod absence or refused before provisioning.",
+            },
+            Self::NodeName => ColumnDef {
+                id: self,
+                name: "node_name",
+                ty: SystemType::Utf8,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Kubernetes node selected by the scheduler.",
+            },
+            Self::InstanceType => ColumnDef {
+                id: self,
+                name: "instance_type",
+                ty: SystemType::Utf8,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Instance type advertised by the assigned node.",
+            },
+            Self::NodeNewlyAdded => ColumnDef {
+                id: self,
+                name: "node_newly_added",
+                ty: SystemType::Bool,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Whether the assigned node registered at or after this pod request.",
+            },
+            Self::FailureReason => ColumnDef {
+                id: self,
+                name: "failure_reason",
+                ty: SystemType::Utf8,
+                nullable: true,
+                sensitivity: Sensitivity::Sql,
+                units: None,
+                description: "Reason returned while placing or opening the isolated worker.",
+            },
+            Self::Tags => ColumnDef {
+                id: self,
+                name: "tags",
+                ty: SystemType::JsonText,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Session labels visible to anyone authorized to see the row.",
+            },
             Self::RequestId => ColumnDef {
                 id: self,
                 name: "request_id",
@@ -864,7 +984,7 @@ impl ColumnId {
                 nullable: false,
                 sensitivity: Sensitivity::Metadata,
                 units: None,
-                description: "Worker, queue, recovery, or correction source.",
+                description: "Worker, queue, recovery, gateway, or correction source.",
             },
             Self::CorrectsEventId => ColumnDef {
                 id: self,
@@ -914,6 +1034,7 @@ static RELATIONS: &[RelationDef] = &[
         time_column: ColumnId::AcceptedAt,
         columns: columns!(
             RequestId,
+            Tags,
             LogicalRequestId,
             RetryOf,
             SessionId,
@@ -993,6 +1114,7 @@ static RELATIONS: &[RelationDef] = &[
         time_column: ColumnId::AcceptedAt,
         columns: columns!(
             RequestId,
+            Tags,
             LogicalRequestId,
             RetryOf,
             SessionId,
@@ -1057,6 +1179,7 @@ static RELATIONS: &[RelationDef] = &[
         time_column: ColumnId::ObservedAt,
         columns: columns!(
             RequestId,
+            Tags,
             NamespaceId,
             OwnerPrincipalId,
             OwnerPrincipalName,
@@ -1085,6 +1208,38 @@ static RELATIONS: &[RelationDef] = &[
             ObservedAt,
             AccountingStartedAt,
             AccountingEndedAt
+        ),
+    },
+    RelationDef {
+        relation: Relation::Compute,
+        name: "compute_history",
+        description: "One row per isolated pod request, including unsuccessful placement.",
+        time_column: ColumnId::RequestedAt,
+        columns: columns!(
+            RequestId,
+            SessionId,
+            PodName,
+            ObservationSource,
+            NamespaceId,
+            OwnerPrincipalId,
+            OwnerPrincipalName,
+            ModelId,
+            InvocationId,
+            Tags,
+            RequestedCpu,
+            RequestedMemoryBytes,
+            RequestedDiskBytes,
+            RequestedAt,
+            PodCreatedAt,
+            StartedAt,
+            ReadyAt,
+            EndedAt,
+            NodeName,
+            InstanceType,
+            NodeNewlyAdded,
+            State,
+            FailureKind,
+            FailureReason
         ),
     },
 ];
@@ -1341,9 +1496,10 @@ pub(crate) fn privacy_sql(
         Relation::History => "query_history",
         Relation::Attempts => "requests",
         Relation::Usage => "usage_events",
+        Relation::Compute => "compute_history",
     };
     let mut from = format!("{} {alias}", table(name));
-    let owner = if relation == Relation::Usage {
+    let owner = if matches!(relation, Relation::Usage | Relation::Compute) {
         format!("{alias}.owner_principal_id")
     } else {
         from.push_str(&format!(" LEFT JOIN {} l ON {alias}.namespace_id IS NULL AND {alias}.owner_principal_id IS NULL AND l.namespace_id=${} AND l.legacy_name={alias}.principal",table("authz_legacy_owners"),p.namespace));
@@ -1439,10 +1595,10 @@ impl AuthorizedSource {
         if let Some((from, until)) = range {
             let f = bindings.push(BindValue::Timestamp(from)).index();
             let u = bindings.push(BindValue::Timestamp(until)).index();
-            let time = if self.relation == Relation::Usage {
-                "b.observed_at"
-            } else {
-                "b.accepted_at"
+            let time = match self.relation {
+                Relation::Usage => "b.observed_at",
+                Relation::Compute => "b.requested_at",
+                Relation::History | Relation::Attempts => "b.accepted_at",
             };
             predicate.push_str(&format!(" AND {time}>=${f} AND {time}<${u}"));
         }
@@ -1456,6 +1612,7 @@ impl AuthorizedSource {
                 Relation::History => "b.query_id",
                 Relation::Attempts => "b.request_id",
                 Relation::Usage => "b.execution_id",
+                Relation::Compute => "b.open_span_id",
             };
             predicate.push_str(&format!(" AND {key} IN ({ids})"));
         }
@@ -1480,8 +1637,11 @@ impl AuthorizedSource {
                 Relation::History => "b.query_id",
                 Relation::Attempts => "b.request_id",
                 Relation::Usage => "b.execution_id",
+                Relation::Compute => "b.open_span_id",
             }
             .into(),
+            NodeNewlyAdded => "(b.node_created_at >= b.requested_at)".into(),
+            Tags => "b.tags::text".into(),
             HistoryId => "b.history_id".into(),
             NamespaceId => "b.namespace_id".into(),
             OwnerPrincipalId => source.owner.clone(),
@@ -1649,6 +1809,7 @@ const PROFILE_COLUMNS: &[ColumnId] = &[
     ColumnId::BytesWritten,
 ];
 const USAGE_DIMENSIONS: &[ColumnId] = &[
+    ColumnId::Tags,
     ColumnId::OwnerPrincipalName,
     ColumnId::SelectedMode,
     ColumnId::SelectedPool,
@@ -1674,6 +1835,7 @@ fn json_fields(ids: &[ColumnId], alias: &'static str, sql_visible: &str) -> Vec<
 pub(crate) fn history_capture_json(sql_visible: &str) -> String {
     let mut fields = json_fields(DIMENSIONS, "d", sql_visible);
     fields.extend(json_fields(PROFILE_COLUMNS, "h", sql_visible));
+    fields.extend(json_fields(&[ColumnId::Tags], "h", sql_visible));
     format!("jsonb_build_object({})::text", fields.join(","))
 }
 pub(crate) fn usage_capture_json(sql_visible: &str) -> String {

@@ -175,7 +175,7 @@ seccompProfile:
 {{- toJson $config -}}
 {{- end -}}
 {{/* Runtime exact-version checks remain authoritative; this marks rollout intent. */}}
-{{- define "duckfleet.platformSchema" -}}9{{- end -}}
+{{- define "duckfleet.platformSchema" -}}12{{- end -}}
 {{/* Supplied envelopes are complete (JSON schema); each pool remains inside the
 operator envelope. Defaults may exceed it because omitted request options clip. */}}
 {{- define "duckfleet.validateJobLimits" -}}
@@ -272,6 +272,7 @@ credentials, are sent to the gateway for the same runtime overlap validation. */
 # `duckfleet-ops check-chart` asserts the gateway carries the same pair.
 - {name: DUCKFLEET_RATE_CARD_VERSION, value: {{ $.Values.rateCard.version | quote }}}
 - {name: DUCKFLEET_COMPUTE_MICRO_USD_PER_UNIT_HOUR, value: {{ $.Values.rateCard.computeMicroUsdPerUnitHour | quote }}}
+- {name: DUCKFLEET_RESERVED_MICRO_USD_PER_UNIT_HOUR, value: {{ $.Values.rateCard.reservedMicroUsdPerUnitHour | quote }}}
 - {name: S3_DATA_PATH, value: {{ printf "s3://%s/%s/" $.Values.bucket $.Values.lakePrefix | quote }}}
 - {name: AWS_REGION, value: {{ $.Values.region }}}
 - {name: AWS_EC2_METADATA_DISABLED, value: "true"}

@@ -10,7 +10,12 @@ pub fn valid_principal(principal: &str) -> bool {
 }
 
 pub fn find_relation(name: &str) -> Option<&'static str> {
-    ["query_history", "query_attempts", "usage"]
-        .into_iter()
-        .find(|relation| *relation == name)
+    [
+        "query_history",
+        "query_attempts",
+        "usage",
+        "compute_history",
+    ]
+    .into_iter()
+    .find(|relation| *relation == name)
 }

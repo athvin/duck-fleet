@@ -616,17 +616,48 @@ impl Placement {
 pub(crate) struct SessionRequest {
     pub compute: ComputeRequest,
     pub context: Value,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub tags: std::collections::BTreeMap<String, String>,
 }
 impl Default for SessionRequest {
     fn default() -> Self {
         Self {
             compute: ComputeRequest::default(),
+            tags: Default::default(),
             context: json!({}),
         }
     }
 }
+pub(crate) fn valid_tag_key(key: &str) -> bool {
+    !key.is_empty() && key.len() <= 64 && !key.chars().any(char::is_control)
+}
+fn valid_tag_value(value: &str) -> bool {
+    value.len() <= 256 && !value.chars().any(char::is_control)
+}
+pub(crate) fn validate_tag_filter(key: Option<&str>, value: Option<&str>) -> Result<(), ApiError> {
+    if value.is_some() && key.is_none() {
+        return Err(ApiError::bad("tag_value requires tag_key"));
+    }
+    if key.is_some_and(|key| !valid_tag_key(key)) || value.is_some_and(|val| !valid_tag_value(val))
+    {
+        return Err(ApiError::bad(
+            "tag filters require a nonempty key of at most 64 bytes and a value of at most 256 bytes, without control characters",
+        ));
+    }
+    Ok(())
+}
 impl SessionRequest {
     pub fn validate(&self) -> Result<(), ApiError> {
+        if self.tags.len() > 16
+            || self
+                .tags
+                .iter()
+                .any(|(key, value)| !valid_tag_key(key) || !valid_tag_value(value))
+        {
+            return Err(ApiError::bad(
+                "session tags allow up to 16 labels with nonempty keys of at most 64 bytes and values of at most 256 bytes, without control characters",
+            ));
+        }
         if !self.context.is_object() || self.context.to_string().len() > 8192 {
             return Err(ApiError::bad(
                 "session context must be an object of at most 8192 bytes",
@@ -683,6 +714,26 @@ mod tests {
 
     /// The whole contract in one test: nothing named is the shared default, anything
     /// named is a pod of its own.
+    #[test]
+    fn session_tags_have_bounded_utf8_keys_and_values() {
+        let mut request = SessionRequest::default();
+        for i in 0..16 {
+            request.tags.insert(format!("team-{i}"), "é".repeat(128));
+        }
+        request.validate().unwrap();
+        request.tags.insert("another".into(), String::new());
+        assert!(request.validate().is_err());
+        for (key, value) in [
+            ("é".repeat(33), String::new()),
+            ("team".into(), "a".repeat(257)),
+            (String::new(), "empty key".into()),
+            ("team".into(), "line\nbreak".into()),
+        ] {
+            request.tags = [(key, value)].into_iter().collect();
+            assert!(request.validate().is_err());
+        }
+    }
+
     #[test]
     fn no_resources_is_shared_and_any_resource_is_isolated() {
         let shared = placement(json!({}));
@@ -957,6 +1008,7 @@ mod tests {
             version: 1,
             request: SessionRequest {
                 compute: requested.clone(),
+                tags: Default::default(),
                 context: json!({}),
             },
             resolved: resolved.clone(),

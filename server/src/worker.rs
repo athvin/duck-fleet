@@ -1193,7 +1193,7 @@ impl Worker {
                 )
                 .map_err(|_| ApiError::internal())?;
                 let resources = placement.resources;
-                let system_dimensions = crate::metadata::capture_session(
+                let mut system_dimensions = crate::metadata::capture_session(
                     &request.compute,
                     &placement,
                     self.placement
@@ -1202,6 +1202,7 @@ impl Worker {
                         .unwrap_or_default(),
                     revision.as_deref(),
                 )?;
+                system_dimensions.tags = request.tags;
                 let registration = queue::SessionRegistration {
                     session_id: id,
                     epoch: self.queue.epoch.clone(),

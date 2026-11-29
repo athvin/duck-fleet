@@ -29,6 +29,7 @@ const DEFAULT_COMPUTE_MICRO_USD_PER_UNIT_HOUR: i64 = 100_000;
 pub(crate) struct RateCard {
     pub version: String,
     pub compute_micro_usd_per_unit_hour: i64,
+    pub reserved_micro_usd_per_unit_hour: i64,
 }
 
 impl RateCard {
@@ -37,10 +38,23 @@ impl RateCard {
     /// placeholder. Invalid configuration refuses to start rather than pricing a
     /// ledger with it.
     pub fn from_env() -> anyhow::Result<Self> {
-        Self::from_values(
+        let mut card = Self::from_values(
             std::env::var("DUCKFLEET_RATE_CARD_VERSION").ok(),
             std::env::var("DUCKFLEET_COMPUTE_MICRO_USD_PER_UNIT_HOUR").ok(),
-        )
+        )?;
+        if let Ok(text) = std::env::var("DUCKFLEET_RESERVED_MICRO_USD_PER_UNIT_HOUR") {
+            card.reserved_micro_usd_per_unit_hour = text
+                .trim()
+                .parse::<i64>()
+                .ok()
+                .filter(|r| *r >= 0)
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "DUCKFLEET_RESERVED_MICRO_USD_PER_UNIT_HOUR must be a nonnegative integer"
+                    )
+                })?;
+        }
+        Ok(card)
     }
 
     fn from_values(version: Option<String>, rate: Option<String>) -> anyhow::Result<Self> {
@@ -68,6 +82,7 @@ impl RateCard {
         Ok(Self {
             version,
             compute_micro_usd_per_unit_hour: rate,
+            reserved_micro_usd_per_unit_hour: DEFAULT_COMPUTE_MICRO_USD_PER_UNIT_HOUR,
         })
     }
 
@@ -122,6 +137,7 @@ pub(crate) fn dev() -> RateCard {
     RateCard {
         version: DEFAULT_VERSION.to_owned(),
         compute_micro_usd_per_unit_hour: DEFAULT_COMPUTE_MICRO_USD_PER_UNIT_HOUR,
+        reserved_micro_usd_per_unit_hour: DEFAULT_COMPUTE_MICRO_USD_PER_UNIT_HOUR,
     }
 }
 
@@ -185,6 +201,7 @@ mod tests {
         let double = RateCard {
             version: "test-2x".into(),
             compute_micro_usd_per_unit_hour: 200_000,
+            reserved_micro_usd_per_unit_hour: 125_000,
         };
         // Twice the rate: the same hour costs double, the same money buys half.
         assert_eq!(double.charge_micro_usd(1, 3_600_000), 200_000);

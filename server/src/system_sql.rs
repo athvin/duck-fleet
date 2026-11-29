@@ -148,6 +148,7 @@ enum Kind {
     Column(usize, ColumnId),
     Value(Constant),
     Compare(Compare, Id, Id),
+    TagValue(Id, Id),
     And(Id, Id),
     Or(Id, Id),
     Not(Id),
@@ -535,6 +536,10 @@ impl<'a> Compiler<'a> {
             Expr::Identifier(i) => self.column(std::slice::from_ref(i)).ok(),
             Expr::CompoundIdentifier(p) => self.column(p).ok(),
             Expr::Nested(e) => return self.hint(e),
+            Expr::BinaryOp {
+                op: BinaryOperator::LongArrow,
+                ..
+            } => return Some(SystemType::Utf8),
             Expr::Value(v) => {
                 return match &v.value {
                     ast::Value::Boolean(_) => Some(SystemType::Bool),
@@ -628,6 +633,33 @@ impl<'a> Compiler<'a> {
                     },
                     ty: scalar(SystemType::Bool),
                     nullable: self.plan.nodes[l].nullable || self.plan.nodes[r].nullable,
+                })?
+            }
+            Expr::BinaryOp {
+                left,
+                op: BinaryOperator::LongArrow,
+                right,
+            } => {
+                let column = self.expression(left, None, false)?;
+                if !matches!(
+                    self.plan.nodes[column].kind,
+                    Kind::Column(_, ColumnId::Tags)
+                ) {
+                    return Err(unsupported(
+                        "text extraction is supported on the tags column",
+                    ));
+                }
+                let key = self.expression(right, Some(SystemType::Utf8), false)?;
+                if !matches!(&self.plan.nodes[key].kind, Kind::Value(Constant::Text(s)) if crate::compute::valid_tag_key(s))
+                {
+                    return Err(ApiError::bad(
+                        "tag extraction needs a nonempty text key of at most 64 bytes without control characters",
+                    ));
+                }
+                self.push(Node {
+                    kind: Kind::TagValue(column, key),
+                    ty: scalar(SystemType::Utf8),
+                    nullable: true,
                 })?
             }
             Expr::BinaryOp { left, op, right } => {
@@ -848,7 +880,10 @@ impl<'a> Compiler<'a> {
                         self.uses(a, true);
                     }
                 }
-                Kind::Compare(_, a, b) | Kind::And(a, b) | Kind::Or(a, b) => {
+                Kind::TagValue(a, b)
+                | Kind::Compare(_, a, b)
+                | Kind::And(a, b)
+                | Kind::Or(a, b) => {
                     pending.extend([a, b]);
                 }
                 Kind::Not(a) | Kind::IsNull(a, _) => pending.push(a),
@@ -881,15 +916,24 @@ impl<'a> Compiler<'a> {
             else {
                 return false;
             };
+            let left = self.plan.sources[*sa].relation;
+            let right = self.plan.sources[*sb].relation;
+            let key = match (left, right) {
+                (Relation::Compute, Relation::History) | (Relation::History, Relation::Compute) => {
+                    "session_id"
+                }
+                (Relation::Compute, _) | (_, Relation::Compute) => return false,
+                _ => "request_id",
+            };
             ((*sa == new && *sb < new) || (*sb == new && *sa < new))
-                && metadata::find_column(self.plan.sources[*sa].relation, "request_id") == Some(*ca)
-                && metadata::find_column(self.plan.sources[*sb].relation, "request_id") == Some(*cb)
+                && metadata::find_column(left, key) == Some(*ca)
+                && metadata::find_column(right, key) == Some(*cb)
         });
         if matched {
             Ok(())
         } else {
             Err(unsupported(
-                "each join needs a positive request_id equality connecting its new source to a previous source",
+                "each join needs a positive identity equality (session_id between compute and query history, otherwise request_id) connecting its new source to a previous source",
             ))
         }
     }
@@ -962,7 +1006,7 @@ impl<'a> Compiler<'a> {
         match &self.plan.nodes[id].kind {
             Kind::Column(..) => false,
             Kind::Value(_) | Kind::Aggregate(..) => true,
-            Kind::Compare(_, a, b) | Kind::And(a, b) | Kind::Or(a, b) => {
+            Kind::TagValue(a, b) | Kind::Compare(_, a, b) | Kind::And(a, b) | Kind::Or(a, b) => {
                 self.grouped(*a) && self.grouped(*b)
             }
             Kind::Not(a) | Kind::IsNull(a, _) => self.grouped(*a),
@@ -1160,7 +1204,7 @@ pub(crate) fn compile(
         };
         let JoinConstraint::On(on) = constraint else {
             return Err(unsupported(
-                "joins require an explicit ON request_id equality",
+                "joins require an explicit ON identity equality",
             ));
         };
         c.source(&join.relation, left)?;
@@ -1408,6 +1452,11 @@ fn expression_sql(
             };
             format!("(${i}::{ty})")
         }
+        Kind::TagValue(column, key) => {
+            let tags = expression_sql(plan, *column, bindings, cache);
+            let key = expression_sql(plan, *key, bindings, cache);
+            format!("(({tags})::jsonb ->> {key})")
+        }
         Kind::Compare(op, l, r) => {
             let mut a = expression_sql(plan, *l, bindings, cache);
             let mut b = expression_sql(plan, *r, bindings, cache);
@@ -1499,6 +1548,7 @@ fn emitting_source(plan: &SelectPlan, id: Id) -> Option<usize> {
     }
     match plan.nodes[id].kind {
         Kind::Column(source, _) => Some(source),
+        Kind::TagValue(column, _) => emitting_source(plan, column),
         Kind::Aggregate(Aggregate::Min | Aggregate::Max, Some(argument)) => {
             emitting_source(plan, argument)
         }

@@ -73,6 +73,7 @@ spec:
             # budget position and settles abandoned session-pod reservations.
             - {name: DUCKFLEET_RATE_CARD_VERSION, value: {{ .Values.rateCard.version | quote }}}
             - {name: DUCKFLEET_COMPUTE_MICRO_USD_PER_UNIT_HOUR, value: {{ .Values.rateCard.computeMicroUsdPerUnitHour | quote }}}
+            - {name: DUCKFLEET_RESERVED_MICRO_USD_PER_UNIT_HOUR, value: {{ .Values.rateCard.reservedMicroUsdPerUnitHour | quote }}}
             - name: PLATFORM_DSN
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secretName }}, key: PLATFORM_GATEWAY_DSN}

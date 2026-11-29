@@ -121,7 +121,7 @@ services:
   # needs Kubernetes; explicit persistent pools are available via the pools profile.
   worker-small:
     labels:
-      duckfleet.io/platform-schema: "9"
+      duckfleet.io/platform-schema: "12"
     image: duckfleet-worker:${DUCKFLEET_IMAGE_TAG:-local}
     build:
       context: .
@@ -146,6 +146,7 @@ services:
       # Pinned to the defaults so the harness's pricing evidence is deterministic.
       DUCKFLEET_RATE_CARD_VERSION: local-dev-1
       DUCKFLEET_COMPUTE_MICRO_USD_PER_UNIT_HOUR: "100000"
+      DUCKFLEET_RESERVED_MICRO_USD_PER_UNIT_HOUR: "100000"
       DUCKFLEET_PLATFORM_WAIT_SECONDS: "120"
       CATALOG_DSN: host=postgres port=5432 dbname=lake user=duckfleet_catalog password=${DUCKFLEET_DB_CATALOG_PASSWORD:-local-lake-catalog-password}
       PLATFORM_DSN: host=postgres port=5432 dbname=platform user=duckfleet_worker password=${DUCKFLEET_DB_WORKER_PASSWORD:-local-platform-worker-password}
@@ -184,7 +185,7 @@ services:
   # the gateway at it via DUCKFLEET_WORKER_URLS.
   worker-small-b:
     labels:
-      duckfleet.io/platform-schema: "9"
+      duckfleet.io/platform-schema: "12"
     profiles: [scale-out]
     image: duckfleet-worker:${DUCKFLEET_IMAGE_TAG:-local}
     environment:
@@ -230,6 +231,7 @@ services:
       DUCKFLEET_PROFILE_SAMPLE_PERCENT: ${DUCKFLEET_PROFILE_SAMPLE_PERCENT:-100}
       DUCKFLEET_RATE_CARD_VERSION: local-dev-1
       DUCKFLEET_COMPUTE_MICRO_USD_PER_UNIT_HOUR: "100000"
+      DUCKFLEET_RESERVED_MICRO_USD_PER_UNIT_HOUR: "100000"
       DUCKFLEET_PLATFORM_WAIT_SECONDS: "120"
       CATALOG_READER_DSN: host=postgres port=5432 dbname=lake user=duckfleet_catalog_reader password=${DUCKFLEET_DB_CATALOG_READER_PASSWORD:-local-lake-reader-password}
       PLATFORM_DSN: host=postgres port=5432 dbname=platform user=duckfleet_worker password=local-platform-worker-password
@@ -260,7 +262,7 @@ services:
 
   server:
     labels:
-      duckfleet.io/platform-schema: "9"
+      duckfleet.io/platform-schema: "12"
     image: duckfleet-worker:${DUCKFLEET_IMAGE_TAG:-local}
     environment:
       <<: *result-environment
@@ -283,6 +285,7 @@ services:
       # The same card the workers price with; the gateway reports it on the budget.
       DUCKFLEET_RATE_CARD_VERSION: local-dev-1
       DUCKFLEET_COMPUTE_MICRO_USD_PER_UNIT_HOUR: "100000"
+      DUCKFLEET_RESERVED_MICRO_USD_PER_UNIT_HOUR: "100000"
       # Endpoints, not classes: the gateway asks each worker what resources it has.
       # Overridable so the scale-out stage can add worker-small-b without editing
       # this file; the default is the single persistent worker everything else assumes.
@@ -303,7 +306,7 @@ services:
   # isolation. Start with: docker compose --profile pools up -d --wait server-pools
   worker-pool-interactive-0:
     labels:
-      duckfleet.io/platform-schema: "9"
+      duckfleet.io/platform-schema: "12"
     profiles: [pools]
     image: duckfleet-worker:${DUCKFLEET_IMAGE_TAG:-local}
     environment:
@@ -335,7 +338,7 @@ services:
 
   server-pools:
     labels:
-      duckfleet.io/platform-schema: "9"
+      duckfleet.io/platform-schema: "12"
     profiles: [pools]
     image: duckfleet-worker:${DUCKFLEET_IMAGE_TAG:-local}
     environment:
@@ -356,6 +359,7 @@ services:
       DUCKFLEET_TOKEN: ${DUCKFLEET_TOKEN:-duckfleet-local-development-token}
       DUCKFLEET_RATE_CARD_VERSION: local-dev-1
       DUCKFLEET_COMPUTE_MICRO_USD_PER_UNIT_HOUR: "100000"
+      DUCKFLEET_RESERVED_MICRO_USD_PER_UNIT_HOUR: "100000"
       DUCKFLEET_POOLS_FILE: /etc/duckfleet/pools/compose.json
     volumes:
       # Mount the directory so atomic file replacements are visible on reload.
@@ -395,6 +399,7 @@ services:
       DUCKFLEET_TOKEN: ${DUCKFLEET_TOKEN:-duckfleet-local-development-token}
       DUCKFLEET_RATE_CARD_VERSION: local-dev-1
       DUCKFLEET_COMPUTE_MICRO_USD_PER_UNIT_HOUR: "100000"
+      DUCKFLEET_RESERVED_MICRO_USD_PER_UNIT_HOUR: "100000"
       DUCKFLEET_POOLS_FILE: /etc/duckfleet/pools/compose-reader.json
     volumes:
       - ./examples/pools:/etc/duckfleet/pools:ro

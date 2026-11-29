@@ -31,6 +31,7 @@ fn cfg(env: &str, schema: &str) -> Result<Config> {
 fn rate() -> pricing::RateCard {
     pricing::RateCard {
         version: "job-fixture".into(),
+        reserved_micro_usd_per_unit_hour: 125_000,
         compute_micro_usd_per_unit_hour: 100_000,
     }
 }
