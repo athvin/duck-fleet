@@ -1628,6 +1628,269 @@
           "description": "Reason returned while placing or opening the isolated worker."
         }
       ]
+    },
+    {
+      "name": "model_runs",
+      "description": "One row per retained dbt node execution, grouped by immutable owner, invocation, node and model run ID.",
+      "time_column": "started_at",
+      "columns": [
+        {
+          "name": "namespace_id",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Authenticated platform namespace identifier."
+        },
+        {
+          "name": "owner_principal_id",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Immutable workload owner identifier; unknown legacy owners remain NULL."
+        },
+        {
+          "name": "owner_principal_name",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Recorded workload owner name."
+        },
+        {
+          "name": "invocation_id",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Sql",
+          "units": null,
+          "description": "Recorded application invocation label."
+        },
+        {
+          "name": "model_id",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Sql",
+          "units": null,
+          "description": "Recorded application model label; not authenticated identity."
+        },
+        {
+          "name": "model_run_id",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Sql",
+          "units": null,
+          "description": "Recorded application run label."
+        },
+        {
+          "name": "tags",
+          "type": "JSON_TEXT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Session labels visible to anyone authorized to see the row."
+        },
+        {
+          "name": "selected_mode",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Resolved execution mode."
+        },
+        {
+          "name": "selected_pool",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Resolved persistent pool, if applicable."
+        },
+        {
+          "name": "selected_cpu",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "vCPU",
+          "description": "Resolved container CPU allocation."
+        },
+        {
+          "name": "selected_memory_bytes",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "bytes",
+          "description": "Resolved container memory allocation, not measured RSS."
+        },
+        {
+          "name": "selected_disk_bytes",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "bytes",
+          "description": "Resolved ephemeral disk allocation, not observed disk consumption."
+        },
+        {
+          "name": "engine_memory_limit_bytes",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "bytes",
+          "description": "Effective DuckDB memory limit set at worker startup, rounded down to MiB. Shared across sessions of a persistent worker."
+        },
+        {
+          "name": "statement_count",
+          "type": "BIGINT",
+          "nullable": false,
+          "sensitivity": "Metadata",
+          "units": "statements",
+          "description": "Number of retained statements belonging to this dbt node execution."
+        },
+        {
+          "name": "started_at",
+          "type": "TIMESTAMPTZ",
+          "nullable": false,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Acceptance time of the first retained statement of the node execution."
+        },
+        {
+          "name": "finished_at",
+          "type": "TIMESTAMPTZ",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Database-observed terminal persistence time."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR",
+          "nullable": false,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Recorded execution status."
+        },
+        {
+          "name": "failure_kind",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Stable classified failure kind."
+        },
+        {
+          "name": "engine_elapsed_ms",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "milliseconds",
+          "description": "Worker monotonic execution and Arrow serialization interval, excluding later profiling and settlement."
+        },
+        {
+          "name": "profile_cpu_seconds",
+          "type": "DOUBLE",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "seconds",
+          "description": "DuckDB-reported operator CPU time, not container accounting."
+        },
+        {
+          "name": "profile_rows_scanned",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "rows",
+          "description": "DuckDB-reported cumulative scanned rows."
+        },
+        {
+          "name": "peak_buffer_memory_bytes",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "bytes",
+          "description": "DuckDB peak buffer memory, not container RSS."
+        },
+        {
+          "name": "peak_temp_dir_bytes",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "bytes",
+          "description": "DuckDB peak temporary-directory size."
+        },
+        {
+          "name": "bytes_spilled",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "bytes",
+          "description": "Bytes written by DuckDB to spill data to disk. A nonzero value means the work exceeded the engine memory available."
+        },
+        {
+          "name": "bytes_read",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "bytes",
+          "description": "DuckDB-reported bytes read, not provider billable traffic."
+        },
+        {
+          "name": "bytes_written",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "bytes",
+          "description": "DuckDB-reported bytes written."
+        },
+        {
+          "name": "rows_inserted",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "rows",
+          "description": "Rows inserted by the completed statement. NULL for non-writes and unavailable counts."
+        },
+        {
+          "name": "rows_updated",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "rows",
+          "description": "Rows updated by the completed statement. NULL for non-writes and unavailable counts."
+        },
+        {
+          "name": "rows_deleted",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "rows",
+          "description": "Rows deleted by the completed statement. NULL for non-writes and unavailable counts."
+        },
+        {
+          "name": "session_pod_ready_wait_ms",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "milliseconds",
+          "description": "One-time isolated session wait from pod request to observed readiness. Count once per session."
+        },
+        {
+          "name": "session_capacity_wait_ms",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "milliseconds",
+          "description": "Isolated session pod request to scheduling, including quota and capacity wait. Zero for an already allocated group pod."
+        },
+        {
+          "name": "session_pod_startup_ms",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "milliseconds",
+          "description": "Isolated pod scheduling to readiness. Zero for an already allocated group pod."
+        }
+      ]
     }
   ]
 }
