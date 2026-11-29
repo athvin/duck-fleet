@@ -118,6 +118,7 @@ pub(crate) fn numeric_metrics(value: &Value) -> Value {
         "cumulative_rows_scanned",
         "system_peak_buffer_memory",
         "system_peak_temp_dir_size",
+        "total_bytes_spilled",
         "total_bytes_read",
         "total_bytes_written",
     ] {

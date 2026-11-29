@@ -33,7 +33,7 @@ Arrow IPC preserves nulls, decimals, timestamps, nested values, blobs/bitstrings
 
 The pgwire text front preserves nulls, decimals, timestamps, and UUID strings. Binary/bitstring and nested Arrow results have an explicit `cast to VARCHAR in SQL` error rather than an ambiguous text conversion; `VARIANT` fails at the same Arrow conversion boundary as HTTP. Empty-result and multi-chunk artifact behavior is exercised through the durable-job lane.
 
-DuckDB 2.0.1 places profile metrics under `query`, `system`, and `io`. The Rust worker exports only the existing numeric metric names, whether found at the profile root or in those sections. It does not invent values for omitted metrics such as `rows_returned` or latency. The existing pre-execution file deletion proves profile freshness.
+Both qualification lanes run `profile_aggregate`. A captured profile must populate latency, returned rows, scanned rows, peak buffer memory, and peak temporary disk usage in query detail. The harness checks that the aggregate returned one row. A missing field fails qualification. The worker test `profiles_are_fresh_and_optional` also checks the current engine’s spill counter. DuckDB 2.0.1 records latency and scans under `query`, memory and spill under `system`, and I/O under `io`. When its profile omits returned rows, DuckFleet uses the result count it recorded for the statement.
 
 The independent `sqlparser` query-shape capture remains best-effort metadata and is never an execution-security boundary. DuckLake commit conflicts retain their observed retry-safe classification; parser, binder, startup, conversion, and unknown-outcome failures remain conservatively non-retryable without new evidence.
 

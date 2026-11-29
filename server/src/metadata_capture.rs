@@ -115,6 +115,7 @@ pub(crate) struct ProfileMetrics {
     pub rows_scanned: Option<i64>,
     pub buffer_bytes: Option<i64>,
     pub temp_bytes: Option<i64>,
+    pub spilled_bytes: Option<i64>,
     pub bytes_read: Option<i64>,
     pub bytes_written: Option<i64>,
 }
@@ -146,6 +147,7 @@ pub(crate) fn capture_metrics(value: &Value) -> ProfileMetrics {
         rows_scanned: integer("cumulative_rows_scanned"),
         buffer_bytes: integer("system_peak_buffer_memory"),
         temp_bytes: integer("system_peak_temp_dir_size"),
+        spilled_bytes: integer("total_bytes_spilled"),
         bytes_read: integer("total_bytes_read"),
         bytes_written: integer("total_bytes_written"),
     }
@@ -157,9 +159,44 @@ pub(crate) fn record_metrics(
     captured: bool,
 ) -> anyhow::Result<()> {
     let m = capture_metrics(value);
-    tx.execute("UPDATE query_history SET profile_capture_version=$2,profile_latency_seconds=$3,profile_cpu_seconds=$4,
- profile_rows_returned=$5,profile_rows_scanned=$6,peak_buffer_memory_bytes=$7,peak_temp_dir_bytes=$8,bytes_read=$9,bytes_written=$10 WHERE query_id=$1",
- &[&id,&captured.then_some(1_i64),&m.latency,&m.cpu,&m.rows_returned,&m.rows_scanned,&m.buffer_bytes,&m.temp_bytes,&m.bytes_read,&m.bytes_written])?;
+    tx.execute("UPDATE query_history SET profile_capture_version=$2,
+        profile_latency_seconds=COALESCE($3,profile_latency_seconds),
+        profile_cpu_seconds=COALESCE($4,profile_cpu_seconds),
+        profile_rows_returned=COALESCE($5,profile_rows_returned,CASE WHEN $2::bigint IS NOT NULL THEN
+            COALESCE(result_rows,CASE WHEN status IN ('failed','conflict','refused','budget_exceeded','canceled','timed_out','interrupted','expired') THEN 0 END) END),
+        profile_rows_scanned=COALESCE($6,profile_rows_scanned),peak_buffer_memory_bytes=COALESCE($7,peak_buffer_memory_bytes),
+        peak_temp_dir_bytes=COALESCE($8,peak_temp_dir_bytes),bytes_read=COALESCE($9,bytes_read),
+        bytes_written=COALESCE($10,bytes_written),bytes_spilled=COALESCE($11,bytes_spilled) WHERE query_id=$1",
+        &[&id,&captured.then_some(2_i64),&m.latency,&m.cpu,&m.rows_returned,&m.rows_scanned,
+        &m.buffer_bytes,&m.temp_bytes,&m.bytes_read,&m.bytes_written,&m.spilled_bytes.filter(|_|captured)])?;
+    Ok(())
+}
+pub(crate) fn migrate_profile_metrics(tx: &mut Transaction<'_>) -> anyhow::Result<()> {
+    tx.batch_execute("ALTER TABLE query_history ADD COLUMN bytes_spilled BIGINT")?;
+    let mut cursor: Option<i64> = None;
+    loop {
+        let rows = tx.query(
+            "SELECT history_id,query_id,profile FROM query_history
+            WHERE ($1::bigint IS NULL OR history_id>$1)
+            AND profile_status='captured' AND profile IS NOT NULL AND octet_length(profile)<=1048576
+            ORDER BY history_id LIMIT 16",
+            &[&cursor],
+        )?;
+        if rows.is_empty() {
+            break;
+        }
+        for row in rows {
+            cursor = Some(row.get(0));
+            if let Ok(raw @ Value::Object(_)) = serde_json::from_str::<Value>(row.get(2)) {
+                record_metrics(
+                    tx,
+                    row.get(1),
+                    &crate::profiling::profile_metrics(&raw),
+                    true,
+                )?;
+            }
+        }
+    }
     Ok(())
 }
 #[cfg(test)]

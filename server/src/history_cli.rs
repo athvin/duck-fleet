@@ -95,7 +95,9 @@ pub(crate) fn list_path(
 }
 
 fn print_history_table(rows: &[Value], next: Option<i64>) {
-    println!("query_id  status  worker  pool  elapsed_ms  rows  profile  principal  failure_kind");
+    println!(
+        "query_id  status  worker  pool  elapsed_ms  rows  bytes_spilled  profile  principal  failure_kind"
+    );
     for row in rows {
         let text = |name: &str| row[name].as_str().unwrap_or("unknown");
         let number = |name: &str| {
@@ -106,13 +108,14 @@ fn print_history_table(rows: &[Value], next: Option<i64>) {
         };
         let pool = row["placement"]["pool"].as_str().unwrap_or("unknown");
         println!(
-            "{}  {}  {}  {}  {}  {}  {}  {}  {}",
+            "{}  {}  {}  {}  {}  {}  {}  {}  {}  {}",
             text("query_id"),
             text("status"),
             text("worker_id"),
             pool,
             number("elapsed_ms"),
             number("result_rows"),
+            number("bytes_spilled"),
             text("profile_status"),
             text("principal"),
             text("failure_kind")
@@ -264,11 +267,17 @@ fn render_metrics(detail: &Value) -> String {
     ));
     output.push_str(&format!(
         "  engine_total_bytes_spilled: {}\n",
-        number(system, "total_bytes_spilled")
+        detail["bytes_spilled"]
+            .as_i64()
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| number(system, "total_bytes_spilled"))
     ));
     output.push_str(&format!(
         "  rows_returned: {}\n",
-        number(metrics, "rows_returned")
+        detail["profile_rows_returned"]
+            .as_i64()
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| number(metrics, "rows_returned"))
     ));
     output.push_str(&format!(
         "  bytes_read: {}\n",

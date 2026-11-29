@@ -127,6 +127,26 @@ returned page, in integer micro-USD formatted as decimal strings. The combined
 amount includes two overlapping meters. For an entire reporting window use
 `SUM(amount_micro_usd)` grouped by `meter_name` in system SQL.
 
+## Engine profile metrics
+
+A captured DuckDB 2.0.1 profile supplies query latency, cumulative rows scanned,
+peak buffer memory and peak temporary-directory size. For returned rows,
+DuckFleet uses the engine profile when available, then the recorded result row
+count. A terminal failure that returned no rows has a count of zero.
+`bytes_spilled` counts bytes the engine wrote to spill data. A nonzero value
+means the work exceeded the available engine memory. An observed zero means
+no spill. A missing profile or missing engine counter leaves this value NULL.
+The history table, query detail and system SQL expose the counter. Schema 13
+also fills the typed fields for retained, readable profile JSON.
+
+A migration replay used the numeric profile fields and recorded result counts
+from 63 retained `er-dev` statements. All 63 filled the five typed metrics and
+the spill counter. The 61 `customer_ltv` records reached 30,000,200 scanned rows
+and reported zero spill. The 30-million-row memory-tight statement reported
+151,257,088 spilled bytes and a 232,325,120-byte peak temp directory. These
+figures were read from query history after migrating a disposable PostgreSQL
+copy of those observations.
+
 ## Session tags
 
 Send a top-level `tags` object with `POST /v1/sessions`. Each session accepts up to

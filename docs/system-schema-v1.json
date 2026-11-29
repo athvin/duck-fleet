@@ -540,7 +540,7 @@
           "nullable": true,
           "sensitivity": "Metadata",
           "units": "rows",
-          "description": "DuckDB-reported returned rows."
+          "description": "Rows returned by DuckDB, using the recorded result row count when the engine profile omits it."
         },
         {
           "name": "profile_rows_scanned",
@@ -565,6 +565,14 @@
           "sensitivity": "Metadata",
           "units": "bytes",
           "description": "DuckDB peak temporary-directory size."
+        },
+        {
+          "name": "bytes_spilled",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "bytes",
+          "description": "Bytes written by DuckDB to spill data to disk. A nonzero value means the work exceeded the engine memory available."
         },
         {
           "name": "bytes_read",

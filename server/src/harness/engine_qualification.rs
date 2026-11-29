@@ -209,6 +209,28 @@ pub(super) async fn checks(ctx: &Ctx) -> anyhow::Result<()> {
                     None,
                 )
                 .await?;
+                if case.id == "profile_aggregate" {
+                    anyhow::ensure!(
+                        history["profile_status"] == "captured",
+                        "qualification aggregate lacks a captured profile"
+                    );
+                    for metric in [
+                        "profile_latency_seconds",
+                        "profile_rows_returned",
+                        "profile_rows_scanned",
+                        "peak_buffer_memory_bytes",
+                        "peak_temp_dir_bytes",
+                    ] {
+                        anyhow::ensure!(
+                            history[metric].is_number(),
+                            "captured qualification aggregate lacks {metric}"
+                        );
+                    }
+                    anyhow::ensure!(
+                        history["profile_rows_returned"] == 1,
+                        "aggregate returned-row count differs from the one-row result"
+                    );
+                }
                 let profile = json!({
                     "status": history["profile_status"],
                     "metrics": history["metrics"],

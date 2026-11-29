@@ -231,6 +231,12 @@ pub(super) fn remove_job_fixture_schema(client: &mut Client) -> Result<()> {
     let current: i32 = client
         .query_one("SELECT MAX(version) FROM platform_schema_migrations", &[])?
         .get(0);
+    if current >= 13 {
+        client.batch_execute(
+            "ALTER TABLE query_history DROP COLUMN bytes_spilled;
+            DELETE FROM platform_schema_migrations WHERE version=13;",
+        )?;
+    }
     if current >= 12 {
         client.batch_execute("DROP TRIGGER isolated_reserved_usage ON compute_history;
             DROP FUNCTION capture_isolated_reserved_usage();

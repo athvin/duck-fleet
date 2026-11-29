@@ -117,6 +117,7 @@ pub(crate) enum ColumnId {
     ProfileRowsScanned,
     PeakBufferMemoryBytes,
     PeakTempDirBytes,
+    BytesSpilled,
     BytesRead,
     BytesWritten,
     LedgerId,
@@ -849,7 +850,7 @@ impl ColumnId {
                 nullable: true,
                 sensitivity: Sensitivity::Metadata,
                 units: Some("rows"),
-                description: "DuckDB-reported returned rows.",
+                description: "Rows returned by DuckDB, using the recorded result row count when the engine profile omits it.",
             },
             Self::ProfileRowsScanned => ColumnDef {
                 id: self,
@@ -877,6 +878,15 @@ impl ColumnId {
                 sensitivity: Sensitivity::Metadata,
                 units: Some("bytes"),
                 description: "DuckDB peak temporary-directory size.",
+            },
+            Self::BytesSpilled => ColumnDef {
+                id: self,
+                name: "bytes_spilled",
+                ty: SystemType::Int64,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: Some("bytes"),
+                description: "Bytes written by DuckDB to spill data to disk. A nonzero value means the work exceeded the engine memory available.",
             },
             Self::BytesRead => ColumnDef {
                 id: self,
@@ -1103,6 +1113,7 @@ static RELATIONS: &[RelationDef] = &[
             ProfileRowsScanned,
             PeakBufferMemoryBytes,
             PeakTempDirBytes,
+            BytesSpilled,
             BytesRead,
             BytesWritten
         ),
@@ -1805,6 +1816,7 @@ const PROFILE_COLUMNS: &[ColumnId] = &[
     ColumnId::ProfileRowsScanned,
     ColumnId::PeakBufferMemoryBytes,
     ColumnId::PeakTempDirBytes,
+    ColumnId::BytesSpilled,
     ColumnId::BytesRead,
     ColumnId::BytesWritten,
 ];

@@ -595,6 +595,11 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     let hash = "b".repeat(64);
     admin.execute("INSERT INTO requests(request_id,principal,logical_request_id,fingerprint_version,payload_hash,state,status,outcome,worker_id,accepted_at) VALUES($1,'direct',$1,3,$2,'terminal','succeeded','statement_result','legacy','1965-01-02T03:04:05Z')",&[&legacy,&hash])?;
     admin.execute("INSERT INTO query_history(query_id,session_id,sql,context,status,worker_id,placement,principal,accepted_at) VALUES($1,'legacy','old-secret','{}','succeeded','legacy','{\"engine_started_at\":\"not-a-timestamp\"}','direct','1965-01-02T03:04:05Z')",&[&legacy])?;
+    let retained_id = Uuid::new_v4().to_string();
+    let retained_profile = json!({"query":{"total_time":2.5,"total_rows_scanned":30000200},
+        "system":{"peak_buffer_memory":366890417,"peak_temp_dir_size":232000000,"total_bytes_spilled":151257088}});
+    admin.execute("INSERT INTO query_history(query_id,session_id,sql,context,status,principal,profile_status,profile,result_rows)
+        VALUES ($1,'legacy','SELECT 1','{}','succeeded','direct','captured',$2,1)", &[&retained_id,&retained_profile.to_string()])?;
     let budget: String = admin
         .query_one("SELECT to_jsonb(b)::text FROM budget b", &[])?
         .get(0);
@@ -612,6 +617,17 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
             .get::<_, String>(0)
             == budget,
         "upgrade repriced budget"
+    );
+    let retained=admin.query_one("SELECT profile_latency_seconds,profile_rows_returned,profile_rows_scanned,peak_buffer_memory_bytes,peak_temp_dir_bytes,bytes_spilled
+        FROM query_history WHERE query_id=$1",&[&retained_id])?;
+    anyhow::ensure!(
+        retained.get::<_, f64>(0) == 2.5
+            && retained.get::<_, i64>(1) == 1
+            && retained.get::<_, i64>(2) == 30000200
+            && retained.get::<_, i64>(3) == 366890417
+            && retained.get::<_, i64>(4) == 232000000
+            && retained.get::<_, i64>(5) == 151257088,
+        "retained 2.x profile projection changed during upgrade"
     );
     let old = admin.query_one(
         "SELECT payload_hash,query_fingerprint,engine_version FROM requests WHERE request_id=$1",
