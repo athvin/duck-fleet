@@ -1,5 +1,6 @@
 mod assertions;
 mod aws_ci;
+mod aws_exposure;
 mod aws_rollout;
 mod aws_simple;
 mod chart;
@@ -81,6 +82,7 @@ async fn main() -> Result<()> {
         "aws-render-boundary" => aws_simple::render_boundary(args),
         "aws-rotate-secret" => aws_simple::rotate_secret(args),
         "aws-wait-checks" => aws_simple::wait_checks(args),
+        "aws-verify-exposure" => aws_exposure::run(args).await,
         "aws-verify" => aws_simple::verify_aws(args),
         _ => bail!("unknown operations subcommand: {command}"),
     }
