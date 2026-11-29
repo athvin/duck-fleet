@@ -25,6 +25,12 @@ spec:
     # A statement is one HTTP request; heavy isolated models outlive the 60s default.
     - key: idle_timeout.timeout_seconds
       value: "900"
+    - key: access_logs.s3.enabled
+      value: "true"
+    - key: access_logs.s3.bucket
+      value: ${log_bucket}
+    - key: access_logs.s3.prefix
+      value: ${namespace}
   # No `tags`: the Auto Mode controller role (AmazonEKSLoadBalancingPolicy) may only
   # set its own tag keys, so any custom tag fails CreateRule with AccessDenied and
   # leaves a half-built load balancer behind (#210).
