@@ -51,7 +51,11 @@ pub(super) async fn check(ctx: &Ctx) -> Result<()> {
             }
             let until: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
             let since = until - chrono::Duration::hours(1);
-            let params = [serde_json::json!(since.to_rfc3339()),serde_json::json!(until.to_rfc3339()),serde_json::json!(invocation)];
+            let params = [
+                serde_json::json!(since.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
+                serde_json::json!(until.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
+                serde_json::json!(invocation),
+            ];
             let observed = connection.client().system_sql("SELECT model_id,dbt_status,dbt_failures,status FROM model_runs
                 WHERE started_at >= $1 AND started_at < $2 AND invocation_id=$3 ORDER BY model_id", &params,None).await?;
             let reported = observed["rows"].as_array().context("reported dbt node verdicts")?;
