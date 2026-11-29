@@ -276,7 +276,14 @@ pub async fn run(args: Vec<String>) -> i32 {
                         .map(|v| (name.replace('-', "_"), v.to_owned()))
                 })
                 .collect::<Vec<_>>();
-            let path = crate::history_cli::list_path("/v1/usage", parsed.limit(20), None, &filters);
+            let path = crate::history_cli::list_path(
+                "/v1/usage",
+                parsed.limit(20),
+                parsed
+                    .value("before")
+                    .map(|v| v.parse().expect("validated cursor")),
+                &filters,
+            );
             get(&url, &token, &path).await
         }
         "budget" => get(&url, &token, "/v1/budget").await,
@@ -1319,9 +1326,9 @@ impl Parsed {
                     crate::snapshot_cli::parse_id("--before", value)?;
                     continue;
                 }
-                if cursor == "before" && parsed.command == "history" {
+                if cursor == "before" && matches!(parsed.command.as_str(), "history" | "usage") {
                     if value.parse::<i64>().ok().is_none_or(|before| before <= 0) {
-                        return Err("--before needs a positive history cursor".into());
+                        return Err("--before needs a positive ledger or history cursor".into());
                     }
                     continue;
                 }

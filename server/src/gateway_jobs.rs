@@ -146,6 +146,7 @@ impl Gateway {
                 .await?;
             let lifecycle_id = pod_name.clone();
             let principal_id = claim.principal_id.clone();
+            let rate = self.rate.clone();
             let reserved = self
                 .control_db(move |db| {
                     let mut tx = db.transaction().map_err(|_| ApiError::internal())?;
@@ -156,7 +157,7 @@ impl Gateway {
                         "isolated",
                         claim.placement.resources,
                     )?;
-                    crate::compute_history::provisioning(&mut tx, &lifecycle_id)?;
+                    crate::compute_history::provisioning(&mut tx, &lifecycle_id, &rate)?;
                     tx.commit().map_err(|_| ApiError::internal())
                 })
                 .await;

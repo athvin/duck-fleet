@@ -38,6 +38,7 @@ fn config(dsn: &str, schema: &str) -> Result<Config> {
 fn rate() -> pricing::RateCard {
     pricing::RateCard {
         version: "system-storage".into(),
+        reserved_micro_usd_per_unit_hour: 125_000,
         compute_micro_usd_per_unit_hour: 100_000,
     }
 }
@@ -246,12 +247,13 @@ fn compute_history_checks(
         &tags,
     ))?;
     let mut tx = gateway.transaction()?;
-    api(compute::provisioning(&mut tx, &pod))?;
+    api(compute::provisioning(&mut tx, &pod, &rate()))?;
     tx.commit()?;
+    let times = gateway.query_one("SELECT (now()-interval '15 seconds')::text,(now()-interval '12 seconds')::text,(now()-interval '4 seconds')::text", &[])?;
     let observed = compute::Observation {
-        created: Some("2026-11-29T01:00:00Z".into()),
-        started: Some("2026-11-29T01:00:03Z".into()),
-        ready: Some("2026-11-29T01:00:11Z".into()),
+        created: times.get(0),
+        started: times.get(1),
+        ready: times.get(2),
         node: Some("node-a".into()),
         instance_type: Some("example".into()),
         node_created: Some("2020-01-01T00:00:00Z".into()),
@@ -284,6 +286,92 @@ fn compute_history_checks(
         None,
         Some(("capacity", "quota exceeded")),
     ))?;
+    let event = gateway.query_one(
+        "SELECT u.quantity,u.resource_units,u.amount_micro_usd,h.reservation_rate_micro_usd,
+          u.started_at=h.started_at AND u.ended_at=h.ended_at,
+          FLOOR(EXTRACT(EPOCH FROM (h.ended_at-h.started_at))*1000)::bigint
+        FROM usage_events u JOIN compute_history h ON h.open_span_id=u.execution_id
+        WHERE h.pod_name=$1 AND u.meter_name='isolated_reserved'",
+        &[&pod],
+    )?;
+    let millis: i64 = event.get(0);
+    let units: i64 = event.get(1);
+    let amount: i64 = event.get(2);
+    let price: i64 = event.get(3);
+    anyhow::ensure!(
+        millis == event.get::<_, i64>(5)
+            && millis > 0
+            && units == 3
+            && event.get::<_, bool>(4)
+            && amount == pricing::charge_at(price, units, millis as u64),
+        "reserved meter differs from the pod lifetime"
+    );
+    let mut tx = gateway.transaction()?;
+    let usage = api(usage::events_in(
+        &mut tx,
+        alice,
+        usage::Filter {
+            execution_id: Some(span.clone()),
+            ..Default::default()
+        },
+    ))?;
+    tx.commit()?;
+    let billed = &usage["events"][0];
+    let expected_amount = amount.to_string();
+    anyhow::ensure!(
+        usage["events"]
+            .as_array()
+            .is_some_and(|events| events.len() == 1)
+            && billed["tags"]["team"] == "finance"
+            && billed["invocation_id"] == "build"
+            && billed["model_id"] == "model.example.orders"
+            && billed["owner_principal_id"] == json!(alice.actor.principal_id)
+            && billed["source"] == "gateway"
+            && usage["page_summary"]["total_micro_usd"] == expected_amount
+            && usage["page_summary"]["by_meter_micro_usd"]["compute"] == "0"
+            && usage["page_summary"]["by_meter_micro_usd"]["isolated_reserved"] == expected_amount,
+        "pod usage lost attribution or was settled twice"
+    );
+    anyhow::ensure!(
+        gateway
+            .query_one(
+                "SELECT count(*) FROM usage_events WHERE execution_id=$1",
+                &[&refused]
+            )?
+            .get::<_, i64>(0)
+            == 0,
+        "quota refusal was charged reserved time"
+    );
+    // A failed open can leave no session or statement. Cleanup may win the race
+    // with delivery of a scheduling observation. Settle once both are known.
+    let empty = Uuid::new_v4().to_string();
+    let empty_pod = format!("duckfleet-session-{empty}");
+    api(compute::begin(
+        gateway,
+        &empty_pod,
+        &empty,
+        &alice.actor,
+        size,
+        &context,
+        &tags,
+    ))?;
+    let mut tx = gateway.transaction()?;
+    api(compute::provisioning(&mut tx, &empty_pod, &rate()))?;
+    tx.commit()?;
+    api(compute::outcome(
+        gateway,
+        &empty,
+        None,
+        Some(("timeout", "worker failed before first statement")),
+    ))?;
+    api(compute::confirmed_absent(gateway, &empty_pod, None))?;
+    api(compute::observe(gateway, &empty_pod, &observed))?;
+    api(compute::observe(gateway, &empty_pod, &observed))?;
+    let empty_event = gateway.query_one("SELECT quantity FROM usage_events WHERE execution_id=$1 AND meter_name='isolated_reserved'", &[&empty])?;
+    anyhow::ensure!(
+        empty_event.get::<_, i64>(0) > 0,
+        "failed open with no statements lost reserved time"
+    );
     let ids = vec![span.clone(), refused.clone()];
     let columns = metadata::relation_def(Relation::Compute)
         .columns
@@ -598,6 +686,9 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     let bootstrap = access(&mut gateway, &Identity::bootstrap())?;
     let direct_access = access(&mut gateway, &direct)?;
     let bob_access = access(&mut gateway, &bob)?;
+    let engine_spend: i64 = admin
+        .query_one("SELECT spent_micro_usd FROM budget", &[])?
+        .get(0);
     compute_history_checks(
         &mut gateway,
         schema,
@@ -606,6 +697,16 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
         &alice_session,
         alice_id,
     )?;
+    let mut reconciliation = admin.transaction()?;
+    crate::metering::reconcile(&mut reconciliation)?;
+    anyhow::ensure!(
+        reconciliation
+            .query_one("SELECT spent_micro_usd FROM budget", &[])?
+            .get::<_, i64>(0)
+            == engine_spend,
+        "reserved-time reporting changed prepaid engine spend"
+    );
+    reconciliation.commit()?;
     let ids = vec![alice_id.to_string(), bob_id.to_string()];
     let columns = [
         ColumnId::RequestId,

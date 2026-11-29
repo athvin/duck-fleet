@@ -54,6 +54,41 @@ pub(crate) fn migrate(tx: &mut Transaction<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
+// Settlement runs in the transaction that persists the second boundary. An
+// observation can arrive after cleanup. ON CONFLICT also makes redelivery safe.
+pub(crate) fn migrate_reserved_usage(tx: &mut Transaction<'_>) -> anyhow::Result<()> {
+    tx.batch_execute("ALTER TABLE compute_history
+        ADD COLUMN reservation_rate_version TEXT,
+        ADD COLUMN reservation_rate_micro_usd BIGINT CHECK (reservation_rate_micro_usd >= 0),
+        ADD COLUMN actor_kind TEXT, ADD COLUMN actor_credential_id TEXT;
+    CREATE FUNCTION capture_isolated_reserved_usage() RETURNS trigger
+        LANGUAGE plpgsql SET search_path FROM CURRENT AS $meter$
+    DECLARE
+        units BIGINT := GREATEST(1,NEW.requested_cpu, NEW.requested_memory_bytes / 4294967296);
+        millis BIGINT := FLOOR(EXTRACT(EPOCH FROM (NEW.ended_at-NEW.started_at))*1000);
+    BEGIN
+        IF millis < 0 THEN
+            RAISE WARNING 'pod % has inconsistent scheduling and cleanup clocks', NEW.pod_name;
+            RETURN NULL;
+        END IF;
+        INSERT INTO usage_events(event_id,execution_id,meter_name,quantity,unit,resource_units,
+            amount_micro_usd,rate_card_version,worker_id,context,source,started_at,ended_at,
+            namespace_id,owner_principal_id,actor_principal_id,actor_kind,actor_principal,actor_credential_id,
+            owner_principal_name,selected_mode,model_id,invocation_id,tags,rate_micro_usd_per_unit_hour)
+        VALUES(NEW.open_span_id||':isolated_reserved',NEW.open_span_id,'isolated_reserved',millis,'millisecond',units,
+            LEAST(9223372036854775807::numeric,CEIL(millis::numeric*units*NEW.reservation_rate_micro_usd/3600000)),
+            NEW.reservation_rate_version,NEW.pod_name,'{}','gateway',NEW.started_at,NEW.ended_at,
+            NEW.namespace_id,NEW.owner_principal_id,NEW.owner_principal_id,NEW.actor_kind,NEW.principal,NEW.actor_credential_id,
+            NEW.principal,'isolated',NEW.model_id,NEW.invocation_id,NEW.tags::jsonb,NEW.reservation_rate_micro_usd)
+        ON CONFLICT(event_id) DO NOTHING;
+        RETURN NULL;
+    END $meter$;
+    CREATE TRIGGER isolated_reserved_usage AFTER UPDATE OF started_at,ended_at ON compute_history
+        FOR EACH ROW WHEN (NEW.started_at IS NOT NULL AND NEW.ended_at IS NOT NULL AND NEW.reservation_rate_micro_usd IS NOT NULL)
+        EXECUTE FUNCTION capture_isolated_reserved_usage();")?;
+    Ok(())
+}
+
 pub(crate) fn begin(
     db: &mut impl GenericClient,
     pod: &str,
@@ -70,10 +105,10 @@ pub(crate) fn begin(
     };
     let tags = serde_json::to_string(tags).map_err(|_| ApiError::internal())?;
     db.execute("INSERT INTO compute_history(pod_name,open_span_id,namespace_id,owner_principal_id,principal,
-        requested_cpu,requested_memory_bytes,requested_disk_bytes,model_id,invocation_id,tags)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(pod_name) DO NOTHING",
+        requested_cpu,requested_memory_bytes,requested_disk_bytes,model_id,invocation_id,tags,actor_kind,actor_credential_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(pod_name) DO NOTHING",
         &[&pod,&span,&actor.namespace_id,&actor.principal_id,&actor.principal,&i64::from(resources.cpu),
-          &(resources.memory_bytes as i64),&(resources.disk_bytes as i64),&label("node_id"),&label("invocation_id"),&tags])
+          &(resources.memory_bytes as i64),&(resources.disk_bytes as i64),&label("node_id"),&label("invocation_id"),&tags,&actor.kind.name(),&actor.credential_id])
         .map_err(db_error)?;
     Ok(())
 }
@@ -95,10 +130,14 @@ pub(crate) fn pending_sessions(
         .collect())
 }
 
-pub(crate) fn provisioning(tx: &mut Transaction<'_>, pod: &str) -> Result<(), ApiError> {
+pub(crate) fn provisioning(
+    tx: &mut Transaction<'_>,
+    pod: &str,
+    rate: &crate::pricing::RateCard,
+) -> Result<(), ApiError> {
     tx.execute(
-        "UPDATE compute_history SET state='provisioning' WHERE pod_name=$1 AND state='requested'",
-        &[&pod],
+        "UPDATE compute_history SET state='provisioning',reservation_rate_version=$2,reservation_rate_micro_usd=$3 WHERE pod_name=$1 AND state='requested'",
+        &[&pod,&rate.version,&rate.reserved_micro_usd_per_unit_hour],
     )
     .map_err(db_error)?;
     Ok(())

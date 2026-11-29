@@ -984,7 +984,7 @@ impl ColumnId {
                 nullable: false,
                 sensitivity: Sensitivity::Metadata,
                 units: None,
-                description: "Worker, queue, recovery, or correction source.",
+                description: "Worker, queue, recovery, gateway, or correction source.",
             },
             Self::CorrectsEventId => ColumnDef {
                 id: self,

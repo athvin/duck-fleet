@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{credentials, metering, pricing::RateCard, requests};
 
-pub(crate) const SCHEMA_VERSION: i32 = 11;
+pub(crate) const SCHEMA_VERSION: i32 = 12;
 const MIGRATION_LOCK: i64 = 4_283_121;
 const POLL: Duration = Duration::from_millis(250);
 const MAINTENANCE_TICK: Duration = Duration::from_secs(60);
@@ -206,7 +206,7 @@ pub(crate) fn wait_schema(dsn: &str, wait: Duration) -> Result<Client> {
         })();
         match attempt {
             Ok((client, Some(current))) if current == SCHEMA_VERSION => return Ok(client),
-            Ok((_, Some(1..=10))) => {}
+            Ok((_, Some(1..=11))) => {}
             Ok((_, Some(current))) => {
                 supported(current)?;
             }
@@ -298,7 +298,7 @@ fn migrate_with_roles(
             });
         }
         anyhow::ensure!(
-            matches!(current, 1..=10),
+            matches!(current, 1..=11),
             "unsupported migration source version {current}"
         );
     }
@@ -317,7 +317,7 @@ fn migrate_with_roles(
         });
     }
     anyhow::ensure!(
-        current.is_none() || matches!(current, Some(1..=10)),
+        current.is_none() || matches!(current, Some(1..=11)),
         "unsupported migration source version"
     );
     if current.is_none() {
@@ -416,6 +416,10 @@ fn migrate_with_roles(
             "INSERT INTO platform_schema_migrations(version,name) VALUES(11,'session-tags')",
             &[],
         )?;
+    }
+    if current.is_none() || current.is_some_and(|v| v < 12) {
+        crate::compute_history::migrate_reserved_usage(&mut transaction)?;
+        transaction.execute("INSERT INTO platform_schema_migrations(version,name) VALUES(12,'isolated-reserved-time')", &[])?;
     }
     if let Some(roles) = roles {
         crate::db_roles::grant_runtime(&mut transaction, roles)?;
@@ -549,7 +553,7 @@ impl MaintenanceConfig {
         );
         anyhow::ensure!(
             (1..=6000).contains(&self.retention_batch_size)
-                && (1..=100).contains(&self.retention_max_batches),
+                && (1..=110).contains(&self.retention_max_batches),
             "retention batches must contain 1..5000 rows with 1..100 batches"
         );
         for timeout in [

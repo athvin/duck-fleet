@@ -119,6 +119,7 @@ fn seed() -> platform::Seed {
 fn rate() -> RateCard {
     RateCard {
         version: "platform-fixture-1".into(),
+        reserved_micro_usd_per_unit_hour: 125_000,
         compute_micro_usd_per_unit_hour: 100_000,
     }
 }
@@ -230,6 +231,13 @@ pub(super) fn remove_job_fixture_schema(client: &mut Client) -> Result<()> {
     let current: i32 = client
         .query_one("SELECT MAX(version) FROM platform_schema_migrations", &[])?
         .get(0);
+    if current >= 12 {
+        client.batch_execute("DROP TRIGGER isolated_reserved_usage ON compute_history;
+            DROP FUNCTION capture_isolated_reserved_usage();
+            ALTER TABLE compute_history DROP COLUMN reservation_rate_version,
+                DROP COLUMN reservation_rate_micro_usd, DROP COLUMN actor_kind, DROP COLUMN actor_credential_id;
+            DELETE FROM platform_schema_migrations WHERE version=12;")?;
+    }
     if current >= 11 {
         for table in ["requests", "query_history", "reservations", "usage_events"] {
             client.batch_execute(&format!("ALTER TABLE {table} DROP COLUMN tags"))?;
