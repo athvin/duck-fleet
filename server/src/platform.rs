@@ -298,7 +298,7 @@ fn migrate_with_roles(
             });
         }
         anyhow::ensure!(
-            matches!(current, 1..=13),
+            (1..SCHEMA_VERSION).contains(&current),
             "unsupported migration source version {current}"
         );
     }
@@ -317,7 +317,7 @@ fn migrate_with_roles(
         });
     }
     anyhow::ensure!(
-        current.is_none() || matches!(current, Some(1..=13)),
+        current.is_none_or(|version| (1..SCHEMA_VERSION).contains(&version)),
         "unsupported migration source version"
     );
     if current.is_none() {
