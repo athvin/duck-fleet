@@ -167,12 +167,15 @@ helm template duckfleet infra/helm/duckfleet --namespace duckfleet-dev -f "$valu
 ops chart-scaled "$scaled"
 echo 'PASS: a second same-size worker renders its own identity, Service, and endpoint entry'
 autoscaling="$validation_dir/autoscaling.yaml"
-helm template duckfleet infra/helm/duckfleet --namespace duckfleet-dev -f "$values" \
-  --set defaultPool=interactive \
-  --set authorization.defaultPersistentGrant.pool=interactive \
-  --set-json 'persistentPools={"interactive":{"cpu":1,"memory":"1Gi","disk":"2Gi","workers":2}}' \
-  --set-json 'autoscaling={"interactive":{"min_workers":1,"max_workers":2}}' > "$autoscaling"
-ops chart-autoscaling "$autoscaling"
+for minimum in 0 1; do
+  helm template duckfleet infra/helm/duckfleet --namespace duckfleet-dev -f "$values" \
+    --set defaultPool=interactive \
+    --set authorization.defaultPersistentGrant.pool=interactive \
+    --set-json 'persistentPools={"interactive":{"cpu":1,"memory":"1Gi","disk":"2Gi","workers":2}}' \
+    --set "autoscaling.interactive.min_workers=$minimum" \
+    --set autoscaling.interactive.max_workers=2 > "$autoscaling"
+  ops chart-autoscaling "$autoscaling" "$minimum"
+done
 echo 'PASS: autoscaling starts only minimum capacity and retains bounded standby endpoints'
 flip="$validation_dir/isolated-pinned.yaml"
 flip_overlay="$validation_dir/isolated-overlay.json"

@@ -3,6 +3,10 @@ models:
   - name: orders_enriched
     data_tests:
       - dbt_utils.unique_combination_of_columns:
+          name: sized_unique_order_keys
+          config:
+            meta:
+              platform: "{{ var('sized_test_platform', {'cpu': 1, 'memory': '1Gi', 'disk': '2Gi', 'tags': {'suite': 'package-compat'}}) }}"
           arguments:
             combination_of_columns: [order_id, customer_id]
       - dbt_utils.equal_rowcount:

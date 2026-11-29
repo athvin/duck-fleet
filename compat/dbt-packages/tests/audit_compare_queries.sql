@@ -1,3 +1,4 @@
+{{ config(store_failures=true) }}
 -- audit_helper: compare_queries. orders_enriched must keep every order unchanged;
 -- any row not present on both sides fails the test.
 {% set a %} select order_id, customer_id, amount from {{ ref('orders') }} {% endset %}

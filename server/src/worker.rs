@@ -1121,6 +1121,26 @@ impl Worker {
                 .unserviceable("worker ownership", "exclusive ownership connection lost"));
         }
         match op {
+            Operation::DrainIfIdle => {
+                // Opens and engine work are serialized on this worker thread. All
+                // queued statements and transactions belong to a live session.
+                if !self.sessions.is_empty() || self.queue.has_waiting_queries() {
+                    return Err(ApiError::new(
+                        failure::SESSION_BUSY,
+                        "worker has live sessions or queued statements",
+                    ));
+                }
+                if !self.queue.draining.swap(true, Ordering::AcqRel) {
+                    // Return the acknowledgement before retiring. A controller
+                    // lost between drain and scale leaves a replaceable worker.
+                    let queue = self.queue.clone();
+                    self.runtime.spawn(async move {
+                        tokio::time::sleep(Duration::from_secs(5)).await;
+                        queue.stop();
+                    });
+                }
+                Ok(Output::Json(self.status.snapshot()))
+            }
             Operation::OpenJob(token) => self.open_job(token),
             Operation::Open(request, identity, protocol, open_span_id, operation) => {
                 if self.queue.draining.load(Ordering::Acquire) {

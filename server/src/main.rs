@@ -115,6 +115,7 @@ struct Envelope {
     reply: oneshot::Sender<Reply>,
 }
 enum Operation {
+    DrainIfIdle,
     OpenJob(jobs::BindingToken),
     /// Request identity travels on the authenticated internal hop, independently
     /// of the caller's SQL context and the credential that opened a session.
@@ -403,6 +404,9 @@ async fn drain(State(app): State<App>) -> Reply {
     app.draining.store(true, Ordering::Release);
     app.queue.stop();
     Ok(Output::Json(app.status.snapshot()))
+}
+async fn drain_if_idle(State(app): State<App>) -> Reply {
+    dispatch(app, Operation::DrainIfIdle).await
 }
 async fn close(State(app): State<App>, Path(id): Path<Uuid>, headers: HeaderMap) -> Reply {
     let reason = match headers
@@ -742,6 +746,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/v1/usage", get(usage_events))
         .route("/v1/budget", get(budget).put(set_budget))
         .route("/v1/worker", get(info))
+        .route("/v1/drain-if-idle", post(drain_if_idle))
         .route_layer(middleware::from_fn_with_state(app.token.clone(), authorize));
     let router = Router::new()
         .route("/healthz", get(health))

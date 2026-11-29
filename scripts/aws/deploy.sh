@@ -44,6 +44,7 @@ helm upgrade --install duckfleet infra/helm/duckfleet --kube-context "$KUBE_CONT
   -f artifacts/aws/values.json "${fan_values[@]}" --set suspended=false --set "harnessFanAccounting=${DUCKFLEET_FAN_ACCOUNTING:-false}" \
   --set-string "platformMigration.runId=$migration_run" --timeout 5m
 bash scripts/ops.sh aws-wait-rollout --namespace "$NAMESPACE" --context "$KUBE_CONTEXT" --prune-migrations
+bash scripts/aws/check-exposure.sh
 
 # Whether the gateway holds the pod grant is asked and answered by the harness, not
 # here: it runs in-cluster and reaches the gateway directly, where it reads

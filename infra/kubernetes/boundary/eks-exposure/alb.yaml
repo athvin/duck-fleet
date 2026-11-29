@@ -25,11 +25,9 @@ spec:
     # A statement is one HTTP request; heavy isolated models outlive the 60s default.
     - key: idle_timeout.timeout_seconds
       value: "900"
-  tags:
-    - key: app.kubernetes.io/part-of
-      value: duckfleet
-    - key: duckfleet.io/namespace
-      value: ${namespace}
+  # No `tags`: the Auto Mode controller role (AmazonEKSLoadBalancingPolicy) may only
+  # set its own tag keys, so any custom tag fails CreateRule with AccessDenied and
+  # leaves a half-built load balancer behind (#210).
 ---
 apiVersion: networking.k8s.io/v1
 kind: IngressClass
@@ -52,6 +50,7 @@ metadata:
   namespace: ${namespace}
 data:
   host: ${host}
+  certificateArn: ${certificate_arn}
   ingressClassName: duckfleet-${namespace}
   # The ALB reaches pods directly (target type ip) from addresses in the VPC.
   sourceCidrs: '${source_cidrs}'
