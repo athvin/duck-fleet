@@ -253,7 +253,7 @@ impl Observation {
             .or_else(|| record["selected_mode"].as_str())
             .ok_or("resolved allocation is unknown")?
             .to_owned();
-        let profile = (record["profile_status"] == "captured")
+        let profile = (record["profile_status"] == "captured" && record["profile"].is_object())
             .then(|| record["profile_cpu_seconds"].as_f64())
             .flatten()
             .map(|cpu_seconds| {
@@ -695,6 +695,7 @@ mod tests {
             "engine_started_at": at(queue + preparation),
             "finished_at": at(queue + preparation + engine),
             "profile_status": if cpu_seconds.is_some() { "captured" } else { "sampled_out" },
+            "profile": cpu_seconds.map(|_| json!({"system":{}})),
             "profile_cpu_seconds": cpu_seconds,
             "peak_buffer_memory_bytes": 10_000_000,
             "peak_temp_dir_bytes": 0,
@@ -713,6 +714,15 @@ mod tests {
             r["kind"].as_str().unwrap(),
             r["confidence"].as_str().unwrap(),
         )
+    }
+
+    #[test]
+    fn a_withheld_profile_cannot_support_a_resource_recommendation() {
+        let mut sample = record("persistent", 10, 10, 500, Some(0.49));
+        sample["profile"] = Value::Null;
+        sample["bytes_spilled"] = json!(40_000_000);
+        let report = advise(json!({}), &[sample], &Thresholds::default());
+        assert_eq!(kind(&report).0, "insufficient_evidence");
     }
 
     #[test]
