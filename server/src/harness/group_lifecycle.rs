@@ -47,6 +47,22 @@ pub(super) async fn exercise(ctx: &Ctx) -> Result<()> {
         let pod = first["placement"]["worker_id"]
             .as_str()
             .context("first pod")?;
+        // Drop a real HTTP request while the first session still owns the
+        // lease. Its node must never acquire a member row after the first closes.
+        let leaving = client.clone();
+        let canceled = request("test.group.disconnected");
+        let mut abandoned = tokio::spawn(async move { open_member(&leaving, &canceled).await });
+        ensure!(
+            tokio::time::timeout(Duration::from_millis(450), &mut abandoned)
+                .await
+                .is_err(),
+            "a waiting member opened before cancellation"
+        );
+        abandoned.abort();
+        ensure!(
+            abandoned.await.is_err_and(|e| e.is_cancelled()),
+            "client did not disconnect"
+        );
         let pending = client.clone();
         let second = request("test.group.second");
         let mut waiting = tokio::spawn(async move { open_member(&pending, &second).await });
