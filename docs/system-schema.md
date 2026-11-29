@@ -1,7 +1,7 @@
 # Query operational metadata with SQL
 
-DuckFleet exposes four version 1 relations: `duckfleet_system.query_history`,
-`duckfleet_system.query_attempts`, `duckfleet_system.usage`, and `duckfleet_system.compute_history`. They read the
+DuckFleet exposes five version 1 relations: `duckfleet_system.query_history`,
+`duckfleet_system.query_attempts`, `duckfleet_system.usage`, `duckfleet_system.compute_history`, and `duckfleet_system.model_runs`. They read the
 authoritative platform PostgreSQL database through the gateway. They need no
 execution worker, compute session, lake attachment, or additional service.
 
@@ -186,6 +186,36 @@ SELECT SUM(amount_micro_usd) AS team_micro_usd
 FROM usage
 WHERE observed_at >= $1 AND observed_at < $2 AND tags ->> 'team' = 'finance';
 ```
+
+## dbt model runs
+
+`duckfleet_system.model_runs` has one row for each retained node execution with a
+node ID, invocation ID and model run ID. Its key includes namespace and immutable
+principal ownership. It excludes connection housekeeping without a run ID.
+The time window selects runs by the first retained statement's `started_at`.
+The result includes later statements in each selected run, even across midnight.
+Statement retention and history-read permissions apply. Node, invocation and
+model run IDs follow the same SQL-text masking rules as query history.
+
+```sql
+SELECT model_id, selected_mode, selected_cpu, statement_count, started_at,
+       finished_at, status, failure_kind, engine_elapsed_ms, profile_cpu_seconds,
+       bytes_read, bytes_written, peak_buffer_memory_bytes, engine_memory_limit_bytes,
+       bytes_spilled, rows_inserted, rows_updated, rows_deleted, session_pod_ready_wait_ms
+FROM duckfleet_system.model_runs
+WHERE started_at >= $1 AND started_at < $2 AND invocation_id = $3
+ORDER BY started_at;
+```
+
+The view also includes principal name and ID, session tags, selected pool,
+container memory and disk limits, rows scanned, peak temporary-directory bytes
+and the capacity/startup split of the pod wait. It sums additive observations,
+takes memory and disk peaks, and counts each session's pod wait once. Absent
+measurements remain NULL. A running statement keeps the run active. Otherwise
+the latest unsuccessful statement determines its status and failure kind, so a
+successful rollback cannot hide an earlier error. This status describes the
+SQL statements. The DuckDB memory limit is available on newly started workers.
+Use `DESCRIBE model_runs` for the column names and units.
 
 ## Isolated compute history
 

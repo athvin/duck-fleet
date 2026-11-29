@@ -779,6 +779,8 @@ impl Worker {
             [],
             |r| r.get::<_, i64>(0)
         )?);
+        // EngineLimits::memory sends DuckDB a whole-MiB setting.
+        placement["engine_memory_limit_bytes"] = json!(engine.memory_bytes / (1 << 20) * (1 << 20));
         placement["duckdb_memory_limit"] = json!(root.query_row(
             "SELECT current_setting('memory_limit')",
             [],

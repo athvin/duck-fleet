@@ -55,6 +55,8 @@ pub(crate) enum Relation {
     Attempts,
     #[serde(rename = "compute_history")]
     Compute,
+    #[serde(rename = "model_runs")]
+    ModelRuns,
     #[serde(rename = "usage")]
     Usage,
 }
@@ -73,7 +75,9 @@ pub(crate) fn relation_plan(
     relation: Relation,
 ) -> Result<RelationPlan, ApiError> {
     let scope = match relation {
-        Relation::History | Relation::Attempts | Relation::Compute => access.history,
+        Relation::History | Relation::Attempts | Relation::Compute | Relation::ModelRuns => {
+            access.history
+        }
         Relation::Usage => access.usage,
     };
     let scope =

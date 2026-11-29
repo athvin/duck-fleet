@@ -53,6 +53,9 @@ pub(crate) enum ColumnId {
     RetryOf,
     SessionId,
     HistoryId,
+    StatementCount,
+    EngineMemoryLimitBytes,
+    RunStartedAt,
     NamespaceId,
     OwnerPrincipalId,
     OwnerPrincipalName,
@@ -165,6 +168,33 @@ pub(crate) enum ColumnId {
 impl ColumnId {
     const fn definition(self) -> ColumnDef {
         match self {
+            Self::StatementCount => ColumnDef {
+                id: self,
+                name: "statement_count",
+                ty: SystemType::Int64,
+                nullable: false,
+                sensitivity: Sensitivity::Metadata,
+                units: Some("statements"),
+                description: "Number of retained statements belonging to this dbt node execution.",
+            },
+            Self::EngineMemoryLimitBytes => ColumnDef {
+                id: self,
+                name: "engine_memory_limit_bytes",
+                ty: SystemType::Int64,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: Some("bytes"),
+                description: "Effective DuckDB memory limit set at worker startup, rounded down to MiB. Shared across sessions of a persistent worker.",
+            },
+            Self::RunStartedAt => ColumnDef {
+                id: self,
+                name: "started_at",
+                ty: SystemType::TimestampUtc,
+                nullable: false,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Acceptance time of the first retained statement of the node execution.",
+            },
             Self::ObservationSource => ColumnDef {
                 id: self,
                 name: "observation_source",
@@ -1419,6 +1449,46 @@ static RELATIONS: &[RelationDef] = &[
             FailureReason
         ),
     },
+    RelationDef {
+        relation: Relation::ModelRuns,
+        name: "model_runs",
+        description: "One row per retained dbt node execution, grouped by immutable owner, invocation, node and model run ID.",
+        time_column: ColumnId::RunStartedAt,
+        columns: columns!(
+            NamespaceId,
+            OwnerPrincipalId,
+            OwnerPrincipalName,
+            InvocationId,
+            ModelId,
+            ModelRunId,
+            Tags,
+            SelectedMode,
+            SelectedPool,
+            SelectedCpu,
+            SelectedMemoryBytes,
+            SelectedDiskBytes,
+            EngineMemoryLimitBytes,
+            StatementCount,
+            RunStartedAt,
+            FinishedAt,
+            Status,
+            FailureKind,
+            EngineElapsedMs,
+            ProfileCpuSeconds,
+            ProfileRowsScanned,
+            PeakBufferMemoryBytes,
+            PeakTempDirBytes,
+            BytesSpilled,
+            BytesRead,
+            BytesWritten,
+            RowsInserted,
+            RowsUpdated,
+            RowsDeleted,
+            SessionPodReadyWaitMs,
+            SessionCapacityWaitMs,
+            SessionPodStartupMs
+        ),
+    },
 ];
 pub(crate) fn relations() -> &'static [RelationDef] {
     RELATIONS
@@ -1621,6 +1691,9 @@ pub(crate) fn source_plan(
     schema: &StorageSchema,
 ) -> Result<AuthorizedSource, ApiError> {
     bounds.validate()?;
+    if relation == Relation::ModelRuns && !matches!(bounds, SourceBounds::TimeRange { .. }) {
+        return Err(ApiError::bad("model_runs requires a start-time window"));
+    }
     let plan = relation_plan(access, relation)?;
     for id in uses.projected.union(&uses.evaluated) {
         let def =
@@ -1670,7 +1743,7 @@ pub(crate) fn privacy_sql(
 ) -> PrivacySql {
     let table = |name: &str| schema.map_or_else(|| name.to_owned(), |s| s.table(name));
     let name = match relation {
-        Relation::History => "query_history",
+        Relation::History | Relation::ModelRuns => "query_history",
         Relation::Attempts => "requests",
         Relation::Usage => "usage_events",
         Relation::Compute => "compute_history",
@@ -1710,7 +1783,12 @@ struct RenderSource {
     profile_visible: String,
 }
 impl AuthorizedSource {
-    fn base(&self, bindings: &mut Bindings) -> RenderSource {
+    fn privacy(
+        &self,
+        bindings: &mut Bindings,
+        relation: Relation,
+        alias: &'static str,
+    ) -> (PrivacySql, usize) {
         let ns = bindings
             .push(BindValue::Text(self.plan.namespace_id.clone()))
             .index();
@@ -1724,8 +1802,8 @@ impl AuthorizedSource {
             )
             .index();
         let privacy = privacy_sql(
-            self.relation,
-            "b",
+            relation,
+            alias,
             Some(&self.schema),
             PrivacyBindings {
                 namespace: ns,
@@ -1745,6 +1823,13 @@ impl AuthorizedSource {
                 },
             },
         );
+        (privacy, ns)
+    }
+    fn base(&self, bindings: &mut Bindings) -> RenderSource {
+        if self.relation == Relation::ModelRuns {
+            return self.model_runs_base(bindings);
+        }
+        let (privacy, ns) = self.privacy(bindings, self.relation, "b");
         let PrivacySql {
             mut from,
             visible,
@@ -1785,6 +1870,7 @@ impl AuthorizedSource {
                 Relation::Usage => "b.observed_at",
                 Relation::Compute => "b.requested_at",
                 Relation::History | Relation::Attempts => "b.accepted_at",
+                Relation::ModelRuns => unreachable!("model_runs has a grouped source"),
             };
             predicate.push_str(&format!(" AND {time}>=${f} AND {time}<${u}"));
         }
@@ -1799,6 +1885,7 @@ impl AuthorizedSource {
                 Relation::Attempts => "b.request_id",
                 Relation::Usage => "b.execution_id",
                 Relation::Compute => "b.open_span_id",
+                Relation::ModelRuns => unreachable!("model_runs has no request ID"),
             };
             predicate.push_str(&format!(" AND {key} IN ({ids})"));
         }
@@ -1812,6 +1899,9 @@ impl AuthorizedSource {
     }
     fn raw(&self, id: ColumnId, source: &RenderSource) -> String {
         use ColumnId::*;
+        if self.relation == Relation::ModelRuns {
+            return format!("b.{}", id.definition().name);
+        }
         let request = if self.relation == Relation::History {
             "d"
         } else {
@@ -1824,6 +1914,7 @@ impl AuthorizedSource {
                 Relation::Attempts => "b.request_id",
                 Relation::Usage => "b.execution_id",
                 Relation::Compute => "b.open_span_id",
+                Relation::ModelRuns => unreachable!("model_runs has no request ID"),
             }
             .into(),
             NodeNewlyAdded => "(b.node_created_at >= b.requested_at)".into(),
@@ -1932,7 +2023,11 @@ impl AuthorizedSource {
             .copied()
             .collect::<BTreeSet<_>>();
         // COUNT(*) still needs a real row projection, but no payload columns.
-        ids.insert(ColumnId::RequestId);
+        if self.relation == Relation::ModelRuns {
+            ids.insert(ColumnId::StatementCount);
+        } else {
+            ids.insert(ColumnId::RequestId);
+        }
         let columns = ids
             .into_iter()
             .map(|id| {
@@ -1951,6 +2046,9 @@ impl AuthorizedSource {
     }
     pub fn cap_probe(&self, max_rows: u32) -> BoundSql {
         let mut bindings = Bindings::new();
+        if self.relation == Relation::ModelRuns {
+            return self.model_runs_probe(max_rows, bindings);
+        }
         let source = self.base(&mut bindings);
         let sizes = self
             .uses
@@ -2135,3 +2233,6 @@ pub(crate) fn history_enrichment(
         table("authz_legacy_owners")
     )
 }
+
+#[path = "model_runs.rs"]
+mod model_runs;
