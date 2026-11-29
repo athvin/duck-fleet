@@ -12,7 +12,7 @@
 use serde_json::{Map, Value, json};
 use std::io::IsTerminal;
 
-use crate::client::{Client, QueryResult, RemoteConnection, RemoteError};
+use crate::client::{Client, QueryResult, RemoteError};
 
 /// Entry point for the `cli` role. `args` is the argv after the binary name
 /// (i.e. the subcommand and its flags). Returns a process exit code.
@@ -201,6 +201,7 @@ pub async fn run(args: Vec<String>) -> i32 {
                         "status",
                         "failure-kind",
                         "statement-type",
+                        "client",
                         "worker-id",
                         "model-id",
                         "invocation-id",
@@ -382,7 +383,7 @@ fn print_json(value: &Value) {
 }
 
 async fn run_job(url: &str, token: &str, parsed: &Parsed) -> Result<(), RemoteError> {
-    let client = Client::new(url, token)?;
+    let client = crate::client::cli_client(url, token)?;
     if parsed.is_job_submit() {
         let request = parsed
             .job_request(uuid::Uuid::new_v4())
@@ -448,7 +449,7 @@ async fn run_advise_dbt(parsed: &Parsed, url: Option<&str>, token: Option<&str>)
             );
             return 2;
         };
-        let history = match Client::new(url, token) {
+        let history = match crate::client::cli_client(url, token) {
             Ok(client) => client
                 .request(
                     reqwest::Method::GET,
@@ -564,7 +565,7 @@ async fn run_system(url: &str, token: &str, parsed: &Parsed) -> Result<(), Remot
         .cloned()
         .map(Value::String)
         .collect::<Vec<_>>();
-    let result = Client::new(url, token)?
+    let result = crate::client::cli_client(url, token)?
         .system_sql(&sql, &parameters, None)
         .await?;
     if parsed.value("format") == Some("json") {
@@ -629,7 +630,7 @@ async fn run_policy(url: &str, token: &str, parsed: &Parsed) -> Result<(), Remot
             if !policy.is_object() {
                 return Err(invalid("policy file must contain a JSON object".into()));
             }
-            let client = Client::new(url, token)?;
+            let client = crate::client::cli_client(url, token)?;
             let bytes = client
                 .request(
                     reqwest::Method::PUT,
@@ -690,7 +691,7 @@ async fn run_sql(url: &str, token: &str, parsed: &Parsed) -> Result<(), RemoteEr
     if statements.is_empty() {
         return Ok(());
     }
-    let mut connection = RemoteConnection::open(url, token, "cli", compute, None, 90).await?;
+    let mut connection = crate::client::open_cli(url, token, "cli", compute, None, 90).await?;
     if parsed.flags.contains(&"placement".to_owned()) {
         eprintln!("{}", connection.placement);
     }
@@ -759,7 +760,7 @@ async fn request(
     method: reqwest::Method,
     path: &str,
 ) -> Result<(), RemoteError> {
-    let client = Client::new(url, token)?;
+    let client = crate::client::cli_client(url, token)?;
     let bytes = client
         .request(method, path, None, std::time::Duration::from_secs(75))
         .await?;
@@ -913,7 +914,7 @@ struct Parsed {
 }
 
 impl Parsed {
-    const VALUE_FLAGS: [&'static str; 40] = [
+    const VALUE_FLAGS: [&'static str; 41] = [
         "url",
         "token",
         "cpu",
@@ -940,6 +941,7 @@ impl Parsed {
         "sql",
         "failure-kind",
         "statement-type",
+        "client",
         "model-id",
         "invocation-id",
         "model-run-id",
@@ -1280,6 +1282,7 @@ impl Parsed {
             "status",
             "failure-kind",
             "statement-type",
+            "client",
             "worker-id",
             "model-id",
             "invocation-id",

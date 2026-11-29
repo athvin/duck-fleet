@@ -169,6 +169,14 @@ fn submit(
 ) -> Result<Uuid> {
     let id = Uuid::new_v4();
     let q = QueryRequest {
+        software: match s.protocol {
+            Protocol::Pgwire => crate::statement_software::StatementSoftware::pgwire(Some("psql")),
+            _ => {
+                let mut headers = axum::http::HeaderMap::new();
+                headers.insert("user-agent", "duckfleet/0.6.0".parse()?);
+                crate::statement_software::StatementSoftware::http(&headers)
+            }
+        },
         request_id: id,
         retry_of: None,
         sql: sql.into(),
@@ -1227,6 +1235,48 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
         "query detail write counts differ"
     );
     tx.commit()?;
+    let (client, version) = if bob_session.protocol == Protocol::Pgwire {
+        ("psql", "unknown")
+    } else {
+        ("duckfleet", "0.6.0")
+    };
+    let fields = source(
+        &mut gateway,
+        schema,
+        &alice_access,
+        Relation::History,
+        &[written.to_string()],
+        &[
+            ColumnId::ClientName,
+            ColumnId::ClientVersion,
+            ColumnId::GatewayVersion,
+        ],
+    )?;
+    let mut tx = gateway.transaction()?;
+    let page = api(history::list_in(
+        &mut tx,
+        &alice_access,
+        history::Filter {
+            client: Some(client.into()),
+            ..Default::default()
+        },
+    ))?;
+    tx.commit()?;
+    let queried = page["queries"]
+        .as_array()
+        .context("missing client filter results")?;
+    anyhow::ensure!(
+        fields[0].get::<_, String>("client_name") == client
+            && fields[0].get::<_, String>("client_version") == version
+            && fields[0]
+                .get::<_, String>("gateway_version")
+                .starts_with(env!("CARGO_PKG_VERSION"))
+            && queried.iter().all(|r| r["client_name"] == client)
+            && queried.iter().any(|r| r["query_id"] == written.to_string()
+                && r["client_version"] == version
+                && r["sql"].is_null()),
+        "client filter or SQL masking differed"
+    );
     let pending = submit(&mut worker, &alice_session, &alice, "SELECT 'system-alice'")?;
     let selected = api(queue::select_next(&mut worker, &epoch))?.context("recovery selection")?;
     api(queue::reserve(&mut worker, selected, &rate()))?;

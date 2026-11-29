@@ -614,6 +614,8 @@ impl Placement {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct SessionRequest {
+    #[serde(skip)]
+    pub application_name: Option<String>,
     pub compute: ComputeRequest,
     pub context: Value,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -622,6 +624,7 @@ pub(crate) struct SessionRequest {
 impl Default for SessionRequest {
     fn default() -> Self {
         Self {
+            application_name: None,
             compute: ComputeRequest::default(),
             tags: Default::default(),
             context: json!({}),
@@ -1007,6 +1010,7 @@ mod tests {
         let forwarded = ForwardedSessionRequest {
             version: 1,
             request: SessionRequest {
+                application_name: None,
                 compute: requested.clone(),
                 tags: Default::default(),
                 context: json!({}),

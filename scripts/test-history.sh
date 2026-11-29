@@ -25,6 +25,11 @@ cd "$project"
 id="$("$binary" history --limit 1 --format json | jq -r '.queries[0].query_id')"
 "$binary" history --limit 5 > history-table.out
 "$binary" history --limit 5 --format json > history.json
+"$binary" history --client duckfleet --limit 5 --format json > client-history.json
+cli_version=$("$binary" version | awk '{print $2}')
+jq -e --arg id "$id" --arg version "$cli_version" 'any(.queries[];
+    .query_id == $id and .client_name == "duckfleet" and .client_version == $version
+    and .gateway_version != "unknown" and (.gateway_version | length) > 0)' client-history.json >/dev/null
 "$binary" profile "$id" > profile.out
 "$binary" profile "$id" --metrics > metrics.out
 "$binary" profile "$id" --raw > raw.json

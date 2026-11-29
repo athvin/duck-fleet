@@ -1,5 +1,4 @@
 use crate::cli_config::DevelopmentSettings;
-use crate::client::Client;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::io::{IsTerminal, Write};
@@ -114,7 +113,8 @@ fn checked(
 }
 
 async fn ready_workers(settings: &DevelopmentSettings) -> Result<usize, String> {
-    let client = Client::new(&settings.url, &settings.token).map_err(|error| error.to_string())?;
+    let client = crate::client::cli_client(&settings.url, &settings.token)
+        .map_err(|error| error.to_string())?;
     let bytes = client
         .request(
             reqwest::Method::GET,

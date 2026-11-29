@@ -1,4 +1,5 @@
 //! Pins each session to one configured worker. It never retries or reroutes SQL.
+use crate::statement_software::StatementSoftware;
 use crate::{
     ApiError,
     authz::{self, Action, TrustedOperation},
@@ -1153,7 +1154,11 @@ impl Gateway {
             path,
             body,
             identity,
-            (Protocol::Http, &TrustedOperation::Sql),
+            (
+                Protocol::Http,
+                &TrustedOperation::Sql,
+                StatementSoftware::gateway(None, None),
+            ),
         )
         .await
     }
@@ -1165,9 +1170,9 @@ impl Gateway {
         path: &str,
         body: Bytes,
         identity: &Identity,
-        execution: (Protocol, &TrustedOperation),
+        execution: (Protocol, &TrustedOperation, StatementSoftware),
     ) -> Result<reqwest::Response, ApiError> {
-        let (protocol, operation) = execution;
+        let (protocol, operation, software) = execution;
         let timeout = if method == Method::POST && path.ends_with("/queries") {
             let request: crate::QueryRequest = serde_json::from_slice(&body)
                 .map_err(|_| ApiError::bad("invalid query request"))?;
@@ -1186,6 +1191,9 @@ impl Gateway {
                 .bearer_auth(&self.token)
                 .header(header::CONTENT_TYPE, "application/json")
                 .header("x-duckfleet-protocol", protocol.name())
+                .header("x-duckfleet-client-name", software.client_name)
+                .header("x-duckfleet-client-version", software.client_version)
+                .header("x-duckfleet-gateway-version", software.gateway_version)
                 .header(
                     "x-duckfleet-operation",
                     serde_json::to_string(operation).map_err(|_| ApiError::internal())?,
@@ -2404,6 +2412,7 @@ async fn query(
     State(app): State<Gateway>,
     Extension(identity): Extension<Identity>,
     Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
     let parsed: QueryRequest =
@@ -2423,12 +2432,17 @@ async fn query(
         let _guard = guard;
         let _inflight = inflight;
         match app
-            .send_as(
+            .send_as_protocol(
                 &endpoint,
                 Method::POST,
                 &format!("/v1/sessions/{id}/queries"),
                 body,
                 &identity,
+                (
+                    Protocol::Http,
+                    &TrustedOperation::Sql,
+                    StatementSoftware::http(&headers),
+                ),
             )
             .await
         {
@@ -2553,6 +2567,7 @@ async fn platform_statement(
     app: &Gateway,
     identity: &Identity,
     operation: TrustedOperation,
+    software: StatementSoftware,
 ) -> Result<Response, ApiError> {
     let sql = operation
         .canonical_sql()
@@ -2602,7 +2617,7 @@ async fn platform_statement(
             .to_string()
             .into(),
             identity,
-            (Protocol::Platform, &operation),
+            (Protocol::Platform, &operation, software),
         )
         .await;
     drop(guard);
@@ -2629,8 +2644,15 @@ async fn platform_statement(
 async fn lake_snapshots(
     State(app): State<Gateway>,
     Extension(identity): Extension<Identity>,
+    headers: axum::http::HeaderMap,
 ) -> Result<Response, ApiError> {
-    platform_statement(&app, &identity, TrustedOperation::LakeSnapshots).await
+    platform_statement(
+        &app,
+        &identity,
+        TrustedOperation::LakeSnapshots,
+        StatementSoftware::http(&headers),
+    )
+    .await
 }
 
 /// The gateway as the pgwire front sees it: authenticate a credential, run
@@ -2707,6 +2729,7 @@ impl crate::pgwire::Platform for PgPlatform {
         };
         match self.0.open_session(request, identity).await? {
             SessionOutcome::Opened { endpoint, id, .. } => Ok(crate::pgwire::Session {
+                application_name: settings.application_name.clone(),
                 endpoint,
                 session_id: id.to_string(),
             }),
@@ -2770,7 +2793,11 @@ impl crate::pgwire::Platform for PgPlatform {
                 .to_string()
                 .into(),
                 identity,
-                (Protocol::Pgwire, &TrustedOperation::Sql),
+                (
+                    Protocol::Pgwire,
+                    &TrustedOperation::Sql,
+                    StatementSoftware::pgwire(session.application_name.as_deref()),
+                ),
             )
             .await;
         let upstream = match sent {
@@ -2889,6 +2916,7 @@ struct MaintenanceRequest {
 async fn lake_maintenance(
     State(app): State<Gateway>,
     Extension(identity): Extension<Identity>,
+    headers: axum::http::HeaderMap,
     Json(request): Json<MaintenanceRequest>,
 ) -> Result<Response, ApiError> {
     if request.expire_older_than_days.is_none() && !request.compact && !request.cleanup {
@@ -2910,6 +2938,7 @@ async fn lake_maintenance(
             compact: request.compact,
             cleanup: request.cleanup,
         },
+        StatementSoftware::http(&headers),
     )
     .await
 }
@@ -4110,9 +4139,14 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(refused.0.kind, "capacity");
-        let refused = platform_statement(&app, &identity, TrustedOperation::LakeSnapshots)
-            .await
-            .unwrap_err();
+        let refused = platform_statement(
+            &app,
+            &identity,
+            TrustedOperation::LakeSnapshots,
+            StatementSoftware::gateway(None, None),
+        )
+        .await
+        .unwrap_err();
         assert_eq!(refused.0.kind, "capacity");
         assert_eq!(server.opens.load(Ordering::SeqCst), 1);
         app.close_internal(http_id).await;
@@ -4131,9 +4165,14 @@ mod tests {
         assert_eq!(app.routes.lock().await.len(), 1);
         pg.close_session(session).await;
         assert_eq!(app.capacity.available_permits(), 1);
-        let response = platform_statement(&app, &identity, TrustedOperation::LakeSnapshots)
-            .await
-            .unwrap();
+        let response = platform_statement(
+            &app,
+            &identity,
+            TrustedOperation::LakeSnapshots,
+            StatementSoftware::gateway(None, None),
+        )
+        .await
+        .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(app.capacity.available_permits(), 1);
         assert!(app.routes.lock().await.is_empty());
@@ -4502,6 +4541,7 @@ mod tests {
             State(app),
             Extension(Identity::bootstrap()),
             Path(Uuid::new_v4()),
+            axum::http::HeaderMap::new(),
             json!({"request_id":id,"sql":"SELECT 1"}).to_string().into(),
         )
         .await

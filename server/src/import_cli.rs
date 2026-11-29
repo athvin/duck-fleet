@@ -39,7 +39,7 @@ pub async fn run(url: &str, token: &str, options: Options) -> Result<(), RemoteE
     }
     let id = Uuid::new_v4();
     let digest = file_digest(path).await?;
-    let client = Client::new(url, token)?;
+    let client = crate::client::cli_client(url, token)?;
     eprintln!(
         "transfer: request_id {id}; uploading {} bytes",
         metadata.len()
@@ -140,7 +140,7 @@ async fn execute(
     staging_url: &str,
     options: &Options,
 ) -> Result<(), RemoteError> {
-    let mut connection = RemoteConnection::open(
+    let mut connection = crate::client::open_cli(
         url,
         token,
         "import",
