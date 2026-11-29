@@ -1,0 +1,4 @@
+name: catalog_probe
+version: '1.0'
+config-version: 2
+profile: catalog_probe

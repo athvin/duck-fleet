@@ -4,9 +4,8 @@ on:
   pull_request:
     paths:
       - .github/workflows/catalog-discovery.yml
-      - docs/catalog-discovery/benchmark.py
-      - docs/catalog-discovery/compare.py
-      - docs/catalog-discovery/compose.yaml
+      - 'docs/catalog-discovery/**'
+      - server/src/harness/catalog_discovery.rs
 permissions:
   contents: read
 jobs:
@@ -28,7 +27,7 @@ jobs:
         run: |
           docker compose build worker-small bucket-init object-store-tls
           docker compose up -d --wait --wait-timeout 300 server
-      - name: Install the released adapter and Arrow reader
+      - name: Install the released adapter
         run: |
           set -euo pipefail
           release=$(sed -n 's/^ARG DBT_RELEASE=//p' docker/dbt.Dockerfile)
@@ -39,18 +38,8 @@ jobs:
           curl -fsSL --retry 3 -O "$base/$archive.sha256"
           sha256sum --check "$archive.sha256"
           tar -xzf "$archive" dbt
-          python3 -m venv discovery-env
-          discovery-env/bin/pip install pyarrow==20.0.0
       - name: Measure cold and warm discovery
-        run: |
-          mkdir -p artifacts/catalog
-          "$RUNNER_TEMP/discovery-env/bin/python" docs/catalog-discovery/benchmark.py \
-            --project "$COMPOSE_PROJECT_NAME" --port "$DUCKFLEET_PORT" \
-            --unrelated-relations "$UNRELATED" --dbt "$RUNNER_TEMP/dbt" \
-            --output "artifacts/catalog/baseline-$UNRELATED.json"
-          "$RUNNER_TEMP/discovery-env/bin/python" docs/catalog-discovery/compare.py \
-            --project "$COMPOSE_PROJECT_NAME" --port "$DUCKFLEET_PORT" \
-            --output "artifacts/catalog/candidate-$UNRELATED.json"
+        run: DBT_BIN="$RUNNER_TEMP/dbt" docs/catalog-discovery/run.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

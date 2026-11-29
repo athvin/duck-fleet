@@ -30,13 +30,10 @@ export COMPOSE_FILE=compose.yaml:docs/catalog-discovery/compose.yaml
 export DUCKFLEET_PORT=18080
 docker compose build worker-small bucket-init object-store-tls
 docker compose up -d --wait server
-uv run --with pyarrow python docs/catalog-discovery/benchmark.py \
-  --project "$COMPOSE_PROJECT_NAME" --port "$DUCKFLEET_PORT" \
-  --unrelated-relations 256 --output baseline-256.json
-uv run --with pyarrow python docs/catalog-discovery/compare.py \
-  --project "$COMPOSE_PROJECT_NAME" --port "$DUCKFLEET_PORT" \
-  --output comparison-256.json
+UNRELATED=256 DBT_BIN="$(command -v dbt)" docs/catalog-discovery/run.sh
 ```
+
+The runner extracts the matching Linux harness from the worker image. On macOS, build the server locally and set `CATALOG_HARNESS` to that executable. Raw samples are written to `artifacts/catalog`.
 
 Use a separate disposable project for zero unrelated relations. The fixture
 creates a named analyst with a bounded compute grant, a fixed table, a quoted
