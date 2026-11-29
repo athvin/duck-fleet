@@ -18,6 +18,9 @@ pub(super) async fn main(ctx: &Ctx) -> anyhow::Result<()> {
     super::engine_qualification::security(ctx).await?;
     let secret_scope = s3_secret_scope_check(ctx).await?;
     s3_glob_check(ctx, secret_scope).await?;
+    if std::env::var("DUCKFLEET_FAN_ACCOUNTING").as_deref() == Ok("true") {
+        super::accounting_trial::run(ctx).await?;
+    }
     println!(
         "PASS: the EKS harness ran the lifecycle, scale, cold-start, extension security and S3 checks"
     );

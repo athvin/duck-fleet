@@ -1,0 +1,198 @@
+//! Repeat the sixteen-model fan-out from issues 243–245 in a private fixture schema.
+use super::{ARTIFACTS, Ctx, dbt, request_json, sql};
+use anyhow::{Context, Result, ensure};
+use chrono::{DateTime, Utc};
+use reqwest::Method;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+const MODEL_COUNT: usize = 16;
+const SOURCE: &str = "SELECT i AS event_id,
+    (hash(i)%200+200)%200+1 AS customer_id,
+    timestamp '2026-01-01'+to_seconds(i%28512000) AS event_at,
+    round(((hash(i*7)%50000+50000)%50000)/100.0,2)::decimal(18,2) AS amount,
+    CASE (hash(i*13)%4+4)%4 WHEN 0 THEN 'web' WHEN 1 THEN 'mobile' WHEN 2 THEN 'store' ELSE 'partner' END AS channel
+    FROM range(30000000) t(i)";
+
+pub(super) async fn run(ctx: &Ctx) -> Result<()> {
+    let schema = format!("fan_trial_{}", uuid::Uuid::new_v4().simple());
+    let project = std::path::PathBuf::from("/tmp").join(&schema);
+    std::fs::create_dir_all(project.join("models"))?;
+    let mut setup = ctx
+        .open_named(
+            "fan accounting fixture",
+            Some(json!({"cpu":3,"memory":"8Gi","disk":"2Gi"})),
+        )
+        .await?;
+    sql(&setup, &format!("CREATE SCHEMA {schema}")).await?;
+    let trial = async {
+        sql(
+            &setup,
+            &format!("CREATE TABLE {schema}.raw_events AS {SOURCE}"),
+        )
+        .await?;
+        setup.close().await?;
+        models(ctx, &schema, &project).await
+    }
+    .await;
+    let mut cleanup = ctx.open_named("fan accounting cleanup", None).await?;
+    sql(&cleanup, &format!("DROP SCHEMA {schema} CASCADE")).await?;
+    cleanup.close().await?;
+    trial
+}
+
+async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
+    std::fs::write(
+        project.join("dbt_project.yml"),
+        "name: duckfleet_probe\nversion: '0.1.0'\nconfig-version: 2\nprofile: duckfleet\nquery-comment: null\nmodels:\n  duckfleet_probe:\n    +materialized: table\n    +meta: {platform: {cpu: 3, memory: 4Gi, disk: 2Gi}}\n",
+    )?;
+    let profiles = include_str!("../../../tests/dbt/profiles.yml")
+        .replace("schema: analytics", &format!("schema: {schema}"));
+    std::fs::write(project.join("profiles.yml"), profiles)?;
+    std::fs::write(
+        project.join("models/sources.yml"),
+        format!(
+            "version: 2\nsources:\n  - name: demo\n    schema: {schema}\n    tables: [{{name: raw_events}}]\n"
+        ),
+    )?;
+    let mut result_tables = Vec::new();
+    for shard in 1..=MODEL_COUNT {
+        let name = format!("fan_{shard:02}");
+        let query = format!(
+            "SELECT channel, count(*) AS orders, sum(amount) AS revenue, {shard} AS shard FROM {{{{ source('demo','raw_events') }}}} WHERE event_id%16={} GROUP BY ALL",
+            shard - 1
+        );
+        std::fs::write(project.join("models").join(format!("{name}.sql")), query)?;
+        result_tables.push(format!("SELECT * FROM {schema}.{name}"));
+    }
+    let dir = project.to_str().context("fixture path")?;
+    let from = Utc::now() - chrono::Duration::minutes(1);
+    let begin = Instant::now();
+    dbt(
+        ctx,
+        "fan-accounting",
+        &[
+            "build",
+            "--project-dir",
+            dir,
+            "--profiles-dir",
+            dir,
+            "--threads",
+            "16",
+        ],
+        0,
+    )?;
+    let caller_ms = begin.elapsed().as_millis() as u64;
+    let results: Value = serde_json::from_slice(&std::fs::read(format!(
+        "{ARTIFACTS}/fan-accounting/target/run_results.json"
+    ))?)?;
+    let inv = results["metadata"]["invocation_id"]
+        .as_str()
+        .context("dbt invocation")?;
+    let entries = results["results"].as_array().context("dbt results")?;
+    ensure!(
+        entries.len() == MODEL_COUNT && entries.iter().all(|r| r["status"] == "success"),
+        "the fan-out did not build all sixteen models"
+    );
+    let mut verifier = ctx.open_named("fan accounting results", None).await?;
+    let check = format!(
+        "WITH actual AS ({}), expected AS (SELECT channel,count(*) AS orders,sum(amount) AS revenue,event_id%16+1 AS shard FROM {schema}.raw_events GROUP BY ALL), difference AS ((SELECT * FROM actual EXCEPT ALL SELECT * FROM expected) UNION ALL (SELECT * FROM expected EXCEPT ALL SELECT * FROM actual)) SELECT count(*) FROM difference",
+        result_tables.join(" UNION ALL ")
+    );
+    let rows = sql(&verifier, &check).await?;
+    verifier.close().await?;
+    ensure!(
+        rows == vec![vec![Some("0".into())]],
+        "fan-out output mismatch"
+    );
+    let client = ctx.client()?;
+    let bounds = json!([
+        from.to_rfc3339(),
+        (Utc::now() + chrono::Duration::hours(1)).to_rfc3339(),
+        inv
+    ]);
+    let query = |statement: &'static str| {
+        let client = client.clone();
+        let bounds = bounds.clone();
+        async move {
+            let value = request_json(
+                &client,
+                Method::POST,
+                "/v1/system/query",
+                Some(&json!({"sql":statement,"parameters":bounds})),
+            )
+            .await?;
+            value["rows"]
+                .as_array()
+                .cloned()
+                .context("system query rows")
+        }
+    };
+    let deadline = Instant::now() + Duration::from_secs(150);
+    let (history, usage) = loop {
+        let history=query("SELECT model_id,pod_name,requested_at,started_at,ready_at,ended_at,requested_cpu,requested_memory_bytes,requested_disk_bytes,session_id,state FROM duckfleet_system.compute_history WHERE requested_at >= $1 AND requested_at < $2 AND invocation_id=$3 ORDER BY model_id").await?;
+        let usage=query("SELECT model_id,worker_id,quantity,unit,resource_units FROM duckfleet_system.usage WHERE observed_at >= $1 AND observed_at < $2 AND invocation_id=$3 AND meter_name='isolated_reserved' ORDER BY model_id").await?;
+        if history.len() == MODEL_COUNT
+            && usage.len() == MODEL_COUNT
+            && history.iter().all(|r| !r[5].is_null())
+        {
+            break (history, usage);
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "after cleanup expected 16 pods and reservations, saw {} and {}",
+            history.len(),
+            usage.len()
+        );
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    };
+    let timings: BTreeMap<_, _> = entries
+        .iter()
+        .filter_map(|e| Some((e["unique_id"].as_str()?, e["execution_time"].as_f64()?)))
+        .collect();
+    let mut pods = BTreeSet::new();
+    let mut sessions = BTreeSet::new();
+    let mut evidence = Vec::new();
+    let timestamp = |cell: &Value| -> Result<DateTime<chrono::FixedOffset>> {
+        Ok(DateTime::parse_from_rfc3339(
+            cell.as_str().context("missing lifecycle timestamp")?,
+        )?)
+    };
+    for (row, meter) in history.iter().zip(&usage) {
+        let model = row[0].as_str().context("model id")?;
+        ensure!(
+            row[0] == meter[0]
+                && row[1] == meter[1]
+                && pods.insert(row[1].as_str().context("pod")?)
+                && sessions.insert(row[9].as_str().context("session")?),
+            "duplicate or misattributed meter for {model}"
+        );
+        ensure!(
+            row[6] == 3
+                && row[7] == 4294967296_i64
+                && row[8] == 2147483648_i64
+                && row[10] == "terminated",
+            "incorrect shape or terminal state for {model}"
+        );
+        let reserved = (timestamp(&row[5])? - timestamp(&row[3])?).num_milliseconds();
+        let quantity = meter[2].as_i64().context("reserved millisecond quantity")?;
+        let wait = (timestamp(&row[4])? - timestamp(&row[2])?).num_milliseconds();
+        ensure!(
+            wait >= 0
+                && reserved > 0
+                && (quantity - reserved).abs() <= 1000
+                && meter[3] == "millisecond"
+                && meter[4] == 3,
+            "incorrect reservation for {model}"
+        );
+        let wall = timings.get(model).context("no matching dbt node result")?;
+        evidence.push(json!({"model":model,"pod":row[1],"session":row[9],"requested_at":row[2],"scheduled_at":row[3],"ready_at":row[4],"ended_at":row[5],"request_to_ready_ms":wait,"caller_model_seconds":wall,"history_reserved_ms":reserved,"meter_reserved_ms":quantity,"delta_ms":quantity-reserved}));
+    }
+    println!(
+        "FAN_ACCOUNTING {}",
+        json!({"invocation_id":inv,"models":evidence,"result_mismatches":0,"caller_ms":caller_ms})
+    );
+    Ok(())
+}

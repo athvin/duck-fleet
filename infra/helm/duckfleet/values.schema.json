@@ -50,6 +50,7 @@
     }
   },
   "properties": {
+    "harnessFanAccounting": {"type": "boolean"},
     "legacyDatabaseUpgrade": {"type": "boolean"},
     "databaseRoles": {
       "type": "object",
