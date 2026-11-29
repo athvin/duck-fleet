@@ -133,8 +133,8 @@ impl Kube {
         Self::expect_success(status, body, "reading a worker deployment")
     }
 
-    pub async fn scale_deployment(&self, name: &str, replicas: u16) -> Result<Value> {
-        let patch = serde_json::json!({"spec":{"replicas":replicas}});
+    pub async fn scale_deployment(&self, name: &str, replicas: u16, version: &str) -> Result<bool> {
+        let patch = serde_json::json!({"metadata":{"resourceVersion":version},"spec":{"replicas":replicas}});
         let (status, body) = self
             .send(
                 Method::PATCH,
@@ -142,7 +142,11 @@ impl Kube {
                 Some(&patch),
             )
             .await?;
-        Self::expect_success(status, body, "scaling a worker deployment")
+        if status == StatusCode::CONFLICT {
+            return Ok(false);
+        }
+        Self::expect_success(status, body, "scaling a worker deployment")?;
+        Ok(true)
     }
 
     /// Read per call rather than cached. A projected token is rotated in place by the
@@ -534,7 +538,8 @@ mod tests {
         use axum::{http::HeaderMap, routing::patch};
         let router = axum::Router::new().route(
             "/apis/apps/v1/namespaces/test/deployments/pool/scale",
-            patch(|headers: HeaderMap| async move {
+            patch(|headers: HeaderMap, axum::Json(patch): axum::Json<Value>| async move {
+                assert_eq!(patch,serde_json::json!({"spec":{"replicas":1},"metadata":{"resourceVersion":"7"}}));
                 assert_eq!(
                     headers[reqwest::header::CONTENT_TYPE],
                     "application/merge-patch+json"
@@ -543,7 +548,7 @@ mod tests {
             }),
         );
         let api = test_support::FakeKube::serve(router).await;
-        api.kube.scale_deployment("pool", 1).await.unwrap();
+        assert!(api.kube.scale_deployment("pool", 1, "7").await.unwrap());
     }
 
     #[tokio::test]
