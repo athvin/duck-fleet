@@ -2575,6 +2575,17 @@ async fn close(
     Ok((status, Json(value)).into_response())
 }
 
+async fn report_dbt_results(
+    State(app): State<Gateway>,
+    Extension(identity): Extension<Identity>,
+    Json(report): Json<crate::dbt_results::Report>,
+) -> Result<Json<Value>, ApiError> {
+    let matched = app
+        .control_db(move |db| report.store(db, &identity))
+        .await?;
+    Ok(Json(json!({"matched": matched})))
+}
+
 async fn history(
     State(app): State<Gateway>,
     Extension(identity): Extension<Identity>,
@@ -3720,6 +3731,7 @@ pub(crate) async fn serve(token: String) -> anyhow::Result<()> {
         .route("/v1/sessions/{id}", axum::routing::delete(close))
         .route("/v1/sessions/{id}/queries", post(query))
         .route("/v1/sessions/{id}/cancel", post(cancel))
+        .route("/v1/dbt/results", post(report_dbt_results))
         .route("/v1/queries", get(history))
         .route("/v1/queries/{id}", get(query_detail))
         .route("/v1/requests/{id}", get(request_detail))

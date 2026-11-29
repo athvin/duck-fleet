@@ -5,12 +5,14 @@ pub(super) fn check(
     admin: &mut Client,
     gateway: &mut Client,
     schema: &str,
-    alice: &authz::MetadataAccess,
-    bob: &authz::MetadataAccess,
+    alice_identity: &Identity,
+    bob_identity: &Identity,
 ) -> Result<()> {
-    let context = json!({"dbt":{"node_id":"model.demo.measure","invocation_id":"same-invocation"},
-                         "model_run_id":"same-run-id"})
-    .to_string();
+    let alice = &access(gateway, alice_identity)?;
+    let bob = &access(gateway, bob_identity)?;
+    let invocation = Uuid::new_v4();
+    let run_id = Uuid::new_v4();
+    let context = json!({"dbt":{"node_id":"model.demo.measure","invocation_id":invocation}, "model_run_id":run_id}).to_string();
     for (who, key, at, status, elapsed) in [
         (
             alice,
@@ -35,7 +37,7 @@ pub(super) fn check(
     let report = |who: &authz::MetadataAccess, from: &str, until: &str| -> Result<_> {
         let sql = "SELECT owner_principal_name,model_id,statement_count,engine_elapsed_ms,status,
             failure_kind,bytes_read,rows_inserted,profile_cpu_seconds,peak_buffer_memory_bytes,
-            session_pod_ready_wait_ms,engine_memory_limit_bytes FROM model_runs WHERE started_at >= $1 AND started_at < $2
+            session_pod_ready_wait_ms,engine_memory_limit_bytes,dbt_status,dbt_failures FROM model_runs WHERE started_at >= $1 AND started_at < $2
             ORDER BY owner_principal_name";
         let system_sql::Statement::Select(plan) =
             api(system_sql::compile(sql, &[json!(from), json!(until)], None))?
@@ -69,7 +71,9 @@ pub(super) fn check(
             && first.get::<_, f64>(8) == 0.5
             && first.get::<_, i64>(9) == 20
             && first.get::<_, Option<i64>>(10).is_none()
-            && first.get::<_, i64>(11) == 536870912,
+            && first.get::<_, i64>(11) == 536870912
+            && first.get::<_, &str>(12) == "unknown"
+            && first.get::<_, Option<i64>>(13).is_none(),
         "wrong metrics or clipped node execution"
     );
     anyhow::ensure!(
@@ -84,6 +88,29 @@ pub(super) fn check(
             && row.get::<_, i64>(3) == 11
             && row.get::<_, Option<i64>>(11).is_none(),
         "client-provided matching IDs combined different owners"
+    );
+    let verdict = |status: &str, failures: i64| -> Result<crate::dbt_results::Report> {
+        Ok(serde_json::from_value(
+            json!({"invocation_id":invocation,"results":[
+                {"model_id":"model.demo.measure","model_run_id":run_id,"status":status,"failures":failures}
+            ]}),
+        )?)
+    };
+    for _ in 0..2 {
+        anyhow::ensure!(api(verdict("warn", 1)?.store(gateway, alice_identity))? == 1);
+    }
+    anyhow::ensure!(verdict("pass", 0)?.store(gateway, alice_identity).is_err());
+    let visible = gateway.query(read.query.sql(), &read.query.params())?;
+    anyhow::ensure!(
+        visible[0].get::<_, &str>(12) == "warn"
+            && visible[0].get::<_, i64>(13) == 1
+            && visible[1].get::<_, Option<String>>(12).is_none(),
+        "unexpected verdict or cross-owner disclosure"
+    );
+    let neighbor = gateway.query_one(own.query.sql(), &own.query.params())?;
+    anyhow::ensure!(
+        neighbor.get::<_, &str>(12) == "unknown",
+        "a neighbor's matching run ID inherited the verdict"
     );
     let next = report(alice, midnight, "2020-08-03T00:00:00Z")?;
     anyhow::ensure!(

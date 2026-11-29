@@ -3,7 +3,7 @@ WITH statements AS (
            h.context::jsonb #>> '{{dbt,node_id}}' AS model_id,
            h.context::jsonb #>> '{{dbt,invocation_id}}' AS invocation_id,
            h.context::jsonb ->> 'model_run_id' AS model_run_id,
-           h.history_id, h.accepted_at, h.finished_at, h.status, h.failure_kind, h.elapsed_ms,
+           h.dbt_status, h.dbt_failures, h.history_id, h.accepted_at, h.finished_at, h.status, h.failure_kind, h.elapsed_ms,
            h.profile_cpu_seconds, h.profile_rows_scanned, h.peak_buffer_memory_bytes, h.peak_temp_dir_bytes,
            h.bytes_spilled, h.bytes_read, h.bytes_written, h.rows_inserted, h.rows_updated, h.rows_deleted,
            CASE WHEN h.placement::jsonb ->> 'engine_memory_limit_bytes' ~ '^[0-9]{{1,18}}$'
@@ -19,6 +19,7 @@ WITH statements AS (
     FROM {members} {enrichment} {wait}
 )
 SELECT namespace_id, owner_principal_id, owner_principal_name, invocation_id, model_id, model_run_id,
+       COALESCE(MAX(dbt_status),'unknown') AS dbt_status, MAX(dbt_failures) AS dbt_failures,
        BOOL_AND(sql_visible) AS sql_visible, COUNT(*)::bigint AS statement_count,
        MIN(accepted_at) AS started_at,
        CASE WHEN COUNT(finished_at)=COUNT(*) THEN MAX(finished_at) END AS finished_at,

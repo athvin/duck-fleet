@@ -1747,6 +1747,22 @@
           "description": "Number of retained statements belonging to this dbt node execution."
         },
         {
+          "name": "dbt_status",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Sql",
+          "units": null,
+          "description": "Final status reported by dbt, or unknown for an unreported execution."
+        },
+        {
+          "name": "dbt_failures",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Sql",
+          "units": "rows",
+          "description": "Failure count reported by dbt. NULL when no count was supplied."
+        },
+        {
           "name": "started_at",
           "type": "TIMESTAMPTZ",
           "nullable": false,

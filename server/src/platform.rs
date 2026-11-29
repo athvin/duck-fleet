@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{credentials, metering, pricing::RateCard, requests};
 
-pub(crate) const SCHEMA_VERSION: i32 = 19;
+pub(crate) const SCHEMA_VERSION: i32 = 20;
 const MIGRATION_LOCK: i64 = 4_283_121;
 const POLL: Duration = Duration::from_millis(250);
 const MAINTENANCE_TICK: Duration = Duration::from_secs(60);
@@ -469,6 +469,15 @@ fn migrate_with_roles(
         )?;
         transaction.execute(
             "INSERT INTO platform_schema_migrations(version,name) VALUES(19,'client-gateway-software')", &[],
+        )?;
+    }
+    if current.is_none() || current.is_some_and(|v| v < 20) {
+        transaction.batch_execute(
+            "ALTER TABLE query_history ADD COLUMN dbt_status TEXT, ADD COLUMN dbt_failures BIGINT",
+        )?;
+        transaction.execute(
+            "INSERT INTO platform_schema_migrations(version,name) VALUES(20,'dbt-node-results')",
+            &[],
         )?;
     }
     if let Some(roles) = roles {

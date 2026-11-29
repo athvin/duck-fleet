@@ -886,7 +886,7 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     let engine_spend: i64 = admin
         .query_one("SELECT spent_micro_usd FROM budget", &[])?
         .get(0);
-    model_run_storage::check(admin, &mut gateway, schema, &alice_access, &bob_access)?;
+    model_run_storage::check(admin, &mut gateway, schema, &alice, &bob)?;
     group_storage::check(&mut gateway, &alice_access.actor, &bob_access.actor)?;
     compute_history_checks(
         admin,

@@ -217,6 +217,29 @@ successful rollback cannot hide an earlier error. This status describes the
 SQL statements. The DuckDB memory limit is available on newly started workers.
 Use `DESCRIBE model_runs` for the column names and units.
 
+A reporting dbt client sends its finalized node verdict and optional failure
+count after execution. `dbt_status` and `dbt_failures` follow the SQL-read
+scope of the node ID. A data test may have successful SQL and a dbt verdict of
+`warn` or `fail`. An older or interrupted client leaves `dbt_status` as
+`unknown` and its failure count as NULL. The verdict expires with its statement
+history.
+
+```sh
+duckfleet history --invocation-id "$invocation" --dbt-status fail,warn
+```
+
+The filter returns one row per matching execution. Its default window is the
+last 31 days. Supply both `--from` and `--to` as UTC timestamps to narrow the
+window or read an earlier retained invocation.
+
+The authenticated endpoint `POST /v1/dbt/results` accepts an `invocation_id`
+and up to 100 `results`, each containing `model_id`, `model_run_id`, `status`
+and an optional nonnegative `failures` count. A report only matches retained
+history with the same namespace, owner and execution identifiers. The response
+contains the count of distinct matched executions. Identical replays preserve
+the original verdict. A conflicting verdict rejects the batch atomically.
+
+
 ## Isolated compute history
 
 Every authorized isolated pod request gets one row, even if it never executes a
