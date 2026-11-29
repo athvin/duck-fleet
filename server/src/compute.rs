@@ -328,7 +328,7 @@ impl EngineLimits {
 }
 
 /// Renders a byte count as the binary quantity Kubernetes and Docker use.
-fn quantity(bytes: u64) -> String {
+pub(crate) fn quantity(bytes: u64) -> String {
     if bytes.is_multiple_of(GIB) {
         format!("{}Gi", bytes / GIB)
     } else if bytes.is_multiple_of(MIB) {

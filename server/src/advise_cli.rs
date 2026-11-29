@@ -210,6 +210,8 @@ pub fn advise(subject: Value, records: &[Value], thresholds: &Thresholds) -> Val
 #[derive(Clone, Debug)]
 struct Observation {
     query_id: String,
+    session_id: Option<String>,
+    pod_wait_ms: Option<u64>,
     exhausted: Option<&'static str>,
     mode: String,
     pool: Option<String>,
@@ -285,6 +287,8 @@ impl Observation {
                 }
             });
         Ok(Observation {
+            session_id: record["session_id"].as_str().map(str::to_owned),
+            pod_wait_ms: record["session_pod_ready_wait_ms"].as_u64(),
             exhausted,
             query_id: record["query_id"].as_str().unwrap_or_default().to_owned(),
             pool: resolved["pool"].as_str().map(str::to_owned),
@@ -339,6 +343,22 @@ fn assess(group: &[Observation], thresholds: &Thresholds, mixed: bool) -> Value 
     let queue = median(group.iter().map(|o| o.queue_ms).collect());
     let preparation = median(group.iter().map(|o| o.preparation_ms).collect());
     let engine = median(group.iter().map(|o| o.engine_ms).collect());
+    // The same physical wait is repeated on every statement. Count it once per
+    // sampled session before comparing it with that session's statement time.
+    let waits: Option<std::collections::BTreeMap<_, _>> = group
+        .iter()
+        .map(|o| Some((o.session_id.as_deref()?, o.pod_wait_ms?)))
+        .collect();
+    let pod_wait = waits
+        .as_ref()
+        .map(|w| w.values().map(|v| *v as f64).sum::<f64>());
+    let statement_time = group
+        .iter()
+        .map(|o| o.queue_ms + o.preparation_ms + o.engine_ms)
+        .sum::<f64>();
+    let startup_share = pod_wait
+        .filter(|ms| *ms > 0.0)
+        .map(|ms| ms / (ms + statement_time));
     let total = queue + preparation + engine;
     let variation =
         coefficient_of_variation(&group.iter().map(|o| o.engine_ms).collect::<Vec<_>>());
@@ -422,6 +442,19 @@ fn assess(group: &[Observation], thresholds: &Thresholds, mixed: bool) -> Value 
         (kind,format!("the engine exhausted temp disk in {disk_failures} sample(s) and memory in {memory_failures} sample(s) at this allocation"),
          format!("increase the explicit {resource} allocation and rerun the node with the same input"),
          "a larger allocation can increase reserved cost and requires an authorized, placeable size".to_owned())
+    } else if let Some(share) =
+        startup_share.filter(|s| first.mode == "isolated" && *s >= thresholds.startup_share)
+    {
+        (
+            "isolated_startup_dominated",
+            format!(
+                "One-time pod waits accounted for {:.0}% of sampled session time ({:.0} ms across distinct sessions).",
+                share * 100.0,
+                pod_wait.unwrap_or_default()
+            ),
+            "try a named persistent pool for repeated runs and compare caller time".to_owned(),
+            "a persistent worker keeps its allocation between runs".to_owned(),
+        )
     } else if share(queue) >= thresholds.queue_share {
         (
             "investigate_queueing",
@@ -431,18 +464,6 @@ fn assess(group: &[Observation], thresholds: &Thresholds, mixed: bool) -> Value 
             ),
             "inspect pool capacity and concurrent work (`duckfleet pools`, `duckfleet history`), or run at a quieter time, before changing resources".to_owned(),
             "adding pool capacity uses more standing compute; resizing this query would not help".to_owned(),
-        )
-    } else if first.mode == "isolated" && share(preparation) >= thresholds.startup_share {
-        (
-            "isolated_startup_dominated",
-            format!(
-                "isolated startup is {:.0}% of observed time ({preparation:.0} ms) while SQL execution took {engine:.0} ms",
-                share(preparation) * 100.0
-            ),
-            "for repeated short runs, try a persistent pool explicitly and compare total time"
-                .to_owned(),
-            "a persistent pool avoids cold start but keeps capacity running between runs"
-                .to_owned(),
         )
     } else if profiled.is_empty() {
         (
@@ -530,7 +551,10 @@ fn assess(group: &[Observation], thresholds: &Thresholds, mixed: bool) -> Value 
         "phases_ms": {
             "queue": queue,
             "preparation": preparation,
-            "preparation_includes_isolated_startup": first.mode == "isolated",
+            "preparation_includes_isolated_startup": false,
+            "total_distinct_session_pod_wait": pod_wait,
+            "observed_pod_sessions": waits.as_ref().map(|w|w.len()),
+            "session_pod_wait_share": startup_share,
             "engine": engine,
             "delivery": Value::Null,
         },
@@ -610,6 +634,12 @@ fn render(report: &Value) -> String {
                 p["preparation"].as_f64().unwrap_or_default(),
                 p["engine"].as_f64().unwrap_or_default()
             ));
+            if let Some(ms) = p["total_distinct_session_pod_wait"].as_f64() {
+                out.push_str(&format!(
+                    "  Pods waited {ms:.0} ms across {} distinct sessions.\n",
+                    p["observed_pod_sessions"]
+                ));
+            }
             out.push_str(&format!("  evidence: {}\n", group["evidence"]));
         }
         out.push_str(&format!(
@@ -775,13 +805,28 @@ mod tests {
 
     #[test]
     fn isolated_cold_start_is_reported_separately_from_sql() {
-        let records = vec![record("isolated", 10, 40_000, 800, Some(0.7)); 3];
+        let mut row = record("isolated", 10, 5, 800, Some(0.7));
+        row["session_id"] = json!("same-session");
+        row["session_pod_ready_wait_ms"] = json!(40_000_u64);
+        let records = vec![row.clone(); 3];
         let report = advise(json!({}), &records, &Thresholds::default());
         assert_eq!(kind(&report), ("isolated_startup_dominated", "supported"));
         assert_eq!(
-            report["groups"][0]["phases_ms"]["preparation_includes_isolated_startup"],
-            true
+            report["groups"][0]["phases_ms"]["total_distinct_session_pod_wait"],
+            40_000.0
         );
+        assert_eq!(
+            report["groups"][0]["phases_ms"]["preparation_includes_isolated_startup"],
+            false
+        );
+    }
+
+    #[test]
+    fn isolated_statement_preparation_alone_cannot_establish_a_pod_wait() {
+        let records = vec![record("isolated", 10, 40_000, 800, Some(0.7)); 3];
+        let report = advise(json!({}), &records, &Thresholds::default());
+        assert_ne!(kind(&report).0, "isolated_startup_dominated");
+        assert!(report["groups"][0]["phases_ms"]["total_distinct_session_pod_wait"].is_null());
     }
 
     #[test]

@@ -225,6 +225,31 @@ For these older rows, readiness and retirement describe the worker process. Pod
 allocation times and node facts were never recorded. Both sources follow the
 configured history retention period and immutable principal ownership rules.
 
+### Pod wait on statement rows
+
+Each isolated statement repeats its session's `session_capacity_wait_ms`
+(request to scheduling) and `session_pod_startup_ms` (scheduling to Ready).
+`session_pod_ready_wait_ms` spans request to Ready and is also available for
+retained worker lifecycles with both endpoint timestamps. The older worker
+source lacks the scheduling split. `session_node_newly_added` follows the
+node-registration observation in compute history. A later member reusing
+an already allocated pod has zero physical provisioning wait and a warm node.
+Persistent rows have NULL in all four fields.
+
+**Count the pod wait once per session.** Group isolated statements by session,
+take the maximum of their repeated pod wait, and sum their engine durations.
+The resulting session subtotal covers observed provisioning and engine time.
+A caller can also spend time in dbt, opening its worker connection, between
+statements, and receiving results.
+
+```sql
+SELECT session_id, MAX(session_pod_ready_wait_ms) AS pod_wait_ms,
+       SUM(engine_elapsed_ms) AS engine_ms
+FROM duckfleet_system.query_history
+WHERE accepted_at >= $1 AND accepted_at < $2 AND invocation_id = $3
+GROUP BY session_id ORDER BY session_id;
+```
+
 ### Historical 16-model qualification
 
 The er-dev invocation `01a225c8-e953-7090-85bf-9ae6a4b3ef16` ran on
@@ -359,6 +384,22 @@ Resource failures use `out_of_memory` or `out_of_temp_disk` as their
 kind identifies that temp-disk limit. Parser and binder failures keep
 `sql_error`. Use `duckfleet history --failure-kind out_of_temp_disk` to find
 individual queries.
+
+An interactive resource failure reports the session CPU, memory and disk. The
+response includes the engine's measured usage and limit when available, or the
+recorded profile peak. For the demo sort with a 1Gi disk, DuckDB reported
+511.9 MiB used out of its 512.0 MiB spill allowance. With a sufficient grant,
+the dbt response suggests setting `meta.platform.disk` to `2Gi`. Members of a
+shared compute group change the group's declared size. A pgwire client can
+open a new connection with `PGOPTIONS='-c duckfleet.cpu=1 -c duckfleet.memory=1Gi -c duckfleet.disk=2Gi'`.
+
+The example doubles the exhausted dimension and keeps the other dimensions.
+The worker checks the current principal's isolated grants and the configured
+cluster CPU and memory ceilings. Set `DUCKFLEET_ISOLATED_MAX_CPU` and
+`DUCKFLEET_ISOLATED_MAX_MEMORY` consistently on gateways and workers in a
+custom deployment. The Helm chart distributes these values from
+`isolatedCompute.maxCpu` and `isolatedCompute.maxMemory`. The original
+scrubbed engine text remains in the authorized query detail for support.
 
 ```sql
 SELECT date_trunc('day', accepted_at) AS day, failure_kind, count(*) AS failures FROM duckfleet_system.query_history WHERE accepted_at >= $1 AND accepted_at < $2 AND failure_kind IS NOT NULL GROUP BY date_trunc('day', accepted_at), failure_kind ORDER BY day, failure_kind

@@ -51,6 +51,7 @@ mod queue_service;
 mod requests;
 mod secrets;
 mod shell;
+mod sizing_diagnostic;
 mod snapshot_cli;
 mod sql_limits;
 mod system_admission;

@@ -225,6 +225,7 @@ fn complete(client: &mut Client, s: &SessionRegistration, actor: &Identity) -> R
     Ok(id)
 }
 fn compute_history_checks(
+    admin: &mut Client,
     gateway: &mut Client,
     schema: &str,
     alice: &authz::MetadataAccess,
@@ -418,6 +419,74 @@ fn compute_history_checks(
     anyhow::ensure!(
         joined.get::<_, &str>(0) == pod && joined.get::<_, &str>(1) == query.to_string()
     );
+    admin.execute(
+        "UPDATE compute_history SET requested_at=started_at-interval '3 seconds' WHERE pod_name=$1",
+        &[&pod],
+    )?;
+    let insert_statement = |admin: &mut Client,
+                            scope: &str,
+                            owner: &authz::Actor,
+                            span: &str|
+     -> Result<String> {
+        let id = Uuid::new_v4().to_string();
+        admin.execute("INSERT INTO query_history(query_id,session_id,sql,context,status,principal,namespace_id,owner_principal_id,worker_id,open_span_id,pool_scope,accepted_at)
+            VALUES ($1,$2,'SELECT 1','{}','succeeded',$3,$4,$5,$6,$7,$8,clock_timestamp())",
+            &[&id,&session.session_id.to_string(),&owner.principal,&owner.namespace_id,&owner.principal_id,&pod,&span,&scope])?;
+        Ok(id)
+    };
+    let regular = insert_statement(admin, "isolated", &alice.actor, &span)?;
+    let metrics = [
+        ColumnId::RequestId,
+        ColumnId::SessionCapacityWaitMs,
+        ColumnId::SessionPodStartupMs,
+        ColumnId::SessionPodReadyWaitMs,
+        ColumnId::SessionNodeNewlyAdded,
+    ];
+    let found = source(
+        gateway,
+        schema,
+        alice,
+        Relation::History,
+        std::slice::from_ref(&regular),
+        &metrics,
+    )?;
+    anyhow::ensure!(
+        found.len() == 1
+            && found[0].get::<_, i64>("session_capacity_wait_ms") == 3000
+            && found[0].get::<_, i64>("session_pod_startup_ms") == 8000
+            && found[0].get::<_, i64>("session_pod_ready_wait_ms") == 11000
+            && !found[0].get::<_, bool>("session_node_newly_added")
+    );
+    let mut tx = gateway.transaction()?;
+    let detail = api(history::detail_in(
+        &mut tx,
+        alice,
+        Uuid::parse_str(&regular)?,
+    ))?;
+    tx.commit()?;
+    anyhow::ensure!(
+        detail["session_pod_ready_wait_ms"] == 11000 && detail["session_node_newly_added"] == false
+    );
+    for omitted in [
+        insert_statement(admin, "persistent:small", &alice.actor, &span)?,
+        insert_statement(admin, "isolated", &bob.actor, &span)?,
+    ] {
+        let rows = source(
+            gateway,
+            schema,
+            alice,
+            Relation::History,
+            &[omitted],
+            &metrics,
+        )?;
+        anyhow::ensure!(
+            rows.len() == 1
+                && rows[0]
+                    .get::<_, Option<i64>>("session_pod_ready_wait_ms")
+                    .is_none(),
+            "persistent or mismatched ownership disclosed an isolated wait"
+        );
+    }
     println!(
         "PASS: isolated pod lifecycle capture, pre-admission refusal, scoped history and session join"
     );
@@ -723,6 +792,36 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     let direct_access = access(&mut gateway, &direct)?;
     let bob_access = access(&mut gateway, &bob)?;
     let mut tx = gateway.transaction()?;
+    let sizing = crate::sizing_diagnostic::Session {
+        size: crate::compute::Resources::parse("1", "1Gi", "1Gi").map_err(anyhow::Error::msg)?,
+        persistent: false,
+        dbt: true,
+        grouped: false,
+        protocol: crate::query::Protocol::Http,
+        ceiling: crate::isolated::Ceiling::default(),
+    };
+    let admin_access = api(authz::resolve_in(&mut tx, &Identity::bootstrap()))?;
+    let viewer = api(authz::resolve_in(&mut tx, &alice))?;
+    let response = sizing
+        .message(
+            crate::failure::OUT_OF_TEMP_DISK,
+            message,
+            &admin_access,
+            "{}",
+        )
+        .context("missing temp disk guidance")?;
+    anyhow::ensure!(
+        response.contains("1 CPU, 1Gi memory, 1Gi disk")
+            && response.contains("511.9 MiB used of 512.0 MiB")
+            && response.contains("meta.platform.disk to 2Gi")
+            && response.lines().count() <= 6
+            && !response.contains("max_temp_directory_size"),
+        "undersized dbt model received incorrect guidance"
+    );
+    let response = sizing
+        .message(crate::failure::OUT_OF_TEMP_DISK, message, &viewer, "{}")
+        .context("missing grant guidance")?;
+    anyhow::ensure!(response.contains("No isolated compute grant") && !response.contains("to 2Gi"));
     let foreign_failure = api(history::detail_in(
         &mut tx,
         &alice_access,
@@ -760,6 +859,7 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
         .get(0);
     group_storage::check(&mut gateway, &alice_access.actor, &bob_access.actor)?;
     compute_history_checks(
+        admin,
         &mut gateway,
         schema,
         &alice_access,

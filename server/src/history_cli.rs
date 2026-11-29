@@ -96,7 +96,7 @@ pub(crate) fn list_path(
 
 fn print_history_table(rows: &[Value], next: Option<i64>) {
     println!(
-        "query_id  status  worker  pool  elapsed_ms  rows  bytes_spilled  profile  principal  failure_kind"
+        "query_id  status  worker  pool  elapsed_ms  pod_ready_wait_ms  rows  bytes_spilled  profile  principal  failure_kind"
     );
     for row in rows {
         let text = |name: &str| row[name].as_str().unwrap_or("unknown");
@@ -108,12 +108,13 @@ fn print_history_table(rows: &[Value], next: Option<i64>) {
         };
         let pool = row["placement"]["pool"].as_str().unwrap_or("unknown");
         println!(
-            "{}  {}  {}  {}  {}  {}  {}  {}  {}  {}",
+            "{}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}",
             text("query_id"),
             text("status"),
             text("worker_id"),
             pool,
             number("elapsed_ms"),
+            number("session_pod_ready_wait_ms"),
             number("result_rows"),
             number("bytes_spilled"),
             text("profile_status"),
@@ -221,6 +222,21 @@ fn render_summary(detail: &Value) -> String {
         .map(|value| value.to_string())
         .or_else(|| detail["elapsed_ms"].as_i64().map(|value| value.to_string()))
         .unwrap_or_else(|| "unknown".into());
+    if detail["session_pod_ready_wait_ms"].is_number() {
+        for name in [
+            "session_capacity_wait_ms",
+            "session_pod_startup_ms",
+            "session_pod_ready_wait_ms",
+            "session_node_newly_added",
+        ] {
+            let value = if detail[name].is_null() {
+                "unknown".to_owned()
+            } else {
+                detail[name].to_string()
+            };
+            output.push_str(&format!("{name}: {value}\n"));
+        }
+    }
     output.push_str(&format!("total_observed_ms: {total}\n"));
     output.push_str("delivery_ms: unknown\n");
     output.push_str("client_observed_total_ms: unknown\n");

@@ -23,7 +23,7 @@ pub(super) async fn run(ctx: &Ctx) -> Result<()> {
     let mut setup = ctx
         .open_named(
             "fan accounting fixture",
-            Some(json!({"cpu":3,"memory":"8Gi","disk":"2Gi"})),
+            Some(json!({"cpu":3,"memory":"4Gi","disk":"2Gi"})),
         )
         .await?;
     sql(&setup, &format!("CREATE SCHEMA {schema}")).await?;

@@ -219,6 +219,15 @@ credentials, are sent to the gateway for the same runtime overlap validation. */
 {{- end -}}
 {{- end -}}
 
+{{- define "duckfleet.isolatedCeilingEnv" -}}
+{{- if .Values.isolatedCompute.maxCpu }}
+- {name: DUCKFLEET_ISOLATED_MAX_CPU, value: {{ .Values.isolatedCompute.maxCpu | quote }}}
+{{- end }}
+{{- if .Values.isolatedCompute.maxMemory }}
+- {name: DUCKFLEET_ISOLATED_MAX_MEMORY, value: {{ .Values.isolatedCompute.maxMemory | quote }}}
+{{- end }}
+{{- end -}}
+
 {{- define "duckfleet.workerEnv" -}}
 {{- $ := .root -}}
 {{- $authority := .authority | default "writer" -}}
@@ -226,6 +235,9 @@ credentials, are sent to the gateway for the same runtime overlap validation. */
 {{- fail "catalogWaitSeconds + platformWaitSeconds must fit the 600-second startup probe budget" -}}
 {{- end -}}
 - {name: DUCKFLEET_WORKER_ID, value: {{ .id | quote }}}
+{{- if $.Values.isolatedCompute.enabled }}
+{{- include "duckfleet.isolatedCeilingEnv" $ | nindent 0 }}
+{{- end }}
 - {name: DUCKFLEET_AUTHORITY, value: {{ $authority | quote }}}
 {{- if hasKey . "pool" }}
 - {name: DUCKFLEET_POOL, value: {{ .pool | quote }}}
