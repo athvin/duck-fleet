@@ -98,3 +98,17 @@ cell passed the absolute limit. The warm p95 with zero extra snapshots rose
 from 257 to 576 ms across the two hosts, exceeding the 250 ms growth threshold.
 PostgreSQL calls stayed at 14. The workflow now runs both sizes on each host in
 opposite order so the growth check compares the same machine. [Rust harness measurements](https://github.com/athvin/duck-fleet/actions/runs/46250195605)
+
+The crossover repeated each table-count comparison within one runner. Both hosts
+met the 1,500 ms cold and 750 ms warm listing targets. Adding 256 unrelated
+relations changed warm p95 by at most +199 ms, below the 250 ms growth limit.
+The largest increase from adding 64 snapshots within a table-count arm was
+84 ms. Each baseline listing made 16 PostgreSQL calls cold and 14 warm. Each
+cell contains ten listings at each temperature. [Paired measurements](https://github.com/athvin/duck-fleet/actions/runs/46252867263) · [All crossover stages](crossover.csv)
+
+| Host order | Extra snapshots | Warm p95 at 0 unrelated | Warm p95 at 256 unrelated | Change |
+| --- | ---: | ---: | ---: | ---: |
+| 0 then 256 | 0 | 361 ms | 264 ms | −98 ms |
+| 0 then 256 | 64 | 266 ms | 217 ms | −49 ms |
+| 256 then 0 | 0 | 235 ms | 434 ms | +199 ms |
+| 256 then 0 | 64 | 320 ms | 230 ms | −90 ms |
