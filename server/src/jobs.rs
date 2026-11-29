@@ -95,7 +95,7 @@ pub(crate) enum BindingFailure {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum SqlCompletion {
     Succeeded,
-    Failed,
+    Failed(Option<crate::engine_diagnostic::Diagnostic>),
 }
 pub(crate) enum ResultDisposition {
     Ready(crate::job_artifacts::VerifiedManifest),
@@ -739,8 +739,12 @@ pub(crate) fn mark_sql_complete(
     );
     let complete = match completion {
         SqlCompletion::Succeeded => "succeeded",
-        SqlCompletion::Failed => "failed",
+        SqlCompletion::Failed(_) => "failed",
     };
+    if let SqlCompletion::Failed(Some(d)) = completion {
+        tx.execute("UPDATE query_jobs SET engine_failure_kind=COALESCE(engine_failure_kind,$2) WHERE request_id=$1", &[&token.request_id.to_string(),&d.failure.kind])?;
+        tx.execute("UPDATE query_history SET engine_error_class=COALESCE(engine_error_class,$2) WHERE query_id=$1",&[&token.request_id.to_string(),&d.class])?;
+    }
     let old = r.get::<_, &str>(6);
     anyhow::ensure!(
         old == "pending" || old == complete,
@@ -759,7 +763,7 @@ pub(crate) fn finish_in(
     result: ResultDisposition,
 ) -> Result<bool> {
     let id = finish.request_id.to_string();
-    let j=tx.query_one("SELECT j.sql_completion,j.occupied_checkpoint_ms,j.artifact_generation,r.state FROM query_jobs j JOIN requests r USING(request_id) WHERE request_id=$1 FOR UPDATE OF j",&[&id])?;
+    let j=tx.query_one("SELECT j.sql_completion,j.occupied_checkpoint_ms,j.artifact_generation,r.state,j.engine_failure_kind FROM query_jobs j JOIN requests r USING(request_id) WHERE request_id=$1 FOR UPDATE OF j",&[&id])?;
     if j.get::<_, &str>(3) == "terminal" {
         return Ok(false);
     }
@@ -790,7 +794,15 @@ pub(crate) fn finish_in(
         failure: if known {
             None
         } else if known_failure {
-            Some(failure::SQL_ERROR)
+            j.get::<_, Option<&str>>(4)
+                .and_then(failure::by_kind)
+                .or(finish.failure.filter(|f| {
+                    *f == failure::SQL_ERROR
+                        || *f == failure::CONFLICT
+                        || *f == failure::OUT_OF_MEMORY
+                        || *f == failure::OUT_OF_TEMP_DISK
+                }))
+                .or(Some(failure::SQL_ERROR))
         } else {
             finish.failure
         },

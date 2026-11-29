@@ -347,3 +347,28 @@ member's dbt node, session, tags, open time and close time. Query history has
 one row per member statement, with its worker ID and group name. The group's
 compute row supplies its one reserved-time charge. Member statements continue
 to contribute their individual engine-time charges.
+
+
+### Engine failures
+
+`query_history.engine_error_class` exposes the DuckDB error category to readers
+who can see the row. The error message stays under the SQL-text permission.
+Resource failures use `out_of_memory` or `out_of_temp_disk` as their
+`failure_kind`. Both have `retry_safe = false`. DuckDB can report the
+`out_of_memory` class when spilling exhausts its temp directory. The failure
+kind identifies that temp-disk limit. Parser and binder failures keep
+`sql_error`. Use `duckfleet history --failure-kind out_of_temp_disk` to find
+individual queries.
+
+```sql
+SELECT date_trunc('day', accepted_at) AS day, failure_kind, count(*) AS failures FROM duckfleet_system.query_history WHERE accepted_at >= $1 AND accepted_at < $2 AND failure_kind IS NOT NULL GROUP BY date_trunc('day', accepted_at), failure_kind ORDER BY day, failure_kind
+```
+
+Day boundaries are UTC. Recognized classes include `parser`, `binder`,
+`catalog`, `constraint`, `transaction`, `transaction_conflict`, `io`,
+`out_of_memory`, `interrupted`, `conversion`, `out_of_range`, `invalid_input`,
+`invalid_configuration`, `permission`, `dependency`, `serialization`,
+`internal`, `http`, `connection`, `syntax`, `invalid_type`, `type_mismatch`,
+`invalid_column`, `parameter_not_resolved`, `not_implemented`, `not_supported`,
+`fatal`, `sequence` and `settings`. An unrecognized SQL error returns `other`.
+An operation with no recorded engine error can have a null class.

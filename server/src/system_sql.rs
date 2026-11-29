@@ -149,6 +149,7 @@ enum Kind {
     Value(Constant),
     Compare(Compare, Id, Id),
     TagValue(Id, Id),
+    UtcDay(Id),
     And(Id, Id),
     Or(Id, Id),
     Not(Id),
@@ -552,6 +553,9 @@ impl<'a> Compiler<'a> {
             Expr::Function(f) => {
                 let names = object_name(&f.name).ok()?;
                 let name = names.first()?;
+                if name == "date_trunc" {
+                    return Some(SystemType::TimestampUtc);
+                }
                 if name == "count" {
                     return Some(SystemType::Int64);
                 }
@@ -727,6 +731,9 @@ impl<'a> Compiler<'a> {
                     nullable,
                 })?
             }
+            Expr::Function(f) if object_name(&f.name)?.as_slice() == ["date_trunc"] => {
+                self.utc_day(f)?
+            }
             Expr::Function(f) if aggregates => self.aggregate(f)?,
             _ => {
                 return Err(unsupported(
@@ -784,6 +791,39 @@ impl<'a> Compiler<'a> {
         } else {
             Err(ApiError::bad("comparison operands have incompatible types"))
         }
+    }
+    fn utc_day(&mut self, f: &ast::Function) -> Result<Id, ApiError> {
+        let FunctionArguments::List(args) = &f.args else {
+            return Err(unsupported("DATE_TRUNC requires a unit and timestamp"));
+        };
+        if f.uses_odbc_syntax
+            || !matches!(f.parameters, FunctionArguments::None)
+            || !f.within_group.is_empty()
+            || f.filter.is_some()
+            || f.null_treatment.is_some()
+            || f.over.is_some()
+            || args.duplicate_treatment.is_some()
+            || !args.clauses.is_empty()
+        {
+            return Err(unsupported("DATE_TRUNC modifiers are unsupported"));
+        }
+        let [
+            FunctionArg::Unnamed(FunctionArgExpr::Expr(Expr::Value(unit))),
+            FunctionArg::Unnamed(FunctionArgExpr::Expr(timestamp)),
+        ] = args.args.as_slice()
+        else {
+            return Err(unsupported("DATE_TRUNC requires 'day' and a timestamp"));
+        };
+        if !matches!(&unit.value,ast::Value::SingleQuotedString(s) if s.eq_ignore_ascii_case("day"))
+        {
+            return Err(unsupported("only the UTC day unit is supported"));
+        }
+        let value = self.expression(timestamp, Some(SystemType::TimestampUtc), false)?;
+        self.push(Node {
+            kind: Kind::UtcDay(value),
+            ty: scalar(SystemType::TimestampUtc),
+            nullable: self.plan.nodes[value].nullable,
+        })
     }
     fn aggregate(&mut self, f: &ast::Function) -> Result<Id, ApiError> {
         if f.uses_odbc_syntax
@@ -886,7 +926,7 @@ impl<'a> Compiler<'a> {
                 | Kind::Or(a, b) => {
                     pending.extend([a, b]);
                 }
-                Kind::Not(a) | Kind::IsNull(a, _) => pending.push(a),
+                Kind::UtcDay(a) | Kind::Not(a) | Kind::IsNull(a, _) => pending.push(a),
                 Kind::In(a, values, _) => {
                     pending.push(a);
                     pending.extend(values);
@@ -1009,7 +1049,7 @@ impl<'a> Compiler<'a> {
             Kind::TagValue(a, b) | Kind::Compare(_, a, b) | Kind::And(a, b) | Kind::Or(a, b) => {
                 self.grouped(*a) && self.grouped(*b)
             }
-            Kind::Not(a) | Kind::IsNull(a, _) => self.grouped(*a),
+            Kind::UtcDay(a) | Kind::Not(a) | Kind::IsNull(a, _) => self.grouped(*a),
             Kind::In(a, v, _) => self.grouped(*a) && v.iter().all(|i| self.grouped(*i)),
         }
     }
@@ -1484,6 +1524,10 @@ fn expression_sql(
                 }
             )
         }
+        Kind::UtcDay(e) => format!(
+            "date_trunc('day', {}, 'UTC')",
+            expression_sql(plan, *e, bindings, cache)
+        ),
         Kind::Not(e) => format!("(NOT {})", expression_sql(plan, *e, bindings, cache)),
         Kind::IsNull(e, negated) => format!(
             "({} IS {}NULL)",

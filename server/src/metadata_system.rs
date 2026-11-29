@@ -68,6 +68,7 @@ pub(crate) enum ColumnId {
     Status,
     Outcome,
     FailureKind,
+    EngineErrorClass,
     RetrySafe,
     AcceptedAt,
     QueuedAt,
@@ -448,6 +449,15 @@ impl ColumnId {
                 sensitivity: Sensitivity::Metadata,
                 units: None,
                 description: "Known nonexecution, statement result, or unknown outcome; not transaction commit proof.",
+            },
+            Self::EngineErrorClass => ColumnDef {
+                id: self,
+                name: "engine_error_class",
+                ty: SystemType::Utf8,
+                nullable: true,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Stable DuckDB error category without query text or identifiers.",
             },
             Self::FailureKind => ColumnDef {
                 id: self,
@@ -1084,6 +1094,7 @@ static RELATIONS: &[RelationDef] = &[
             Status,
             Outcome,
             FailureKind,
+            EngineErrorClass,
             RetrySafe,
             AcceptedAt,
             QueuedAt,
@@ -1879,7 +1890,11 @@ fn json_fields(ids: &[ColumnId], alias: &'static str, sql_visible: &str) -> Vec<
 pub(crate) fn history_capture_json(sql_visible: &str) -> String {
     let mut fields = json_fields(DIMENSIONS, "d", sql_visible);
     fields.extend(json_fields(PROFILE_COLUMNS, "h", sql_visible));
-    fields.extend(json_fields(&[ColumnId::Tags], "h", sql_visible));
+    fields.extend(json_fields(
+        &[ColumnId::Tags, ColumnId::EngineErrorClass],
+        "h",
+        sql_visible,
+    ));
     format!("jsonb_build_object({})::text", fields.join(","))
 }
 pub(crate) fn usage_capture_json(sql_visible: &str) -> String {

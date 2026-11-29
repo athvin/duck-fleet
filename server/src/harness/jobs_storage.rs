@@ -598,7 +598,7 @@ fn recovery(
                     if *mode == "completed" {
                         jobs::SqlCompletion::Succeeded
                     } else {
-                        jobs::SqlCompletion::Failed
+                        jobs::SqlCompletion::Failed(None)
                     },
                     1000,
                 )?;

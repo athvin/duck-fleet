@@ -53,6 +53,7 @@ spec:
             limits: {cpu: 500m, memory: 256Mi}
           env:
             - {name: DUCKFLEET_ROLE, value: gateway}
+            - {name: DUCKFLEET_HIGH_AVAILABILITY, value: {{ .Values.highAvailability.enabled | quote }}}
             - {name: DUCKFLEET_NAMESPACE, value: {{ .Release.Namespace | quote }}}
             - {name: DUCKFLEET_GATEWAY_MAX_SESSIONS, value: {{ .Values.gatewayMaxSessions | quote }}}
             - {name: DUCKFLEET_ADMISSION_LIMITS_JSON, value: {{ include "duckfleet.admissionConfig" . | quote }}}

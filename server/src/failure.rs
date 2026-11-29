@@ -28,6 +28,15 @@ pub(crate) const SQL_ERROR: Failure = Failure {
     http: StatusCode::BAD_REQUEST,
 };
 
+pub(crate) const OUT_OF_MEMORY: Failure = Failure {
+    kind: "out_of_memory",
+    ..SQL_ERROR
+};
+pub(crate) const OUT_OF_TEMP_DISK: Failure = Failure {
+    kind: "out_of_temp_disk",
+    ..SQL_ERROR
+};
+
 /// A DuckLake commit that lost to a transaction that committed first. The loser's
 /// transaction is already gone, so the whole transaction can be replayed from
 /// `BEGIN`. The engine leaves no transaction open; a `ROLLBACK` here fails.
@@ -359,7 +368,8 @@ pub(crate) fn classify(error: &str, reason: Option<&str>) -> Failure {
         Some("timed_out") => TIMEOUT,
         Some("canceled") => CANCELED,
         Some("budget_exceeded") => BUDGET_EXCEEDED,
-        _ if error.contains(CONFLICT_MARKER) => CONFLICT,
+        _ if let Some(diagnostic) = crate::engine_diagnostic::classify(error) => diagnostic.failure,
+        _ if error.starts_with(CONFLICT_MARKER) => CONFLICT,
         _ => SQL_ERROR,
     }
 }
@@ -385,6 +395,8 @@ pub(crate) fn explain(message: String) -> String {
 pub(crate) fn by_kind(kind: &str) -> Option<Failure> {
     [
         SQL_ERROR,
+        OUT_OF_MEMORY,
+        OUT_OF_TEMP_DISK,
         CONFLICT,
         TIMEOUT,
         CANCELED,
@@ -467,7 +479,6 @@ mod tests {
             "Binder Error: Referenced column \"missing_column\" not found",
             "Constraint Error: NOT NULL constraint failed",
             "TransactionContext Error: cannot rollback - no transaction is active",
-            "Out of Memory Error: could not allocate block",
         ] {
             let failure = classify(error, None);
             assert_eq!(failure, SQL_ERROR, "misclassified: {error}");

@@ -539,10 +539,15 @@ fn resource_bounds(
     // Representative history cardinality: a broad bounded request stops at
     // cap+1, while a seven-row window can use a time index without examining
     // the 120,010 unrelated records. No planner flags force this outcome.
-    admin.execute(
-        "INSERT INTO query_history(query_id,session_id,sql,context,status,principal,namespace_id,owner_principal_id,accepted_at) SELECT 'system-window-'||n,'fixture','SELECT 1','{}','succeeded','system-alice',$1,$2,CASE WHEN n<=60010 THEN '2020-01-01T00:00:00Z'::timestamptz ELSE '2019-01-01T00:00:00Z'::timestamptz END FROM generate_series(1,120010) n",
-        &[&alice.actor.namespace_id,&alice.actor.principal_id],
+    // Fill in bounded batches so slow local disks do not consume a query's
+    // ten-second fixture deadline while loading the 120k unrelated rows.
+    for start in (1..=120010_i32).step_by(5000) {
+        let end = (start + 4999).min(120010);
+        admin.execute(
+        "INSERT INTO query_history(query_id,session_id,sql,context,status,principal,namespace_id,owner_principal_id,accepted_at) SELECT 'system-window-'||n,'fixture','SELECT 1','{}','succeeded','system-alice',$1,$2,CASE WHEN n<=60010 THEN '2020-01-01T00:00:00Z'::timestamptz ELSE '2019-01-01T00:00:00Z'::timestamptz END FROM generate_series($3::INT,$4::INT) n",
+        &[&alice.actor.namespace_id,&alice.actor.principal_id,&start,&end],
     )?;
+    }
     admin.execute(
         "INSERT INTO query_history(query_id,session_id,sql,context,status,principal,namespace_id,owner_principal_id,accepted_at) SELECT 'system-narrow-'||n,'fixture','SELECT 1','{}','succeeded','system-alice',$1,$2,'2021-01-01T00:00:00Z'::timestamptz FROM generate_series(1,7) n",
         &[&alice.actor.namespace_id,&alice.actor.principal_id],
@@ -602,6 +607,9 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
         "system":{"peak_buffer_memory":366890417,"peak_temp_dir_size":232000000,"total_bytes_spilled":151257088}});
     admin.execute("INSERT INTO query_history(query_id,session_id,sql,context,status,principal,profile_status,profile,result_rows)
         VALUES ($1,'legacy','SELECT 1','{}','succeeded','direct','captured',$2,1)", &[&retained_id,&retained_profile.to_string()])?;
+    let undersized = Uuid::new_v4().to_string();
+    let message = "Out of Memory Error: failed to offload data block of size 96.0 KiB (511.9 MiB/512.0 MiB used).\nThis limit was set by the 'max_temp_directory_size' setting.";
+    admin.execute("INSERT INTO query_history(query_id,session_id,sql,context,status,principal,error,failure_kind,accepted_at) VALUES ($1,'legacy','private query','{}','failed','direct',$2,'sql_error','1965-01-03T23:59:00Z')",&[&undersized,&message])?;
     let budget: String = admin
         .query_one("SELECT to_jsonb(b)::text FROM budget b", &[])?
         .get(0);
@@ -619,6 +627,16 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
             .get::<_, String>(0)
             == budget,
         "upgrade repriced budget"
+    );
+    let failure = admin.query_one(
+        "SELECT engine_error_class,failure_kind,error FROM query_history WHERE query_id=$1",
+        &[&undersized],
+    )?;
+    anyhow::ensure!(
+        failure.get::<_, &str>(0) == "out_of_memory"
+            && failure.get::<_, &str>(1) == "out_of_temp_disk"
+            && failure.get::<_, &str>(2) == message,
+        "retained spill limit must preserve support detail and classify the resource"
     );
     let retained=admin.query_one("SELECT profile_latency_seconds,profile_rows_returned,profile_rows_scanned,peak_buffer_memory_bytes,peak_temp_dir_bytes,bytes_spilled
         FROM query_history WHERE query_id=$1",&[&retained_id])?;
@@ -704,6 +722,39 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     let bootstrap = access(&mut gateway, &Identity::bootstrap())?;
     let direct_access = access(&mut gateway, &direct)?;
     let bob_access = access(&mut gateway, &bob)?;
+    let mut tx = gateway.transaction()?;
+    let foreign_failure = api(history::detail_in(
+        &mut tx,
+        &alice_access,
+        Uuid::parse_str(&undersized)?,
+    ))?;
+    tx.commit()?;
+    anyhow::ensure!(
+        foreign_failure["engine_error_class"] == "out_of_memory"
+            && foreign_failure["failure_kind"] == "out_of_temp_disk"
+            && foreign_failure["error"].is_null()
+            && foreign_failure["sql"].is_null(),
+        "a history reader must see the failure category while the raw engine text is masked"
+    );
+    let day_sql = "SELECT date_trunc('day',accepted_at) AS day, failure_kind, count(*) AS failures FROM duckfleet_system.query_history WHERE accepted_at >= $1 AND accepted_at < $2 AND failure_kind IS NOT NULL GROUP BY date_trunc('day',accepted_at),failure_kind ORDER BY day,failure_kind";
+    let system_sql::Statement::Select(plan) = api(system_sql::compile(
+        day_sql,
+        &[json!("1965-01-03T00:00:00Z"), json!("1965-01-04T00:00:00Z")],
+        None,
+    ))?
+    else {
+        anyhow::bail!("expected daily failure report");
+    };
+    let day = api(system_sql::render(
+        &plan,
+        &bootstrap,
+        &api(StorageSchema::validated(schema))?,
+    ))?;
+    let reported = gateway.query_one(day.query.sql(), &day.query.params())?;
+    anyhow::ensure!(
+        reported.get::<_, &str>(1) == "out_of_temp_disk" && reported.get::<_, i64>(2) == 1
+    );
+
     let engine_spend: i64 = admin
         .query_one("SELECT spent_micro_usd FROM budget", &[])?
         .get(0);
