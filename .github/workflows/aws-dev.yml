@@ -17,6 +17,11 @@ on:
       - '.github/workflows/**'
   workflow_dispatch:
     inputs:
+      verify_fan_accounting:
+        description: Rebuild the sixteen 3-CPU models and reconcile their isolated reservations
+        required: false
+        default: false
+        type: boolean
       upgrade_legacy_database:
         description: Stop compute and run the one-time bundled PostgreSQL role/ownership upgrade
         required: false
@@ -101,6 +106,7 @@ jobs:
       contents: read
       id-token: write
     env:
+      DUCKFLEET_FAN_ACCOUNTING: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_fan_accounting }}
       DUCKFLEET_UPGRADE_LEGACY_DATABASE: ${{ github.event_name == 'workflow_dispatch' && inputs.upgrade_legacy_database }}
     outputs:
       deployment_started: ${{ steps.start.outputs.deployment_started }}
@@ -130,7 +136,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: duckfleet-aws-evidence
-          path: artifacts/aws/evidence.json
+          path: |
+            artifacts/aws/evidence.json
+            artifacts/aws/fan-accounting.json
           if-no-files-found: error
           retention-days: 14
       # Bounds the lake after the verdict is in, never blocking it. continue-on-error

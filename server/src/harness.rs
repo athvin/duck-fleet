@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 use crate::client::{self, Client, RemoteConnection, RemoteError};
 
+mod accounting_trial;
 mod api_workflow;
 mod authentication;
 mod aws_harness;

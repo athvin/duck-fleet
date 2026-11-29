@@ -13,3 +13,7 @@ helm test duckfleet --kube-context "$KUBE_CONTEXT" --namespace "$NAMESPACE" --ti
 [[ "$status" == 0 ]] || { cat artifacts/aws/harness.log; exit "$status"; }
 "${KUBE[@]}" get pods -o json > artifacts/aws/pods-after.json
 bash scripts/ops.sh aws-verify
+
+if [[ "${DUCKFLEET_FAN_ACCOUNTING:-false}" == true ]]; then
+  sed -n 's/^FAN_ACCOUNTING //p' artifacts/aws/harness.log | jq -es 'select(length == 1 and (.[0].models | length) == 16) | .[0]' > artifacts/aws/fan-accounting.json
+fi
