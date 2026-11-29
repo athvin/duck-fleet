@@ -133,7 +133,7 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     };
     let deadline = Instant::now() + Duration::from_secs(150);
     let (history, usage) = loop {
-        let history=query("SELECT model_id,pod_name,requested_at,started_at,ready_at,ended_at,requested_cpu,requested_memory_bytes,requested_disk_bytes,session_id,state FROM duckfleet_system.compute_history WHERE requested_at >= $1 AND requested_at < $2 AND invocation_id=$3 ORDER BY model_id").await?;
+        let history=query("SELECT model_id,pod_name,requested_at,started_at,ready_at,ended_at,requested_cpu,requested_memory_bytes,requested_disk_bytes,session_id,state FROM duckfleet_system.compute_history WHERE requested_at >= $1 AND requested_at < $2 AND invocation_id=$3 AND started_at IS NOT NULL ORDER BY model_id").await?;
         let usage=query("SELECT model_id,worker_id,quantity,unit,resource_units,amount_micro_usd,rate_micro_usd_per_unit_hour,rate_card_version FROM duckfleet_system.usage WHERE observed_at >= $1 AND observed_at < $2 AND invocation_id=$3 AND meter_name='isolated_reserved' ORDER BY model_id").await?;
         if history.len() == MODEL_COUNT
             && usage.len() == MODEL_COUNT
@@ -149,6 +149,14 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
         );
         tokio::time::sleep(Duration::from_secs(2)).await;
     };
+    // An admission refusal can have a terminal compute-history row without
+    // ever starting a pod. Retain its reason separately from the physical starts.
+    let unstarted = query(
+        "SELECT state, failure_kind, COUNT(*) FROM duckfleet_system.compute_history
+         WHERE requested_at >= $1 AND requested_at < $2 AND invocation_id=$3
+           AND started_at IS NULL GROUP BY state, failure_kind ORDER BY state, failure_kind",
+    )
+    .await?;
     // dbt can open additional connections for discovery. Key the comparison by
     // the metered session so those statements cannot inflate a model's time.
     let statement_rows = query(
@@ -265,7 +273,7 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     }
     println!(
         "FAN_ACCOUNTING {}",
-        json!({"invocation_id":inv,"models":evidence,"result_mismatches":0,"caller_ms":caller_ms})
+        json!({"invocation_id":inv,"models":evidence,"unstarted_attempts_by_state_and_reason":unstarted,"result_mismatches":0,"caller_ms":caller_ms})
     );
     Ok(())
 }
