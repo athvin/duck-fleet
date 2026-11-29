@@ -51,6 +51,12 @@ secret, `gp3` class and EKS placement explicitly; `deploy.sh` always applies tha
 overlay before the generated immutable image values. Generic renders use the
 provider-neutral defaults and retain only the Linux OS selector.
 
+### Verify an exposed AWS gateway
+
+For a namespace configured with the optional EKS Auto Mode ALB, deployment waits for the Ingress hostname, resolves it alongside the public DNS name, and verifies the leaf certificate served with the public hostname as SNI. The runner needs DNS and TCP 443 access to the gateway and `acm:GetCertificate` on its configured certificate ARN. Each deployment reads the current public leaf from ACM, including after renewal. [AWS GetCertificate](https://docs.aws.amazon.com/acm/latest/APIReference/API_GetCertificate.html)
+
+The operator boundary records the ARN in the namespace's `duckfleet-exposure` ConfigMap. For an existing boundary, the operator can refresh it, set `DUCKFLEET_EXPOSURE_CERTIFICATE_ARN` for the deploy, or run with read access to its IngressClassParams. For a proxied record, set the DNS record to DNS only and point it at the hostname in the Ingress status.
+
 ## Back up the catalog
 
 The catalog is the lake: the bucket's Parquet is unreachable without the rows that

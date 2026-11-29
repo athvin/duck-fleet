@@ -733,6 +733,10 @@ mod tests {
             documents[0]["spec"]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"],
             "duckfleet-demo"
         );
+        assert_eq!(
+            documents[2]["data"]["certificateArn"],
+            documents[0]["spec"]["certificateARNs"][0]
+        );
         let values = exposure_values(&documents[2]).unwrap();
         assert_eq!(values["host"], "duckfleet-demo.example.com");
         assert_eq!(values["ingressClassName"], "duckfleet-duckfleet-demo");
