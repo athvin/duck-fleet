@@ -162,6 +162,9 @@ pub(crate) fn grant_runtime(tx: &mut Transaction<'_>, roles: &RoleNames) -> Resu
          GRANT SELECT,DELETE,UPDATE(ended_at) ON {history} TO {maintainer};",
         history = qualified("compute_history")
     ))?;
+    for table in ["compute_groups", "compute_group_members"] {
+        tx.batch_execute(&format!("GRANT SELECT,INSERT,UPDATE ON {} TO {gateway}; GRANT SELECT,DELETE ON {} TO {maintainer}", qualified(table), qualified(table)))?;
+    }
     for table in POLICY_TABLES {
         tx.batch_execute(&format!("GRANT SELECT ON {} TO {all}", qualified(table)))?;
     }

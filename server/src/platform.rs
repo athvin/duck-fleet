@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{credentials, metering, pricing::RateCard, requests};
 
-pub(crate) const SCHEMA_VERSION: i32 = 13;
+pub(crate) const SCHEMA_VERSION: i32 = 14;
 const MIGRATION_LOCK: i64 = 4_283_121;
 const POLL: Duration = Duration::from_millis(250);
 const MAINTENANCE_TICK: Duration = Duration::from_secs(60);
@@ -206,7 +206,7 @@ pub(crate) fn wait_schema(dsn: &str, wait: Duration) -> Result<Client> {
         })();
         match attempt {
             Ok((client, Some(current))) if current == SCHEMA_VERSION => return Ok(client),
-            Ok((_, Some(1..=12))) => {}
+            Ok((_, Some(1..=13))) => {}
             Ok((_, Some(current))) => {
                 supported(current)?;
             }
@@ -298,7 +298,7 @@ fn migrate_with_roles(
             });
         }
         anyhow::ensure!(
-            matches!(current, 1..=12),
+            matches!(current, 1..=13),
             "unsupported migration source version {current}"
         );
     }
@@ -317,7 +317,7 @@ fn migrate_with_roles(
         });
     }
     anyhow::ensure!(
-        current.is_none() || matches!(current, Some(1..=12)),
+        current.is_none() || matches!(current, Some(1..=13)),
         "unsupported migration source version"
     );
     if current.is_none() {
@@ -425,6 +425,11 @@ fn migrate_with_roles(
         crate::metadata::migrate_profile_metrics(&mut transaction)?;
         transaction.execute("INSERT INTO platform_schema_migrations(version,name) VALUES(13,'engine-profile-metrics')", &[])?;
     }
+    if current.is_none() || current.is_some_and(|v| v < 14) {
+        crate::compute_groups::migrate(&mut transaction)?;
+        transaction.execute("INSERT INTO platform_schema_migrations(version,name) VALUES(14,'isolated-compute-groups')", &[])?;
+    }
+
     if let Some(roles) = roles {
         crate::db_roles::grant_runtime(&mut transaction, roles)?;
     }
@@ -557,7 +562,7 @@ impl MaintenanceConfig {
         );
         anyhow::ensure!(
             (1..=6000).contains(&self.retention_batch_size)
-                && (1..=120).contains(&self.retention_max_batches),
+                && (1..=130).contains(&self.retention_max_batches),
             "retention batches must contain 1..5000 rows with 1..100 batches"
         );
         for timeout in [
@@ -798,6 +803,9 @@ fn retention(
                 ORDER BY ended_at,pod_name LIMIT $2 FOR UPDATE SKIP LOCKED)", &[&days,&config.retention_batch_size])?,
             None => 0,
         };
+        if let Some(days) = config.retention_days {
+            transaction.execute("DELETE FROM compute_groups WHERE generation IN (SELECT g.generation FROM compute_groups g WHERE g.fenced_at<now()-($1::int*interval '1 day') AND NOT EXISTS(SELECT 1 FROM compute_history h WHERE h.pod_name=g.pod_name) ORDER BY g.fenced_at LIMIT $2 FOR UPDATE SKIP LOCKED)", &[&days,&config.retention_batch_size])?;
+        }
         let artifacts_removed = removed + sql_removed + profile_removed + compute_removed;
         transaction.execute(
             "UPDATE platform_maintenance_runs SET rows_pruned=rows_pruned+$2 WHERE run_id=$1",

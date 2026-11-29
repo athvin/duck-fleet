@@ -455,6 +455,14 @@
           "description": "Recorded application model label; not authenticated identity."
         },
         {
+          "name": "group_name",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Sql",
+          "units": null,
+          "description": "Declared dbt compute group for this pod or member statement."
+        },
+        {
           "name": "invocation_id",
           "type": "VARCHAR",
           "nullable": true,
@@ -1330,6 +1338,22 @@
           "sensitivity": "Metadata",
           "units": null,
           "description": "Kubernetes pod name reserved for this request."
+        },
+        {
+          "name": "group_name",
+          "type": "VARCHAR",
+          "nullable": true,
+          "sensitivity": "Sql",
+          "units": null,
+          "description": "Declared dbt compute group for this pod or member statement."
+        },
+        {
+          "name": "group_members",
+          "type": "JSON_TEXT",
+          "nullable": true,
+          "sensitivity": "Sql",
+          "units": null,
+          "description": "Member node, session, tags and open/close times in this physical allocation."
         },
         {
           "name": "observation_source",

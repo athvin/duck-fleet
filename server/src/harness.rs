@@ -24,6 +24,7 @@ mod authentication;
 mod aws_harness;
 mod concurrency;
 mod engine_qualification;
+mod group_lifecycle;
 mod jobs;
 mod jobs_storage;
 mod metering;
@@ -553,6 +554,7 @@ async fn isolated_session(ctx: &Ctx, compute: Value) -> anyhow::Result<(RemoteCo
 }
 
 async fn isolated_checks(ctx: &Ctx) -> anyhow::Result<()> {
+    group_lifecycle::exercise(ctx).await?;
     let compute = json!({"cpu": 1, "memory": "768Mi"});
     let (mut connection, placement) = isolated_session(ctx, compute.clone()).await?;
     let pod = placement["worker_id"]

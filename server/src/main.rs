@@ -12,6 +12,7 @@ mod cli_config;
 #[allow(dead_code)]
 mod client;
 mod compute;
+mod compute_groups;
 mod compute_history;
 mod compute_lifecycle;
 mod credentials;

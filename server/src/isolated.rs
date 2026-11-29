@@ -226,6 +226,12 @@ impl Isolation {
         }))
     }
 
+    pub fn admit_group(&self, resources: Resources) -> Result<(), ApiError> {
+        self.ceiling.admit(resources)
+    }
+    pub fn queue_wait(&self) -> Duration {
+        self.quota_wait
+    }
     pub fn gateway_owner(&self) -> (&str, &str) {
         (
             self.owner["name"].as_str().expect("validated gateway pod"),
