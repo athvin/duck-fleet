@@ -97,7 +97,7 @@ pub async fn run(
     thresholds: Thresholds,
     format: &str,
 ) -> Result<(), RemoteError> {
-    let client = Client::new(url, token)?;
+    let client = crate::client::cli_client(url, token)?;
     let (subject_json, records) = match subject {
         Subject::Query { id, samples } => {
             let detail = get(&client, &format!("/v1/queries/{id}")).await?;

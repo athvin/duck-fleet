@@ -21,15 +21,17 @@ fn refusal(error: ApiError, id: Uuid, acceptance: Acceptance) -> Response {
 pub(super) async fn submit(
     State(app): State<Gateway>,
     Extension(identity): Extension<Identity>,
+    headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
     let request: JobRequest =
         serde_json::from_slice(&body).map_err(|_| ApiError::bad("invalid job request"))?;
     let id = request.request_id;
-    let request = match request.validate() {
+    let mut request = match request.validate() {
         Ok(request) => request,
         Err(error) => return Ok(refusal(error, id, Acceptance::NotAccepted)),
     };
+    request.software = crate::statement_software::StatementSoftware::http(&headers);
     if app.draining.load(Ordering::Acquire) {
         return Ok(refusal(draining_refusal(), id, Acceptance::NotAccepted));
     }

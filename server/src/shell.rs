@@ -63,7 +63,7 @@ const KEYWORDS: &[&str] = &[
 ];
 
 pub async fn run(options: ShellOptions) -> i32 {
-    let mut connection = match RemoteConnection::open(
+    let mut connection = match crate::client::open_cli(
         &options.url,
         &options.token,
         "shell",

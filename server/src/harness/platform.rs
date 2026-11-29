@@ -227,6 +227,10 @@ fn migration_failure(client: &mut Client) -> Result<()> {
 // Reverse the recent DDL in the generated fixture schema so the upgrade starts
 // with the same columns and migration markers as the installed release.
 fn remove_recent_fixture_migrations(client: &mut Client, current: i32, target: i32) -> Result<()> {
+    if current >= 19 && target < 19 {
+        client.batch_execute("ALTER TABLE query_history DROP COLUMN client_name, DROP COLUMN client_version, DROP COLUMN gateway_version;
+            DELETE FROM platform_schema_migrations WHERE version=19")?;
+    }
     if current >= 18 && target < 18 {
         client.batch_execute(
             "ALTER TABLE query_history DROP COLUMN rows_inserted, DROP COLUMN rows_updated, DROP COLUMN rows_deleted;

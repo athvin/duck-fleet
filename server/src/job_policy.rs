@@ -239,6 +239,7 @@ pub(crate) struct JobRequest {
 /// a blanket serialization of this wrapper into a retained job/options record.
 #[derive(Clone, Debug)]
 pub(crate) struct ValidatedJobRequest {
+    pub software: crate::statement_software::StatementSoftware,
     request: JobRequest,
     options: RetainedJobOptions,
 }
@@ -297,6 +298,7 @@ impl JobRequest {
             result,
         };
         Ok(ValidatedJobRequest {
+            software: Default::default(),
             request: self,
             options,
         })

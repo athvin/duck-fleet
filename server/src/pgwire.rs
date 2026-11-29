@@ -104,6 +104,7 @@ pub(crate) trait Platform: Send + Sync + 'static {
 
 #[derive(Clone)]
 pub(crate) struct Session {
+    pub application_name: Option<String>,
     pub endpoint: String,
     pub session_id: String,
 }
@@ -586,7 +587,9 @@ fn startup_settings(body: &[u8]) -> Result<SessionRequest, ComputeRefusal> {
             break;
         }
         let Ok(value) = fields.string() else { break };
-        if key.starts_with("duckfleet.") {
+        if key == "application_name" {
+            request.application_name = Some(value.to_owned());
+        } else if key.starts_with("duckfleet.") {
             settings.push((key.to_owned(), value.to_owned()));
         } else if key == "options" {
             let options = startup_option_words(value);
@@ -1885,6 +1888,7 @@ mod tests {
                 self.resume.notified().await;
             }
             Ok(Session {
+                application_name: None,
                 endpoint: "worker".into(),
                 session_id: "session".into(),
             })
@@ -2169,6 +2173,8 @@ mod tests {
             out.push(0);
             out
         };
+        let named = startup_settings(&packet(&[("application_name", "reporting psql")])).unwrap();
+        assert_eq!(named.application_name.as_deref(), Some("reporting psql"));
         let request = startup_settings(&packet(&[
             ("user", "u"),
             (
@@ -2514,6 +2520,7 @@ mod tests {
         cancel_keys::publish(
             pid,
             &Session {
+                application_name: None,
                 endpoint: "http://worker".into(),
                 session_id: "s".into(),
             },

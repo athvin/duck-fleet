@@ -55,4 +55,9 @@ docker run --rm --network "$network" -e PGWIRE_DSN="$dsn" -v "$root/compat:/comp
 curl -fsS -H "Authorization: Bearer $token" "${DUCKFLEET_URL:-http://127.0.0.1:18080}/v1/queries?status=canceled&limit=5" \
   | jq -e 'any(.queries[]; .context.operation == "pgwire")' >/dev/null
 
+# psql supplies application_name in the startup packet.
+curl -fsS -H "Authorization: Bearer $token" "${DUCKFLEET_URL:-http://127.0.0.1:18080}/v1/queries?client=psql&limit=5" \
+  | jq -e 'any(.queries[]; .protocol == "pgwire" and .client_name == "psql"
+      and .client_version == "unknown" and .gateway_version != "unknown")' >/dev/null
+
 printf 'PASS: psql 17.6 and psycopg 3.3.9 see truthful transaction status, 25P02, commit/rollback, 40001, classified unsupported types, and CancelRequest\n'

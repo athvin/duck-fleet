@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{credentials, metering, pricing::RateCard, requests};
 
-pub(crate) const SCHEMA_VERSION: i32 = 18;
+pub(crate) const SCHEMA_VERSION: i32 = 19;
 const MIGRATION_LOCK: i64 = 4_283_121;
 const POLL: Duration = Duration::from_millis(250);
 const MAINTENANCE_TICK: Duration = Duration::from_secs(60);
@@ -460,6 +460,15 @@ fn migrate_with_roles(
         transaction.execute(
             "INSERT INTO platform_schema_migrations(version,name) VALUES(18,'statement-write-counts')",
             &[],
+        )?;
+    }
+    if current.is_none() || current.is_some_and(|v| v < 19) {
+        transaction.batch_execute(
+            "ALTER TABLE query_history ADD COLUMN client_name TEXT NOT NULL DEFAULT 'unknown',
+             ADD COLUMN client_version TEXT NOT NULL DEFAULT 'unknown', ADD COLUMN gateway_version TEXT NOT NULL DEFAULT 'unknown'",
+        )?;
+        transaction.execute(
+            "INSERT INTO platform_schema_migrations(version,name) VALUES(19,'client-gateway-software')", &[],
         )?;
     }
     if let Some(roles) = roles {

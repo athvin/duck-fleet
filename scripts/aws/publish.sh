@@ -30,7 +30,9 @@ for component in worker dbt; do
   else
     status=$?
     [[ "$status" == 1 ]] || exit "$status"
-    docker buildx build --platform "$platforms" -f "$dockerfile" --tag "$image" --push .
+    revision_arg=()
+    if [[ "$component" == worker ]]; then revision_arg=(--build-arg "DUCKFLEET_BUILD_REVISION=$revision"); fi
+    docker buildx build "${revision_arg[@]}" --platform "$platforms" -f "$dockerfile" --tag "$image" --push .
     digest=$(image_digest "$component" "$tag")
   fi
   printf '%s\n' "$digest" > "artifacts/aws/$component-digest.txt"

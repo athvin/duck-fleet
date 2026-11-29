@@ -24,6 +24,7 @@ pub(crate) struct Filter {
     pub status: Option<String>,
     pub failure_kind: Option<String>,
     pub statement_type: Option<String>,
+    pub client: Option<String>,
     pub hide_housekeeping: bool,
     pub worker_id: Option<String>,
     pub model_id: Option<String>,
@@ -42,6 +43,7 @@ impl Default for Filter {
             status: None,
             failure_kind: None,
             statement_type: None,
+            client: None,
             hide_housekeeping: false,
             worker_id: None,
             model_id: None,
@@ -55,6 +57,13 @@ impl Default for Filter {
 }
 impl Filter {
     fn validate(&self) -> Result<(), ApiError> {
+        if self.client.as_ref().is_some_and(|s| {
+            s.trim().is_empty() || s.len() > 128 || s.chars().any(char::is_control)
+        }) {
+            return Err(ApiError::bad(
+                "client must be a nonempty label up to 128 bytes",
+            ));
+        }
         if self
             .statement_type
             .as_deref()
@@ -231,7 +240,7 @@ pub(crate) fn list_in(
         AND ($15::text IS NULL OR h.tags ? $15)
         AND ($16::text IS NULL OR h.tags ->> $15 = $16)
         AND ($17::text IS NULL OR h.statement_type=$17)
-        AND (NOT $18::boolean OR h.statement_type NOT IN {}) ORDER BY h.history_id DESC LIMIT $13",
+        AND (NOT $18::boolean OR h.statement_type NOT IN {}) AND ($19::text IS NULL OR h.client_name=$19) ORDER BY h.history_id DESC LIMIT $13",
                 columns(&policy),
                 crate::statement_type::HOUSEKEEPING_SQL
             ),
@@ -254,6 +263,7 @@ pub(crate) fn list_in(
                 &filter.tag_value,
                 &filter.statement_type,
                 &filter.hide_housekeeping,
+                &filter.client,
             ],
         )
         .map_err(|_| ApiError::internal())?;
