@@ -59,6 +59,11 @@ PostgreSQL and RustFS each have one container and no independent HA or off-host
 backup. `DUCKFLEET_HISTORY_RETENTION_DAYS` controls history retention; usage
 billing evidence is not deleted with query history.
 
+For an existing DuckLake 1.0 catalog in a named PostgreSQL schema, set
+`DUCKFLEET_CATALOG_METADATA_SCHEMA` on the workers and keep the existing data
+path. The [external catalog instructions](../infra/README.md#attach-an-existing-lake-with-a-named-postgresql-metadata-schema)
+cover role grants and restoring the named schema to a recovery database.
+
 ## Upgrade, backup, restore and rollback
 
 Back up both PostgreSQL databases and the object-store data before upgrading:

@@ -355,6 +355,7 @@ pub(crate) fn validate_catalog(
     client: &mut Client,
     platform_database: &str,
     authority: Authority,
+    existing_schema: Option<&str>,
 ) -> Result<()> {
     let safe: bool = client
         .query_one(
@@ -372,19 +373,34 @@ pub(crate) fn validate_catalog(
         safe,
         "unsafe catalog database credential: use a dedicated nonsuperuser lake role without memberships or platform database access"
     );
+    if let Some(schema) = existing_schema {
+        let has_catalog: bool = client.query_one(
+            "SELECT EXISTS (SELECT 1 FROM pg_namespace n JOIN pg_class c ON c.relnamespace=n.oid
+             WHERE n.nspname=$1 AND c.relname='ducklake_metadata' AND c.relkind='r'
+               AND has_schema_privilege(current_user,n.oid,'USAGE')
+               AND has_table_privilege(current_user,c.oid,'SELECT'))",
+            &[&schema],
+        )?.get(0);
+        ensure!(
+            has_catalog,
+            "existing DuckLake metadata schema {schema:?} is missing or inaccessible"
+        );
+    }
     if authority == Authority::Reader {
         let write_free: bool = client
             .query_one(
-                "SELECT NOT has_schema_privilege(current_user,current_schema(),'CREATE')
+                "SELECT NOT EXISTS (SELECT 1 FROM pg_namespace n
+                WHERE (n.nspname=current_schema() OR n.nspname=$1)
+                AND has_schema_privilege(current_user,n.oid,'CREATE'))
             AND NOT has_database_privilege(current_user,current_database(),'CREATE')
             AND NOT EXISTS (
                 SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-                WHERE n.nspname=current_schema() AND c.relkind IN ('r','p','v','m')
+                WHERE (n.nspname=current_schema() OR n.nspname=$1) AND c.relkind IN ('r','p','v','m')
                 AND (has_table_privilege(current_user,c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
                     OR has_any_column_privilege(current_user,c.oid,'INSERT,UPDATE')
                     OR pg_has_role(current_user,c.relowner,'MEMBER'))
             )",
-                &[],
+                &[&existing_schema],
             )?
             .get(0);
         ensure!(

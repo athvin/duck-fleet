@@ -285,6 +285,9 @@ credentials, are sent to the gateway for the same runtime overlap validation. */
 - {name: DUCKFLEET_RATE_CARD_VERSION, value: {{ $.Values.rateCard.version | quote }}}
 - {name: DUCKFLEET_COMPUTE_MICRO_USD_PER_UNIT_HOUR, value: {{ $.Values.rateCard.computeMicroUsdPerUnitHour | quote }}}
 - {name: DUCKFLEET_RESERVED_MICRO_USD_PER_UNIT_HOUR, value: {{ $.Values.rateCard.reservedMicroUsdPerUnitHour | quote }}}
+{{- with $.Values.catalogMetadataSchema }}
+- {name: DUCKFLEET_CATALOG_METADATA_SCHEMA, value: {{ . | quote }}}
+{{- end }}
 - {name: S3_DATA_PATH, value: {{ printf "s3://%s/%s/" $.Values.bucket $.Values.lakePrefix | quote }}}
 - {name: AWS_REGION, value: {{ $.Values.region }}}
 - {name: AWS_EC2_METADATA_DISABLED, value: "true"}

@@ -421,7 +421,30 @@ fn platform_packaging() -> Result<()> {
             && object["metadata"]["labels"]["app"] == "duckfleet-platform-migrate"),
         "suspended release migrated"
     );
-    let external = objects(&["--set".into(), "postgres.bundled=false".into()])?;
+    let external = objects(&[
+        "--set".into(),
+        "postgres.bundled=false".into(),
+        "--set-string".into(),
+        "catalogMetadataSchema=Warehouse Ledger".into(),
+    ])?;
+    let external_objects = self::by_name(&external);
+    let persistent =
+        &external_objects[&("Deployment".into(), "worker-small".into())]["spec"]["template"];
+    let isolated: Value = serde_json::from_str(util::text(
+        external_objects[&("ConfigMap".into(), "duckfleet-isolated-pod".into())]["data"]
+            .get("pod.json"),
+    ))?;
+    for pod in [persistent, &isolated] {
+        ensure!(
+            util::array(pod["spec"]["containers"][0].get("env"))
+                .iter()
+                .any(|entry| {
+                    entry["name"] == "DUCKFLEET_CATALOG_METADATA_SCHEMA"
+                        && entry["value"] == "Warehouse Ledger"
+                }),
+            "external worker lost PostgreSQL metadata schema"
+        );
+    }
     ensure!(
         !external
             .iter()

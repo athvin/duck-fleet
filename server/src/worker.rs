@@ -696,6 +696,19 @@ impl Worker {
             Authority::Reader => "CATALOG_READER_DSN",
             Authority::Writer => "CATALOG_DSN",
         })?;
+        let existing_schema = std::env::var_os("DUCKFLEET_CATALOG_METADATA_SCHEMA")
+            .filter(|name| !name.is_empty())
+            .map(|name| {
+                name.into_string()
+                    .map_err(|_| anyhow::anyhow!("invalid UTF-8 in PostgreSQL metadata schema"))
+            })
+            .transpose()?;
+        if let Some(name) = &existing_schema {
+            anyhow::ensure!(
+                name.len() <= 63,
+                "PostgreSQL metadata schema exceeds 63 bytes"
+            );
+        }
         let catalog_started = Instant::now();
         let mut catalog_config: postgres::Config =
             redactor.guard("parsing catalog connection", catalog_dsn.parse())?;
@@ -718,7 +731,12 @@ impl Worker {
                 redactor.guard("bounding catalog validation",catalog.batch_execute("SET statement_timeout=3000; SET lock_timeout=1000; SET idle_in_transaction_session_timeout=3000"))?;
                 redactor.guard(
                     "validating scoped catalog role",
-                    crate::db_roles::validate_catalog(&mut catalog, &platform_database, authority),
+                    crate::db_roles::validate_catalog(
+                        &mut catalog,
+                        &platform_database,
+                        authority,
+                        existing_schema.as_deref(),
+                    ),
                 )
             },
         )?;
@@ -726,8 +744,17 @@ impl Worker {
             Authority::Reader => ", READ_ONLY",
             Authority::Writer => "",
         };
+        let schema_options = existing_schema
+            .as_deref()
+            .map(|name| {
+                format!(
+                    ", METADATA_SCHEMA {}, CREATE_IF_NOT_EXISTS false",
+                    literal(name)
+                )
+            })
+            .unwrap_or_default();
         let attach = format!(
-            "ATTACH {} AS lake (DATA_PATH {}, DUCKLAKE_VERSION '1.0'{read_only}); USE lake;",
+            "ATTACH {} AS lake (DATA_PATH {}, DUCKLAKE_VERSION '1.0'{schema_options}{read_only}); USE lake;",
             literal(&format!("ducklake:postgres:{catalog_dsn}")),
             literal(&required("S3_DATA_PATH")?)
         );
@@ -738,8 +765,9 @@ impl Worker {
             catalog_attach_pending,
             || startup.run("attaching the DuckLake catalog", &attach),
         )?;
-        if authority == Authority::Writer {
-            // Keep real Parquet objects in the harness, even for tiny seed data.
+        if authority == Authority::Writer && existing_schema.is_none() {
+            // New managed lakes always materialize Parquet, even for tiny seed data.
+            // A separately managed existing lake owns its own inlining policy.
             startup.run(
                 "disabling data inlining",
                 "CALL ducklake_set_option('lake', 'data_inlining_row_limit', 0)",

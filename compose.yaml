@@ -155,6 +155,7 @@ services:
       S3_USE_SSL: "true"
       S3_ACCESS_KEY: ${DUCKFLEET_OBJECT_ACCESS_KEY:-DUCKFLEETLOCAL}
       S3_SECRET_KEY: ${DUCKFLEET_OBJECT_SECRET_KEY:-local-object-store-password}
+      DUCKFLEET_CATALOG_METADATA_SCHEMA: ${DUCKFLEET_CATALOG_METADATA_SCHEMA:-}
       S3_DATA_PATH: s3://duckfleet/lake/
     volumes:
       # The system roots plus the local test CA, at the path httpfs reads first.
@@ -240,6 +241,7 @@ services:
       S3_USE_SSL: "true"
       S3_READER_ACCESS_KEY: DUCKFLEETREADER
       S3_READER_SECRET_KEY: ${DUCKFLEET_READER_OBJECT_SECRET_KEY:-local-lake-reader-object-password}
+      DUCKFLEET_CATALOG_METADATA_SCHEMA: ${DUCKFLEET_CATALOG_METADATA_SCHEMA:-}
       S3_DATA_PATH: s3://duckfleet/lake/
     volumes:
       # The system roots plus the local test CA, at the path httpfs reads first.
