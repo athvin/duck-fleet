@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:17.6-bookworm
+    environment:
+      POSTGRES_USER: retention
+      POSTGRES_DB: retention
+      POSTGRES_PASSWORD: ${RETENTION_FIXTURE_PASSWORD:?}
+    ports: ['127.0.0.1::5432']
+    healthcheck:
+      test: [CMD, pg_isready, -U, retention, -d, retention]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+  object-store:
+    image: rustfs/rustfs:1.0.4
+    command: ['/data']
+    environment:
+      RUSTFS_ACCESS_KEY: DFRETENTION
+      RUSTFS_SECRET_KEY: ${RETENTION_FIXTURE_PASSWORD:?}
+      RUSTFS_CONSOLE_ENABLE: 'false'
+    ports: ['127.0.0.1::9000']
