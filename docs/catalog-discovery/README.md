@@ -18,8 +18,9 @@ commit time and connection counts are controls for interpreting the timings.
 
 ## Repeat the measurement
 
-The Catalog discovery benchmark workflow runs the two sizes on separate
-Ubuntu 24.04 hosts and uploads each baseline and comparison as JSON. To repeat
+The Catalog discovery benchmark workflow runs both sizes on each of two
+Ubuntu 24.04 hosts, in opposite order. It uploads each baseline and comparison
+as JSON. To repeat
 one size locally, choose a fresh Compose project starting with `dfcatalog` and
 an unused loopback port. These commands use the released DuckFleet dbt binary
 on the caller's PATH.
@@ -90,3 +91,10 @@ cold and 14 warm lake calls. Each implementation had the lower warm p95 on one
 of the two hosts. A separate loaded workstation exceeded the warm latency
 target with either query shape, so it warrants a separate request-latency
 investigation. The published limits apply to the dedicated development fixture.
+
+
+The Rust harness repeated both sizes on separate hosts. Every cold and warm
+cell passed the absolute limit. The warm p95 with zero extra snapshots rose
+from 257 to 576 ms across the two hosts, exceeding the 250 ms growth threshold.
+PostgreSQL calls stayed at 14. The workflow now runs both sizes on each host in
+opposite order so the growth check compares the same machine. [Rust harness measurements](https://github.com/athvin/duck-fleet/actions/runs/46250195605)
