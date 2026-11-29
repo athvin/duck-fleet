@@ -54,6 +54,7 @@ mod shell;
 mod sizing_diagnostic;
 mod snapshot_cli;
 mod sql_limits;
+mod statement_type;
 mod system_admission;
 mod system_query;
 mod system_result;

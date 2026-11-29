@@ -23,6 +23,8 @@ pub(crate) struct Filter {
     pub before: Option<i64>,
     pub status: Option<String>,
     pub failure_kind: Option<String>,
+    pub statement_type: Option<String>,
+    pub hide_housekeeping: bool,
     pub worker_id: Option<String>,
     pub model_id: Option<String>,
     pub invocation_id: Option<String>,
@@ -39,6 +41,8 @@ impl Default for Filter {
             before: None,
             status: None,
             failure_kind: None,
+            statement_type: None,
+            hide_housekeeping: false,
             worker_id: None,
             model_id: None,
             invocation_id: None,
@@ -51,6 +55,13 @@ impl Default for Filter {
 }
 impl Filter {
     fn validate(&self) -> Result<(), ApiError> {
+        if self
+            .statement_type
+            .as_deref()
+            .is_some_and(|t| !crate::statement_type::TYPES.contains(&t))
+        {
+            return Err(ApiError::bad("unknown statement type"));
+        }
         crate::compute::validate_tag_filter(self.tag_key.as_deref(), self.tag_value.as_deref())?;
         if !(1..=500).contains(&self.limit) || self.before.is_some_and(|n| n <= 0) {
             return Err(ApiError::bad(
@@ -218,8 +229,11 @@ pub(crate) fn list_in(
         AND ($12::text IS NULL OR h.failure_kind=$12)
         AND ($14::text IS NULL OR d.query_fingerprint=$14)
         AND ($15::text IS NULL OR h.tags ? $15)
-        AND ($16::text IS NULL OR h.tags ->> $15 = $16) ORDER BY h.history_id DESC LIMIT $13",
-                columns(&policy)
+        AND ($16::text IS NULL OR h.tags ->> $15 = $16)
+        AND ($17::text IS NULL OR h.statement_type=$17)
+        AND (NOT $18::boolean OR h.statement_type NOT IN {}) ORDER BY h.history_id DESC LIMIT $13",
+                columns(&policy),
+                crate::statement_type::HOUSEKEEPING_SQL
             ),
             &[
                 &plan.namespace_id,
@@ -238,6 +252,8 @@ pub(crate) fn list_in(
                 &filter.fingerprint,
                 &filter.tag_key,
                 &filter.tag_value,
+                &filter.statement_type,
+                &filter.hide_housekeeping,
             ],
         )
         .map_err(|_| ApiError::internal())?;

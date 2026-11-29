@@ -160,12 +160,17 @@ fn session(
     api(queue::register_session_captured(client, &s, &dimensions))?;
     Ok(s)
 }
-fn submit(client: &mut Client, s: &SessionRegistration, actor: &Identity) -> Result<Uuid> {
+fn submit(
+    client: &mut Client,
+    s: &SessionRegistration,
+    actor: &Identity,
+    sql: &str,
+) -> Result<Uuid> {
     let id = Uuid::new_v4();
     let q = QueryRequest {
         request_id: id,
         retry_of: None,
-        sql: format!("SELECT '{}'", actor.principal),
+        sql: sql.into(),
         parameters: vec![],
         context: json!({}),
         timeout_seconds: 30,
@@ -187,8 +192,13 @@ fn submit(client: &mut Client, s: &SessionRegistration, actor: &Identity) -> Res
     );
     Ok(id)
 }
-fn complete(client: &mut Client, s: &SessionRegistration, actor: &Identity) -> Result<Uuid> {
-    let id = submit(client, s, actor)?;
+fn complete(
+    client: &mut Client,
+    s: &SessionRegistration,
+    actor: &Identity,
+    sql: &str,
+) -> Result<Uuid> {
+    let id = submit(client, s, actor, sql)?;
     let selected =
         api(queue::select_next(client, &s.epoch))?.context("fixture selection missing")?;
     let prepared = api(queue::reserve(client, selected, &rate()))?;
@@ -769,8 +779,8 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     );
     let alice_session = session(&mut worker, &epoch, &alice)?;
     let bob_session = session(&mut worker, &epoch, &bob)?;
-    let alice_id = complete(&mut worker, &alice_session, &alice)?;
-    let bob_id = complete(&mut worker, &bob_session, &bob)?;
+    let alice_id = complete(&mut worker, &alice_session, &alice, "SELECT 'system-alice'")?;
+    let bob_id = complete(&mut worker, &bob_session, &bob, "SELECT 'system-bob'")?;
     policy(
         admin,
         &alice,
@@ -880,6 +890,8 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     let ids = vec![alice_id.to_string(), bob_id.to_string()];
     let columns = [
         ColumnId::RequestId,
+        ColumnId::StatementType,
+        ColumnId::IsHousekeeping,
         ColumnId::SqlText,
         ColumnId::ProfileJson,
         ColumnId::QueryFingerprint,
@@ -901,6 +913,11 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     anyhow::ensure!(rows.len() == 2, "all-history lost visible rows");
     for row in &rows {
         let own = row.get::<_, String>("request_id") == alice_id.to_string();
+        anyhow::ensure!(
+            row.get::<_, String>("statement_type") == "select"
+                && !row.get::<_, bool>("is_housekeeping"),
+            "metadata-only viewer lost statement classification"
+        );
         anyhow::ensure!(
             row.get::<_, Option<String>>("sql_text").is_some() == own
                 && row.get::<_, Option<String>>("profile_json").is_some() == own
@@ -935,7 +952,9 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     let http = api(history::detail_in(&mut tx, &alice_access, alice_id))?;
     tx.commit()?;
     anyhow::ensure!(
-        http["selected_cpu"] == 1
+        http["statement_type"] == "select"
+            && http["is_housekeeping"] == false
+            && http["selected_cpu"] == 1
             && http["requested_cpu"].is_null()
             && http["query_fingerprint"].is_string(),
         "HTTP capture differs from system source"
@@ -1124,7 +1143,36 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
             == Some("system-alice"),
         "history pruning removed usage attribution"
     );
-    let pending = submit(&mut worker, &alice_session, &alice)?;
+    let commit_id = complete(&mut worker, &bob_session, &bob, "COMMIT")?.to_string();
+    let mut tx = gateway.transaction()?;
+    for (kind, hide, expected) in [
+        (Some("transaction_control"), false, Some(commit_id.as_str())),
+        (Some("transaction_control"), true, None),
+        (None, true, Some(bob_id.to_string().as_str())),
+    ] {
+        let page = api(history::list_in(
+            &mut tx,
+            &alice_access,
+            history::Filter {
+                statement_type: kind.map(str::to_owned),
+                hide_housekeeping: hide,
+                tag_key: Some("team".into()),
+                tag_value: Some("system-bob".into()),
+                ..Default::default()
+            },
+        ))?;
+        let rows = page["queries"].as_array().context("missing history rows")?;
+        anyhow::ensure!(
+            rows.len() == usize::from(expected.is_some())
+                && rows.first().and_then(|row| row["query_id"].as_str()) == expected
+                && rows
+                    .iter()
+                    .all(|row| row["sql"].is_null() && row["is_housekeeping"] == kind.is_some()),
+            "statement filters did not preserve classification and foreign SQL masking"
+        );
+    }
+    tx.commit()?;
+    let pending = submit(&mut worker, &alice_session, &alice, "SELECT 'system-alice'")?;
     let selected = api(queue::select_next(&mut worker, &epoch))?.context("recovery selection")?;
     api(queue::reserve(&mut worker, selected, &rate()))?;
     admin.execute(

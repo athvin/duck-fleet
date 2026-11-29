@@ -104,7 +104,7 @@ pub(crate) fn record_dimensions(
  &[&id,&d.requested_mode,&d.requested_pool,&d.requested_cpu,&d.requested_memory_bytes,&d.requested_disk_bytes,
  &d.selected_mode,&d.selected_pool,&d.selected_cpu,&d.selected_memory_bytes,&d.selected_disk_bytes,&d.engine_version,&d.registry_revision,
  &shape.fingerprint,&i64::from(shape.version),&shape.status.as_str(),&model,&invocation,&run,&i64::try_from(timeout)?,&open_span,&serde_json::to_string(&d.tags)?])?;
-    tx.execute("UPDATE query_history h SET tags=r.tags FROM requests r WHERE h.query_id=$1 AND r.request_id=h.query_id",&[&id])?;
+    tx.execute("UPDATE query_history h SET tags=r.tags,statement_type=$2 FROM requests r WHERE h.query_id=$1 AND r.request_id=h.query_id",&[&id,&shape.statement_type])?;
     Ok(())
 }
 #[derive(Debug, Default, PartialEq)]

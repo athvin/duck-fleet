@@ -69,6 +69,8 @@ pub(crate) enum ColumnId {
     Outcome,
     FailureKind,
     EngineErrorClass,
+    StatementType,
+    IsHousekeeping,
     RetrySafe,
     AcceptedAt,
     QueuedAt,
@@ -453,6 +455,24 @@ impl ColumnId {
                 sensitivity: Sensitivity::Metadata,
                 units: None,
                 description: "Known nonexecution, statement result, or unknown outcome; not transaction commit proof.",
+            },
+            Self::StatementType => ColumnDef {
+                id: self,
+                name: "statement_type",
+                ty: SystemType::Utf8,
+                nullable: false,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "Bounded SQL classification. Unrecognized and historical statements are other.",
+            },
+            Self::IsHousekeeping => ColumnDef {
+                id: self,
+                name: "is_housekeeping",
+                ty: SystemType::Bool,
+                nullable: false,
+                sensitivity: Sensitivity::Metadata,
+                units: None,
+                description: "True for transaction control, catalog lookups and session settings.",
             },
             Self::EngineErrorClass => ColumnDef {
                 id: self,
@@ -1135,6 +1155,8 @@ static RELATIONS: &[RelationDef] = &[
             Outcome,
             FailureKind,
             EngineErrorClass,
+            StatementType,
+            IsHousekeeping,
             RetrySafe,
             AcceptedAt,
             QueuedAt,
@@ -1740,6 +1762,11 @@ impl AuthorizedSource {
             .into(),
             NodeNewlyAdded => "(b.node_created_at >= b.requested_at)".into(),
             Tags => "b.tags::text".into(),
+            StatementType => "b.statement_type".into(),
+            IsHousekeeping => format!(
+                "(b.statement_type IN {})",
+                crate::statement_type::HOUSEKEEPING_SQL
+            ),
             HistoryId => "b.history_id".into(),
             NamespaceId => "b.namespace_id".into(),
             OwnerPrincipalId => source.owner.clone(),
@@ -1985,9 +2012,17 @@ pub(crate) fn history_capture_json(sql_visible: &str) -> String {
     fields.extend(json_fields(PROFILE_COLUMNS, "h", sql_visible));
     fields.extend(json_fields(SESSION_WAITS, "pw", sql_visible));
     fields.extend(json_fields(
-        &[ColumnId::Tags, ColumnId::EngineErrorClass],
+        &[
+            ColumnId::Tags,
+            ColumnId::EngineErrorClass,
+            ColumnId::StatementType,
+        ],
         "h",
         sql_visible,
+    ));
+    fields.push(format!(
+        "'is_housekeeping',(h.statement_type IN {})",
+        crate::statement_type::HOUSEKEEPING_SQL
     ));
     format!("jsonb_build_object({})::text", fields.join(","))
 }
