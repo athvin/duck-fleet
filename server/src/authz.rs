@@ -253,6 +253,36 @@ pub(crate) struct MetadataAccess {
     pub usage: Option<Scope>,
 }
 impl Access {
+    pub fn require_public_data(&self) -> Result<(), ApiError> {
+        let data_only = self.actor.kind == ActorKind::Named
+            && self
+                .roles
+                .iter()
+                .all(|r| matches!(r, Role::Analyst | Role::Viewer))
+            && self.permissions.iter().all(|grant| {
+                grant.scope == Scope::Own
+                    && matches!(
+                        grant.action,
+                        Action::QueryExecute
+                            | Action::QueryCancel
+                            | Action::SessionClose
+                            | Action::HistoryRead
+                            | Action::SqlRead
+                            | Action::ProfileRead
+                            | Action::ResultRead
+                            | Action::UsageRead
+                    )
+            });
+        if data_only {
+            Ok(())
+        } else {
+            Err(ApiError::new(
+                failure::FORBIDDEN,
+                "use the private operator endpoint",
+            ))
+        }
+    }
+
     pub fn authority(&self) -> Authority {
         if self.actor.kind == ActorKind::Named
             && !self
@@ -1136,6 +1166,29 @@ mod tests {
             compute: vec![],
         }
     }
+    #[test]
+    fn public_listener_requires_a_named_data_only_policy() {
+        for role in [Role::Viewer, Role::Analyst] {
+            assert!(access(role).require_public_data().is_ok());
+        }
+        for role in [Role::Admin, Role::Operator] {
+            assert!(access(role).require_public_data().is_err());
+        }
+        let mut user = access(Role::Analyst);
+        user.permissions.push(PermissionGrant {
+            action: Action::HistoryRead,
+            scope: Scope::Own,
+        });
+        assert!(user.require_public_data().is_ok());
+        user.permissions[0].scope = Scope::All;
+        assert!(user.require_public_data().is_err());
+        user.permissions[0] = PermissionGrant {
+            action: Action::FleetManage,
+            scope: Scope::Own,
+        };
+        assert!(user.require_public_data().is_err());
+    }
+
     #[test]
     fn system_entry_accepts_own_metadata_independently_of_compute() {
         let viewer = access(Role::Viewer);

@@ -6,6 +6,7 @@ mod artifacts;
 mod audit;
 mod authz;
 mod autoscaling;
+mod bootstrap_token;
 mod catalog;
 mod cli;
 mod cli_config;
@@ -638,12 +639,7 @@ async fn main() -> anyhow::Result<()> {
         _ => {}
     }
     if std::env::var("DUCKFLEET_ROLE").as_deref() == Ok("gateway") {
-        let token = std::env::var("DUCKFLEET_TOKEN")?;
-        anyhow::ensure!(
-            token.len() >= 16,
-            "DUCKFLEET_TOKEN must have at least 16 characters"
-        );
-        return gateway::serve(token).await;
+        return gateway::serve().await;
     }
     let token = std::env::var("DUCKFLEET_INTERNAL_TOKEN")?;
     anyhow::ensure!(

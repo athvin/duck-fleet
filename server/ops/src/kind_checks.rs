@@ -153,11 +153,15 @@ pub fn validate_role_posture(pods: &[Value]) -> Result<BTreeMap<String, u64>> {
         };
         let spec = &pod["spec"];
         ensure!(
-            util::array(spec.get("volumes"))
-                .iter()
-                .all(|volume| !util::object(volume)
+            util::array(spec.get("volumes")).iter().all(|volume| {
+                if role == "gateway" && volume["name"] == "recovery-token" {
+                    return volume["secret"]["items"]
+                        == json!([{"key":"DUCKFLEET_TOKEN","path":"token"}]);
+                }
+                !util::object(volume)
                     .keys()
-                    .any(|key| key.contains("secret"))),
+                    .any(|key| key.contains("secret"))
+            }),
             "whole-Secret mount in compute"
         );
         for container in util::array(spec.get("containers")) {
@@ -212,13 +216,32 @@ pub fn validate_role_posture(pods: &[Value]) -> Result<BTreeMap<String, u64>> {
                             "DUCKFLEET_MAINTENANCE_DSN".into(),
                             "PLATFORM_MAINTENANCE_DSN".into(),
                         ),
-                        ("DUCKFLEET_TOKEN".into(), "DUCKFLEET_TOKEN".into()),
                         (
                             "DUCKFLEET_INTERNAL_TOKEN".into(),
                             "DUCKFLEET_INTERNAL_TOKEN".into(),
                         ),
                     ]);
                     ensure!(keys == expected, "gateway credential set differs");
+                    ensure!(
+                        !names.contains("DUCKFLEET_TOKEN")
+                            && util::env_map(container.get("env"))
+                                .get("DUCKFLEET_TOKEN_FILE")
+                                .map(String::as_str)
+                                == Some("/etc/duckfleet-recovery/token")
+                            && util::array(spec.get("volumes"))
+                                .iter()
+                                .any(|vol| vol["name"] == "recovery-token"
+                                    && vol["secret"]["items"]
+                                        == json!([{"key":"DUCKFLEET_TOKEN","path":"token"}]))
+                            && util::array(container.get("volumeMounts"))
+                                .iter()
+                                .any(|mount| mount["name"] == "recovery-token"
+                                    && mount["mountPath"] == "/etc/duckfleet-recovery"
+                                    && mount["readOnly"] == true
+                                    && mount.get("subPath").is_none()
+                                    && mount.get("subPathExpr").is_none()),
+                        "gateway must project a single recovery key into a read-only directory"
+                    );
                 }
                 _ => {
                     ensure!(
@@ -528,10 +551,10 @@ mod tests {
                 {"name":"CATALOG_DSN","valueFrom":{"secretKeyRef":{"key":"CATALOG_DSN"}}},
                 {"name":"DUCKFLEET_INTERNAL_TOKEN","valueFrom":{"secretKeyRef":{"key":"DUCKFLEET_INTERNAL_TOKEN"}}}
             ]}]}}),
-            json!({"metadata":{"labels":{"app":"duckfleet-gateway"}},"spec":{"containers":[{"env":[
+            json!({"metadata":{"labels":{"app":"duckfleet-gateway"}},"spec":{"volumes":[{"name":"recovery-token","secret":{"items":[{"key":"DUCKFLEET_TOKEN","path":"token"}]}}],"containers":[{"volumeMounts":[{"name":"recovery-token","readOnly":true,"mountPath":"/etc/duckfleet-recovery"}],"env":[
                 {"name":"PLATFORM_DSN","valueFrom":{"secretKeyRef":{"key":"PLATFORM_GATEWAY_DSN"}}},
                 {"name":"DUCKFLEET_MAINTENANCE_DSN","valueFrom":{"secretKeyRef":{"key":"PLATFORM_MAINTENANCE_DSN"}}},
-                {"name":"DUCKFLEET_TOKEN","valueFrom":{"secretKeyRef":{"key":"DUCKFLEET_TOKEN"}}},
+                {"name":"DUCKFLEET_TOKEN_FILE","value":"/etc/duckfleet-recovery/token"},
                 {"name":"DUCKFLEET_INTERNAL_TOKEN","valueFrom":{"secretKeyRef":{"key":"DUCKFLEET_INTERNAL_TOKEN"}}}
             ]}]}}),
         ];

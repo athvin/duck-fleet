@@ -25,11 +25,22 @@ use tokio::{
 
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub(crate) struct Listener(TcpListener);
+pub(crate) struct Listener {
+    private: TcpListener,
+    public: Option<TcpListener>,
+}
 
 impl Listener {
     pub fn new(listener: TcpListener) -> Self {
-        Self(listener)
+        Self {
+            private: listener,
+            public: None,
+        }
+    }
+
+    pub fn with_public(mut self, public: TcpListener) -> Self {
+        self.public = Some(public);
+        self
     }
 }
 
@@ -37,7 +48,10 @@ impl Listener {
 /// shutdown through this handle wakes blocked Hyper reads/writes and releases
 /// its buffered Bytes; no permit is released while those Bytes remain retained.
 #[derive(Clone, Debug)]
-pub(crate) struct Connection(Arc<std::net::TcpStream>);
+pub(crate) struct Connection {
+    socket: Arc<std::net::TcpStream>,
+    public: bool,
+}
 
 pub(crate) struct Io {
     stream: TcpStream,
@@ -57,11 +71,23 @@ impl axum::serve::Listener for Listener {
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
         loop {
             // Reuse Axum's bounded backoff for accept errors.
-            let (stream, address) = axum::serve::Listener::accept(&mut self.0).await;
+            let ((stream, address), public) = match self.public.as_mut() {
+                Some(exposed) => tokio::select! {
+                    socket = axum::serve::Listener::accept(&mut self.private) => (socket, false),
+                    socket = axum::serve::Listener::accept(exposed) => (socket, true),
+                },
+                None => (
+                    axum::serve::Listener::accept(&mut self.private).await,
+                    false,
+                ),
+            };
             let wrapped = (|| -> io::Result<Io> {
                 // into_std preserves nonblocking mode; from_std requires it.
                 let stream = stream.into_std()?;
-                let connection = Connection(Arc::new(stream.try_clone()?));
+                let connection = Connection {
+                    socket: Arc::new(stream.try_clone()?),
+                    public,
+                };
                 Ok(Io {
                     stream: TcpStream::from_std(stream)?,
                     connection,
@@ -78,7 +104,7 @@ impl axum::serve::Listener for Listener {
     }
 
     fn local_addr(&self) -> io::Result<Self::Addr> {
-        self.0.local_addr()
+        self.private.local_addr()
     }
 }
 
@@ -128,6 +154,10 @@ pub(crate) struct DeliveryGuard {
 }
 
 impl Connection {
+    pub fn is_public(&self) -> bool {
+        self.public
+    }
+
     pub fn delivery(&self) -> DeliveryGuard {
         self.delivery_with_timeout(DELIVERY_TIMEOUT)
     }
@@ -143,7 +173,7 @@ impl Connection {
             // There is no await between winning expiry and shutting down. If
             // owner Drop wins first, this old timer cannot close a reused socket.
             if !observed.swap(true, Ordering::AcqRel) {
-                let _ = connection.0.shutdown(Shutdown::Both);
+                let _ = connection.socket.shutdown(Shutdown::Both);
             }
         });
         DeliveryGuard { finished, timer }

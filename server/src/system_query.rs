@@ -59,7 +59,7 @@ impl Request {
 #[derive(Clone)]
 pub(crate) struct Service {
     config: Arc<tokio_postgres::Config>,
-    bootstrap: Arc<str>,
+    bootstrap: crate::bootstrap_token::BootstrapToken,
     schema: StorageSchema,
     queries: Arc<Semaphore>,
     authentication: Arc<Semaphore>,
@@ -76,8 +76,10 @@ impl Driver {
         let _ = (&mut self.0).await;
     }
 }
+#[derive(Clone, Copy)]
 enum Caller<'a> {
     Token(&'a str),
+    PublicToken(&'a str),
     Identity(&'a Identity),
 }
 fn unavailable() -> ApiError {
@@ -111,7 +113,11 @@ fn db_error(error: tokio_postgres::Error) -> ApiError {
 }
 
 impl Service {
-    pub fn new(dsn: &str, bootstrap: Arc<str>, schema: StorageSchema) -> Result<Self, ApiError> {
+    pub fn new(
+        dsn: &str,
+        bootstrap: crate::bootstrap_token::BootstrapToken,
+        schema: StorageSchema,
+    ) -> Result<Self, ApiError> {
         let mut config: tokio_postgres::Config = dsn.parse().map_err(|_| unavailable())?;
         config.connect_timeout(DEADLINE);
         config.application_name("duckfleet-system");
@@ -139,18 +145,27 @@ impl Service {
         caller: Caller<'_>,
     ) -> Result<(Identity, Access), ApiError> {
         let identity = match caller {
-            Caller::Token(token) if credentials::tokens_match(token, &self.bootstrap) => {
-                Identity::bootstrap()
+            Caller::Token(token) if self.bootstrap.matches(token) => Identity::bootstrap(),
+            Caller::PublicToken(token) if self.bootstrap.matches(token) => {
+                return Err(ApiError::new(
+                    failure::FORBIDDEN,
+                    "use the private operator endpoint",
+                ));
             }
-            Caller::Token(token) => credentials::resolve_async_in(tx, &credentials::digest(token))
-                .await?
-                .ok_or_else(unauthorized)?,
+            Caller::Token(token) | Caller::PublicToken(token) => {
+                credentials::resolve_async_in(tx, &credentials::digest(token))
+                    .await?
+                    .ok_or_else(unauthorized)?
+            }
             Caller::Identity(identity) => identity.clone(),
         };
         if identity.expired() {
             return Err(unauthorized());
         }
         let access = authz::resolve_async_in(tx, &identity).await?;
+        if matches!(caller, Caller::PublicToken(_)) {
+            access.require_public_data()?;
+        }
         Ok((identity, access))
     }
     async fn authenticate_caller(&self, caller: Caller<'_>) -> Result<Identity, ApiError> {
@@ -177,7 +192,9 @@ impl Service {
                     .access(&tx, caller)
                     .await
                     .and_then(|(identity, access)| {
-                        if let Err(error) = access.require_metadata_access() {
+                        if matches!(caller, Caller::PublicToken(_)) {
+                            Ok(identity)
+                        } else if let Err(error) = access.require_metadata_access() {
                             denial =
                                 Some(denial_event(&access, Action::HistoryRead, "system_entry"));
                             Err(error)
@@ -210,6 +227,9 @@ impl Service {
         .await
         .map_err(|_| system_result::timeout())?
     }
+    pub async fn authenticate_public(&self, token: &str) -> Result<Identity, ApiError> {
+        self.authenticate_caller(Caller::PublicToken(token)).await
+    }
     pub async fn authenticate(&self, token: &str) -> Result<Identity, ApiError> {
         self.authenticate_caller(Caller::Token(token)).await
     }
@@ -238,7 +258,12 @@ impl Service {
     }
     /// Body collection is part of the same deadline/admission as authentication,
     /// compilation, probes, execution and serialization. No cached HTTP auth pass.
-    pub async fn http(&self, token: &str, body: Body) -> Result<SystemResult, ApiError> {
+    pub async fn http(
+        &self,
+        token: &str,
+        body: Body,
+        public: bool,
+    ) -> Result<SystemResult, ApiError> {
         let deadline = Instant::now() + DEADLINE;
         let permit = self
             .queries
@@ -251,13 +276,23 @@ impl Service {
                 .map_err(|_| ApiError::bad("system request body must be at most 256 KiB"))?;
             let request: Request = serde_json::from_slice(&bytes)
                 .map_err(|_| ApiError::bad("invalid system query request"))?;
-            self.execute(Caller::Token(token), request, permit, deadline, false)
-                .await
+            self.execute(
+                if public {
+                    Caller::PublicToken(token)
+                } else {
+                    Caller::Token(token)
+                },
+                request,
+                permit,
+                deadline,
+                false,
+            )
+            .await
         })
         .await
         .map_err(|_| system_result::timeout())?
     }
-    pub async fn schema(&self, token: &str) -> Result<SystemResult, ApiError> {
+    pub async fn schema(&self, token: &str, public: bool) -> Result<SystemResult, ApiError> {
         let deadline = Instant::now() + DEADLINE;
         let permit = self
             .queries
@@ -268,7 +303,17 @@ impl Service {
         request.format = Format::Json;
         timeout_at(
             deadline,
-            self.execute(Caller::Token(token), request, permit, deadline, true),
+            self.execute(
+                if public {
+                    Caller::PublicToken(token)
+                } else {
+                    Caller::Token(token)
+                },
+                request,
+                permit,
+                deadline,
+                true,
+            ),
         )
         .await
         .map_err(|_| system_result::timeout())?
