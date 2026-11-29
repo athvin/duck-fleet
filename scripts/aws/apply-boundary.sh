@@ -51,6 +51,10 @@ fi
 # Optional: expose the gateway through an EKS Auto Mode ALB (#210). Both facts are
 # the operator's; the VPC ranges the ALB sends from are looked up, not assumed.
 if [[ -n "${DUCKFLEET_EXPOSURE_HOST:-}${DUCKFLEET_EXPOSURE_CERTIFICATE_ARN:-}" ]]; then
+  aws s3api head-bucket --region "$AWS_REGION" --expected-bucket-owner "$DUCKFLEET_ACCOUNT" \
+    --bucket "duckfleet-alb-logs-$DUCKFLEET_ACCOUNT-$AWS_REGION" || {
+    echo 'Provision the private ALB log bucket using infra/terraform/exposure before exposing the gateway.' >&2; exit 1;
+  }
   certificate_status=$(aws acm describe-certificate --region "$AWS_REGION" \
     --certificate-arn "${DUCKFLEET_EXPOSURE_CERTIFICATE_ARN:?set DUCKFLEET_EXPOSURE_CERTIFICATE_ARN with DUCKFLEET_EXPOSURE_HOST}" \
     --query Certificate.Status --output text)

@@ -374,11 +374,15 @@ pub fn exposure_documents(
             );
         }
     }
+    // A regional ALB can use only a certificate in its own region and account.
+    let arn: Vec<_> = certificate_arn.split(':').collect();
+    let log_bucket = format!("duckfleet-alb-logs-{}-{}", arn[4], arn[3]);
     let path = util::root().join("infra/kubernetes/boundary/eks-exposure/alb.yaml");
     let text = std::fs::read_to_string(path)?
         .replace("${namespace}", namespace)
         .replace("${host}", host)
         .replace("${certificate_arn}", certificate_arn)
+        .replace("${log_bucket}", &log_bucket)
         .replace("${source_cidrs}", &serde_json::to_string(source_cidrs)?);
     if regex::Regex::new(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")?.is_match(&text) {
         bail!("unresolved exposure placeholder");
@@ -737,6 +741,23 @@ mod tests {
             documents[2]["data"]["certificateArn"],
             documents[0]["spec"]["certificateARNs"][0]
         );
+        let attributes = documents[0]["spec"]["loadBalancerAttributes"]
+            .as_array()
+            .unwrap();
+        for (key, value) in [
+            ("access_logs.s3.enabled", "true"),
+            (
+                "access_logs.s3.bucket",
+                "duckfleet-alb-logs-123456789012-us-east-2",
+            ),
+            ("access_logs.s3.prefix", "duckfleet-demo"),
+        ] {
+            assert!(
+                attributes
+                    .iter()
+                    .any(|attribute| attribute["key"] == key && attribute["value"] == value)
+            );
+        }
         // The Auto Mode controller may only set its own tag keys (#210).
         assert!(documents[0]["spec"].get("tags").is_none());
         let values = exposure_values(&documents[2]).unwrap();

@@ -15,6 +15,9 @@ rendered="$validation_dir/rendered.yaml"
 "$TF" -chdir=infra/terraform/cluster init -backend=false -input=false
 "$TF" -chdir=infra/terraform/cluster validate
 "$TF" -chdir=infra/terraform/cluster test
+"$TF" -chdir=infra/terraform/exposure init -backend=false -input=false
+"$TF" -chdir=infra/terraform/exposure validate
+"$TF" -chdir=infra/terraform/exposure test
 ops helm-values default > "$values"
 helm lint infra/helm/duckfleet --namespace duckfleet-dev -f "$values"
 helm template duckfleet infra/helm/duckfleet --namespace duckfleet-dev -f "$values" > "$rendered"

@@ -57,6 +57,76 @@ For a namespace configured with the optional EKS Auto Mode ALB, deployment waits
 
 The operator boundary records the ARN in the namespace's `duckfleet-exposure` ConfigMap. For an existing boundary, the operator can refresh it, set `DUCKFLEET_EXPOSURE_CERTIFICATE_ARN` for the deploy, or run with read access to its IngressClassParams. For a proxied record, set the DNS record to DNS only and point it at the hostname in the Ingress status.
 
+### ALB access logs
+
+The operator provisions a dedicated log bucket per account and region.
+The namespace name is its delivery prefix. Add each exposed namespace to the
+Terraform module's `namespaces` set. The bucket blocks public access, uses
+SSE-S3, and expires objects after 30 days by default. Set `retention_days` in
+the reviewed plan for a different retention period. Application and CI roles
+receive no new log permissions.
+
+Use the boundary operator's normal identity. From the repository root, source
+`scripts/aws/target.env` and initialize the exposure module against its own
+state key. Review the plan, apply it, then run the existing public boundary
+procedure with the issued ACM certificate and host.
+
+```sh
+source scripts/aws/target.env
+terraform -chdir=infra/terraform/exposure init \
+  -backend-config="bucket=$DUCKFLEET_STATE_BUCKET" \
+  -backend-config="region=$DUCKFLEET_REGION" \
+  -backend-config="key=duckfleet/exposure-$DUCKFLEET_ACCOUNT-$DUCKFLEET_REGION.tfstate"
+terraform -chdir=infra/terraform/exposure plan -var="account=$DUCKFLEET_ACCOUNT" \
+  -var="region=$DUCKFLEET_REGION" -out=exposure.tfplan
+terraform -chdir=infra/terraform/exposure apply exposure.tfplan
+bash scripts/aws/apply-boundary.sh
+```
+
+EKS Auto Mode sets `access_logs.s3.enabled`, `access_logs.s3.bucket` and
+`access_logs.s3.prefix` from the IngressClassParams. The managed cluster policy
+permits modifying load-balancer attributes on resources with its cluster tag.
+S3 separately grants the ELB delivery service object writes under the named
+namespace and account. After the controller reconciles, check its events and
+look for a real request. The initial `ELBAccessLogTestFile` only confirms S3
+delivery permissions. [Auto Mode IngressClassParams](https://docs.aws.amazon.com/eks/latest/userguide/auto-configure-alb.html)
+and [cluster role policy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AmazonEKSLoadBalancingPolicy.html).
+
+Send one unauthenticated health request with a unique marker. With a
+read-authorized operator, look for it among recently delivered compressed
+files. Use the UTC date of the request and the following date if it crossed
+midnight. Log publication typically occurs every five minutes and delivery
+is eventually consistent. [ALB access log fields and timing](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-access-logs.html)
+and [ALB bucket requirements](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/enable-access-logging.html).
+
+```sh
+marker="edge-check-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+curl --fail --silent --show-error "https://$DUCKFLEET_EXPOSURE_HOST/healthz?probe=$marker"
+bucket="duckfleet-alb-logs-$DUCKFLEET_ACCOUNT-$DUCKFLEET_REGION"
+prefix="$DUCKFLEET_NAMESPACE/AWSLogs/$DUCKFLEET_ACCOUNT/elasticloadbalancing/$DUCKFLEET_REGION/$(date -u +%Y/%m/%d)/"
+aws s3api list-objects-v2 --bucket "$bucket" --prefix "$prefix" --output json \
+  | jq -r '.Contents // [] | sort_by(.LastModified) | reverse | .[:50][] | .Key' \
+  | while IFS= read -r key; do aws s3 cp "s3://$bucket/$key" - --only-show-errors | gzip -dc | grep -F "$marker"; done
+```
+
+For a query submission, take the session ID from
+`POST /v1/sessions/<id>/queries` in the ALB request field. Match the session
+and UTC request interval to the caller's `query_history` rows. Supply bounded
+RFC3339 timestamps surrounding the log line and its session UUID.
+
+```sh
+duckfleet system sql 'SELECT request_id, session_id, accepted_at, outcome
+  FROM duckfleet_system.query_history
+  WHERE accepted_at >= $1 AND accepted_at < $2 AND session_id = $3
+  ORDER BY accepted_at LIMIT 100' --param "$from" --param "$to" --param "$session"
+```
+ Client retries
+can produce multiple matches. If the request URL includes a query ID, look it
+up directly with `duckfleet query <id>`. Compare the ALB and target
+status codes to locate an edge rejection. A request refused before the gateway
+accepts a statement can have only an edge record. TLS negotiation failures
+require ALB connection logs.
+
 ## Back up the catalog
 
 The catalog is the lake: the bucket's Parquet is unreachable without the rows that
