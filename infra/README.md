@@ -442,6 +442,44 @@ grants. Runtime policies and credential mutations remain audited application
 operations. A grant repair changes database privileges and should run while compute
 is stopped when coupled to role/credential replacement.
 
+### Attach an existing lake with a named PostgreSQL metadata schema
+
+Set `catalogMetadataSchema` to the exact PostgreSQL schema that contains
+`ducklake_metadata`. For Compose workers, set `DUCKFLEET_CATALOG_METADATA_SCHEMA`.
+For example, a schema created as `"Warehouse Ledger"` takes the value
+`Warehouse Ledger`, with its original capitalization and space. Keep the ordinary
+role search path. DuckFleet passes the name to DuckLake's `METADATA_SCHEMA` option
+on persistent and isolated workers, uses catalog format 1.0, and opens the catalog
+with `CREATE_IF_NOT_EXISTS false`. The existing lake retains its inlining policy.
+An absent or inaccessible metadata schema stops startup. [DuckLake attachment options](https://ducklake.select/docs/stable/duckdb/usage/connecting)
+
+Use the S3 bucket and prefix already recorded in that lake. Point `CATALOG_DSN`
+and, for a reader worker, `CATALOG_READER_DSN` at its dedicated PostgreSQL database.
+Provision platform history in the separate platform database. Give the writer
+the schema privileges and ownership required for normal DuckLake writes and
+maintenance. Give the reader `USAGE` on the schema and `SELECT` on the metadata
+tables, including those the owner may create later. The reader must have no DDL,
+DML or object ownership in the metadata schema. Ordinary lake SQL continues to
+refer to logical schemas such as `lake.main`.
+
+For recovery on an externally hosted catalog, retain the underlying Parquet
+objects and a PostgreSQL custom-format dump of the complete catalog database.
+Use PostgreSQL service names configured for your protected backup and recovery
+connections. Provision the same scoped roles on the recovery host first.
+
+```sh
+pg_dump --format=custom --dbname='service=lake_backup' --file=lake.dump
+# The destination is an empty, dedicated recovery database.
+pg_restore --clean --if-exists --single-transaction --exit-on-error \
+  --dbname='service=lake_recovery' lake.dump
+```
+
+Start a recovery worker against this copy with the same metadata schema, catalog
+version and data prefix. Check a current query and a retained snapshot before
+resuming writes. Back up and restore the platform database separately using its own
+service and archive. A catalog dump references data files at the recorded paths and
+the two database dumps have separate snapshot times.
+
 Before a schema 2 upgrade, review `authorization.defaultPersistentGrant` (default
 `{pool: small, cpu: 1, memory: 1Gi, disk: 2Gi}`). The chart requires this explicit
 envelope to cover its configured default pool; named custom defaults need a matching

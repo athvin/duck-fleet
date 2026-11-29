@@ -110,6 +110,9 @@ postgres:
 # the worker IAM policy should be scoped to the same prefix — that policy is the
 # storage half of namespace isolation, and it lives with whoever owns IAM.
 lakePrefix: lake
+# Set only to attach an existing PostgreSQL-backed DuckLake. Use the exact
+# metadata schema name. Workers refuse to initialize it when it is absent.
+catalogMetadataSchema: ""
 
 # Enable after installing result-prefix Pod Identity for both worker and gateway.
 # This prefix must be separate from lakePrefix (neither may contain the other).
