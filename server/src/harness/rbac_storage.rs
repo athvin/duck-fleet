@@ -500,6 +500,21 @@ fn fixtures(
     revoked_credential_audit(admin, worker, gateway, &epoch, &alice, roles)?;
     audit_atomicity(admin, worker, &epoch, &sa, &alice, &bob, roles)?;
     retained_attribution(admin, worker, gateway, maintainer, &epoch, &sa, &alice)?;
+    // Retention locks its bounded batch even on an empty table. PostgreSQL
+    // requires a column UPDATE grant for that lock in addition to SELECT.
+    maintainer.query(
+        "SELECT generation FROM compute_groups LIMIT 1 FOR UPDATE SKIP LOCKED",
+        &[],
+    )?;
+    anyhow::ensure!(
+        !maintainer
+            .query_one(
+                "SELECT has_column_privilege(current_user,'compute_groups','placement','UPDATE')",
+                &[]
+            )?
+            .get::<_, bool>(0),
+        "retention must not rewrite a group's authorized placement"
+    );
     let report = platform::maintenance_pass(
         maintainer,
         Uuid::new_v4(),

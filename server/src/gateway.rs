@@ -1761,11 +1761,13 @@ impl Gateway {
         let app = self.clone();
         let identity = identity.clone();
         let (sender, receiver) = tokio::sync::oneshot::channel();
+        let disconnected = tokio_util::sync::CancellationToken::new();
+        let _caller = disconnected.clone().drop_guard();
         // The client may disconnect while Kubernetes is placing the pod. Complete
         // the durable open and retire an undelivered session through normal cleanup.
         tokio::spawn(async move {
             let result = app
-                .open_operation_inner(request, &identity, operation)
+                .open_operation_inner(request, &identity, operation, disconnected)
                 .await;
             if let Err(Ok(SessionOutcome::Opened { id, .. })) = sender.send(result) {
                 app.close_internal(id).await;
@@ -1779,6 +1781,7 @@ impl Gateway {
         request: SessionRequest,
         identity: &Identity,
         operation: TrustedOperation,
+        disconnected: tokio_util::sync::CancellationToken,
     ) -> Result<SessionOutcome, ApiError> {
         if self.draining.load(Ordering::Acquire) {
             return Err(draining_refusal());
@@ -1832,6 +1835,12 @@ impl Gateway {
                 .unwrap_or_default();
         if isolated {
             loop {
+                if member.is_some() && disconnected.is_cancelled() {
+                    return Err(ApiError::new(
+                        failure::CANCELED,
+                        "caller left before group admission",
+                    ));
+                }
                 let actor = access.actor.clone();
                 let resources = placement.resources;
                 let shape = placement.clone();
@@ -1878,7 +1887,12 @@ impl Gateway {
                         ));
                     }
                     crate::compute_groups::Admission::Busy => {
-                        tokio::time::sleep(Duration::from_millis(250)).await
+                        tokio::select! {
+                            _ = disconnected.cancelled() => return Err(ApiError::new(
+                                failure::CANCELED, "caller left before group admission"
+                            )),
+                            _ = tokio::time::sleep(Duration::from_millis(250)) => {}
+                        }
                     }
                 }
             }
