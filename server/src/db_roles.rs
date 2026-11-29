@@ -165,6 +165,12 @@ pub(crate) fn grant_runtime(tx: &mut Transaction<'_>, roles: &RoleNames) -> Resu
     for table in ["compute_groups", "compute_group_members"] {
         tx.batch_execute(&format!("GRANT SELECT,INSERT,UPDATE ON {} TO {gateway}; GRANT SELECT,DELETE ON {} TO {maintainer}", qualified(table), qualified(table)))?;
     }
+    // PostgreSQL requires UPDATE on at least one column to take the retention
+    // batch's FOR UPDATE SKIP LOCKED row lock. Fenced groups can be pruned.
+    tx.batch_execute(&format!(
+        "GRANT UPDATE(fenced_at) ON {} TO {maintainer}",
+        qualified("compute_groups")
+    ))?;
     for table in POLICY_TABLES {
         tx.batch_execute(&format!("GRANT SELECT ON {} TO {all}", qualified(table)))?;
     }
