@@ -14,7 +14,12 @@ dbt=(dbt --profiles-dir .)
 
 "${dbt[@]}" deps
 # DUCKFLEET_COMPAT_ISOLATED=false where the gateway has no isolated compute.
-"${dbt[@]}" build --full-refresh --vars "{isolated: ${DUCKFLEET_COMPAT_ISOLATED:-true}}"
+if [[ ${DUCKFLEET_COMPAT_ISOLATED:-true} == true ]]; then
+  build_vars='{isolated: true}'
+else
+  build_vars='{isolated: false, sized_test_platform: {tags: {suite: package-compat}}}'
+fi
+"${dbt[@]}" build --full-refresh --vars "$build_vars"
 if [[ ${DUCKFLEET_VERIFY_PACKAGE_TAGS:-false} == true ]]; then
   duckfleet-server --dbt-package-tags
 fi

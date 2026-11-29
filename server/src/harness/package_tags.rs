@@ -28,6 +28,8 @@ pub(super) async fn check(ctx: &Ctx) -> Result<()> {
             "package build has no {prefix} node"
         );
     }
+    let isolated = std::env::var("DUCKFLEET_COMPAT_ISOLATED").as_deref() != Ok("false");
+    let mut sized_tests = BTreeSet::new();
     let client = ctx.client()?;
     let path = format!("/v1/queries?invocation_id={invocation}&limit=100");
     let mut page = path.clone();
@@ -49,6 +51,32 @@ pub(super) async fn check(ctx: &Ctx) -> Result<()> {
                 "missing project tag on {model} query {}",
                 row["query_id"]
             );
+            if model.starts_with("test.") {
+                let name = model.split('.').nth(2).context("test name")?;
+                let sized = matches!(name, "sized_order_amounts" | "sized_unique_order_keys");
+                if sized {
+                    sized_tests.insert(name.to_owned());
+                }
+                if sized && isolated {
+                    ensure!(
+                        row["selected_mode"] == "isolated"
+                            && row["selected_cpu"] == 1
+                            && row["selected_memory_bytes"] == (1_i64 << 30)
+                            && row["selected_disk_bytes"] == (2_i64 << 30)
+                            && row["worker_id"]
+                                .as_str()
+                                .is_some_and(|id| id.starts_with("duckfleet-session-")),
+                        "test {name} did not run on its requested isolated pod: {}",
+                        row["query_id"]
+                    );
+                } else {
+                    ensure!(
+                        row["selected_mode"] == "persistent",
+                        "unexpected test placement for {name}: {}",
+                        row["query_id"]
+                    );
+                }
+            }
             seen.insert(model.to_owned());
         }
         let Some(cursor) = records["next_before"].as_i64() else {
@@ -56,11 +84,15 @@ pub(super) async fn check(ctx: &Ctx) -> Result<()> {
         };
         page = format!("{path}&before={cursor}");
     }
+    ensure!(
+        sized_tests.len() == 2,
+        "missing singular or generic sized test"
+    );
     for id in expected {
         ensure!(seen.contains(id), "no statements recorded for {id}");
     }
     println!(
-        "PASS: project tags reached every statement for {} package nodes",
+        "PASS: project tags reached every statement for {} package nodes and all test placements matched (isolation enabled: {isolated})",
         seen.len()
     );
     Ok(())
