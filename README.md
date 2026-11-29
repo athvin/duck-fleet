@@ -47,8 +47,8 @@ classification, admission control, and metering with budgets. You observe
 runtime queries without paying for a separate tool.
 
 **dbt-native.** A first-class DuckFleet adapter, in the `athvin/dbt` fork of
-dbt-core v2, builds SQL models against DuckFleet, and each model names its own
-compute in `meta.platform`.
+dbt-core v2, builds SQL models against DuckFleet. Models, singular tests and
+generic tests can each request compute through `meta.platform`. [Sizing tests](#sizing-tests)
 
 **Interfaces today.** The [Postgres wire front](#the-postgres-wire-front) is
 the headline client experience, and it is still opt-in and partial: simple
@@ -270,6 +270,49 @@ docker compose run --rm dbt dbt run --select fct_orders --full-refresh \
 docker compose run --rm dbt dbt run --select fct_orders --full-refresh \
   --vars '{"fct_cpu":2,"fct_memory":"2Gi"}'
 ```
+
+### Sizing tests
+
+Cheap tests can use the shared persistent pool. An independently sized test
+starts its own isolated pod, so its first query includes pod startup time.
+For a large table scan, choose the CPU, memory and spill disk the check needs.
+Tests use the same compute grants as models. If a request exceeds the
+principal's grant, the gateway refuses the open before the test runs.
+
+Set the size in a **singular test** when a specific SQL check needs its own pod.
+
+```sql
+{{ config(meta={'platform': {'cpu': 1, 'memory': '1Gi', 'disk': '2Gi'}}) }}
+select order_id from {{ ref('orders') }} where amount < 0
+```
+
+For one **generic test**, set the size on the test instance in the model YAML.
+Other tests on that model keep their own settings.
+
+```yaml
+models:
+  - name: orders
+    columns:
+      - name: order_id
+        data_tests:
+          - unique:
+              config:
+                meta:
+                  platform: {cpu: 1, memory: 1Gi, disk: 2Gi}
+```
+
+Use a **project default** when all tests in the project need the same shape.
+Use the project name from your own `dbt_project.yml`.
+
+```yaml
+data_tests:
+  my_project:
+    +meta:
+      platform: {cpu: 1, memory: 1Gi, disk: 2Gi}
+```
+
+To share one physical pod across several tests in the same invocation, assign
+them to a declared compute group. [Shared isolated compute](docs/dbt-compute-groups.md)
 
 ## Layout
 

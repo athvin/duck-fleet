@@ -138,12 +138,17 @@ pub fn chart_scaled(args: Vec<String>) -> Result<()> {
 }
 
 pub fn chart_autoscaling(args: Vec<String>) -> Result<()> {
-    if args.len() != 1 {
-        bail!("usage: chart-autoscaling <rendered.yaml>");
+    if args.is_empty() || args.len() > 2 {
+        bail!("usage: chart-autoscaling <rendered.yaml> [minimum]");
     }
+    let minimum = args
+        .get(1)
+        .map(|value| value.parse::<u64>())
+        .transpose()?
+        .unwrap_or(1);
     let documents = documents(&args[0])?;
     for (name, desired) in [
-        ("worker-pool-interactive-0", 1),
+        ("worker-pool-interactive-0", minimum),
         ("worker-pool-interactive-1", 0),
     ] {
         let worker = documents
