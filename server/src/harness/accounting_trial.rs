@@ -149,6 +149,33 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
         );
         tokio::time::sleep(Duration::from_secs(2)).await;
     };
+    // dbt can open additional connections for discovery. Key the comparison by
+    // the metered session so those statements cannot inflate a model's time.
+    let statement_rows = query(
+        "SELECT model_id, session_id, COUNT(*) AS statements,
+           MAX(session_capacity_wait_ms), MAX(session_pod_startup_ms),
+           MAX(session_pod_ready_wait_ms), SUM(engine_elapsed_ms), SUM(lifecycle_ms),
+           session_node_newly_added
+         FROM duckfleet_system.query_history
+         WHERE accepted_at >= $1 AND accepted_at < $2 AND invocation_id=$3
+           AND selected_mode='isolated'
+         GROUP BY model_id, session_id, session_node_newly_added ORDER BY model_id",
+    )
+    .await?;
+    let mut statement_times = BTreeMap::new();
+    for row in &statement_rows {
+        let session = row[1].as_str().context("isolated statement session")?;
+        ensure!(
+            statement_times.insert(session, row).is_none(),
+            "pod observations changed within session {session}"
+        );
+    }
+    let integer = |value: &Value| -> Result<i64> {
+        Ok(value
+            .as_str()
+            .context("expected a system SQL integer")?
+            .parse()?)
+    };
     let timings: BTreeMap<_, _> = entries
         .iter()
         .filter_map(|e| Some((e["unique_id"].as_str()?, e["execution_time"].as_f64()?)))
@@ -205,7 +232,36 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
             "reservation charge differs from the rate card for {model}"
         );
         let wall = timings.get(model).context("no matching dbt node result")?;
-        evidence.push(json!({"model":model,"pod":row[1],"session":row[9],"requested_at":row[2],"scheduled_at":row[3],"ready_at":row[4],"ended_at":row[5],"request_to_ready_ms":wait,"caller_model_seconds":wall,"history_reserved_ms":reserved,"meter_reserved_ms":quantity,"delta_ms":quantity-reserved,"amount_micro_usd":meter[5],"rate_micro_usd_per_unit_hour":meter[6],"rate_card_version":meter[7]}));
+        let statements = statement_times
+            .remove(row[9].as_str().context("metered session")?)
+            .with_context(|| format!("no statement history for {model}"))?;
+        let count = integer(&statements[2])?;
+        let capacity = integer(&statements[3])?;
+        let startup = integer(&statements[4])?;
+        let pod_wait = integer(&statements[5])?;
+        let engine = integer(&statements[6])?;
+        let lifecycle = integer(&statements[7])?;
+        ensure!(
+            statements[0] == row[0]
+                && count > 0
+                && (pod_wait - wait).abs() <= 1
+                && (capacity + startup - pod_wait).abs() <= 1,
+            "statement and pod observations disagree for {model}"
+        );
+        let wall_ms = (wall * 1000.0).round() as i64;
+        evidence.push(json!({
+            "model":model, "pod":row[1], "session":row[9], "requested_at":row[2],
+            "scheduled_at":row[3], "ready_at":row[4], "ended_at":row[5],
+            "request_to_ready_ms":wait, "caller_model_seconds":wall,
+            "history_reserved_ms":reserved, "meter_reserved_ms":quantity,
+            "delta_ms":quantity-reserved, "amount_micro_usd":meter[5],
+            "rate_micro_usd_per_unit_hour":meter[6], "rate_card_version":meter[7],
+            "statements":count, "history_capacity_wait_ms":capacity, "history_startup_ms":startup,
+            "history_pod_wait_ms":pod_wait, "history_node_newly_added":statements[8],
+            "history_engine_ms":engine, "history_lifecycle_ms":lifecycle,
+            "residual_after_engine_ms":wall_ms-pod_wait-engine,
+            "residual_after_lifecycle_ms":wall_ms-pod_wait-lifecycle
+        }));
     }
     println!(
         "FAN_ACCOUNTING {}",
