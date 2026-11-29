@@ -209,6 +209,11 @@ scale_stage() {
   # security and writable artifact mounts used by the AWS harness.
   harness duckfleet-scale 'duckfleet-server --scale'
   grep -q 'PASS: scale build completed' artifacts/kind/duckfleet-scale.log
+  if [[ ${DUCKFLEET_KIND_PACKAGE_TESTS:-false} == true ]]; then
+    # Both dbt and its package verification run in the released Linux image.
+    # Only the hosted runner uses Docker host networking for this loopback port.
+    bash scripts/ci/kind-package-tests.sh "$CONTEXT" "$NS" "$work"
+  fi
 }
 if [[ "$part" == scale ]]; then
   scale_stage

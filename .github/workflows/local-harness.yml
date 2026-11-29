@@ -188,6 +188,7 @@ jobs:
       - name: Kubernetes release and in-cluster dbt harness (${{ matrix.part }})
         env:
           DUCKFLEET_K8S_PART: ${{ matrix.part }}
+          DUCKFLEET_KIND_PACKAGE_TESTS: ${{ matrix.part == 'scale' }}
         run: make test-k8s
       - name: Save cluster evidence
         if: always()

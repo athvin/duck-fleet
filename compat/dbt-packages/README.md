@@ -24,6 +24,14 @@ Last run: 2026-11-27, `duckfleet-demo` on EKS (er-dev), dbt-duckfleet 0.1.7
 | dbt-labs/audit_helper | 0.14.0 | `compare_queries` | pass |
 | dbt-labs/codegen | 0.14.1 | `generate_model_yaml`, `generate_source` (with `table_names`), `generate_base_model` | pass |
 
+### Test placement in CI
+
+The hosted Kind lane runs `sized_order_amounts` (singular) and
+`sized_unique_order_keys` (generic) with 1 CPU, 1 GiB memory and 2 GiB spill disk.
+It reads each test's statement history for that invocation and checks the worker
+ID, compute mode and selected size. The remaining tests run on persistent
+workers. The Compose lane exercises the same two tests on its persistent pool.
+
 ## Known gaps
 
 - **`dbt_utils.get_relations_by_pattern`, and anything built on it.** That
