@@ -22,6 +22,9 @@ spec:
     - ${certificate_arn}
   sslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
   loadBalancerAttributes:
+    # The gateway reads the ALB-appended final address only from its configured peers.
+    - key: routing.http.xff_header_processing.mode
+      value: append
     # A statement is one HTTP request; heavy isolated models outlive the 60s default.
     - key: idle_timeout.timeout_seconds
       value: "900"

@@ -19,6 +19,7 @@ axum = "0.8"
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 duckdb = "=1.20001.0"
 futures-util = "0.3.32"
+ipnet = "2.12.2"
 object_store = { version = "=0.14.2", default-features = false, features = ["aws-base", "reqwest", "ring"] }
 postgres = "0.19.14"
 # rustls, used with the built-in roots switched off: the only certificate the

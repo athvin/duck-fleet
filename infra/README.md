@@ -647,6 +647,28 @@ where an interrupted sweep left off (duck-fleet#80). Expiry forfeits time travel
 past a week on the dev lake, which is disposable; a production target would keep a
 longer window or move maintenance to a dedicated schedule.
 
+## Failed authentication on the public gateway
+
+A gateway replica counts HTTP 401 responses by source address in a 60-second
+window. After ten failures, the public API returns HTTP 429 with a
+`Retry-After` value for the rest of the window. This applies to normal data
+requests and system queries. Health checks, private operator access and
+statements already running remain available.
+
+For an EKS ALB, the gateway uses the final client address appended by the load
+balancer when the socket peer belongs to its configured VPC ranges. Other peers
+are counted by their socket address. Clients sharing an internet egress address
+share a budget on each replica. Each replica tracks 4,096 individual sources
+and shares a separate overflow budget among additional sources.
+
+Use `GET /v1/auth/failures` through a private gateway port-forward with audit
+read permission. It returns up to 100 active source windows and aggregate counts
+since that process started. The private `/metrics` endpoint exports
+`duckfleet_public_auth_failures_total` and `duckfleet_public_auth_throttled_total`.
+Sum their rates across replicas for a fleet view. Gateway logs record the
+address on the first refusal and at the threshold. Metrics contain no bearer
+values or per-address labels.
+
 ## Rotate the gateway recovery credential
 
 The public ingress forwards to the gateway's data listener on port 8081. Named analyst and viewer credentials can use their granted data operations there. Credential issuance, policy changes, maintenance, fleet management and audit use the private listener on port 8080. Administrative roles and credentials with broader grants must use that listener, including for system SQL. The gateway determines the listener from the accepted socket.

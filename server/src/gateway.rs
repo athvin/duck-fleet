@@ -516,6 +516,34 @@ fn public_data_route(path: &str) -> bool {
     )
 }
 
+async fn limit_failed_auth(
+    State(app): State<Gateway>,
+    ConnectInfo(connection): ConnectInfo<crate::http_transport::Connection>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if !connection.is_public() {
+        return next.run(request).await;
+    }
+    let source = app
+        .auth_failures
+        .source(connection.peer().ip(), request.headers());
+    if let Some(seconds) = app.auth_failures.retry_after(source, Instant::now()) {
+        let mut response =
+            ApiError::new(failure::AUTH_THROTTLED, "too many failed authentications")
+                .into_response();
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, seconds.into());
+        return response;
+    }
+    let response = next.run(request).await;
+    if response.status() == StatusCode::UNAUTHORIZED {
+        app.auth_failures.refused(source, Instant::now());
+    }
+    response
+}
+
 /// Authenticates every `/v1` request and attaches the principal.
 async fn authenticate(
     State(app): State<Gateway>,
@@ -605,6 +633,7 @@ pub(crate) struct Gateway {
     /// gateway has no engine slot to watch, so this count is its notion of busy.
     inflight: Arc<AtomicUsize>,
     authn: Arc<Authn>,
+    auth_failures: Arc<crate::auth_failures::AuthFailures>,
     gateway_id: String,
     gateway_epoch: Uuid,
     recover_sibling_routes: bool,
@@ -3313,6 +3342,14 @@ async fn retention_report(
     Ok(Json(report))
 }
 
+async fn auth_failure_report(
+    State(app): State<Gateway>,
+    Extension(identity): Extension<Identity>,
+) -> Result<Json<Value>, ApiError> {
+    app.authorize_action(&identity, Action::AuditRead, None)
+        .await?;
+    Ok(Json(app.auth_failures.report(Instant::now())))
+}
 async fn operational_metrics(
     State(app): State<Gateway>,
     Extension(identity): Extension<Identity>,
@@ -3373,6 +3410,7 @@ async fn operational_metrics(
         "# DuckFleet operational metrics; database counters are cumulative, not process-reset.\n\
          # Observed OOM evidence is unavailable; unknown worker loss is not classified as OOM.\n",
     );
+    text.push_str(&app.auth_failures.metrics());
     text.push_str(&crate::telemetry::gauge(
         "duckfleet_active_queries",
         &[],
@@ -3667,6 +3705,7 @@ pub(crate) async fn serve() -> anyhow::Result<()> {
     )
     .map_err(|e| anyhow::anyhow!("{}", e.1))?;
     let app = Gateway {
+        auth_failures: Arc::new(crate::auth_failures::AuthFailures::configured()?),
         client: Client::builder()
             .timeout(Duration::from_secs(75))
             .retry(reqwest::retry::never())
@@ -3795,6 +3834,7 @@ pub(crate) async fn serve() -> anyhow::Result<()> {
         .route("/v1/compute", get(compute_report))
         .route("/v1/retention", get(retention_report))
         .route("/metrics", get(operational_metrics))
+        .route("/v1/auth/failures", get(auth_failure_report))
         .route("/v1/pools", get(pool_discovery))
         .route("/v1/pools/reload", post(reload_pools))
         .route("/v1/principals", get(list_principals))
@@ -3855,10 +3895,13 @@ pub(crate) async fn serve() -> anyhow::Result<()> {
     let draining = app.draining.clone();
     let inflight = app.inflight.clone();
     let job_dispatcher = app.spawn_job_dispatcher();
-    let router = Router::new()
-        .route("/healthz", get(health))
-        .merge(api)
+    let router = api
         .merge(system_api)
+        .route_layer(middleware::from_fn_with_state(
+            app.clone(),
+            limit_failed_auth,
+        ))
+        .route("/healthz", get(health))
         .layer(DefaultBodyLimit::max(1_048_576))
         .with_state(app);
     let maintenance = crate::platform::spawn_maintenance(maintenance_dsn, maintenance_config);
@@ -4083,6 +4126,7 @@ mod tests {
                 .build()
                 .unwrap(),
             authn: Authn::new(token.clone().into(), dsn.into()),
+            auth_failures: Arc::default(),
             gateway_id: "test-gateway".into(),
             gateway_epoch: Uuid::new_v4(),
             recover_sibling_routes: false,

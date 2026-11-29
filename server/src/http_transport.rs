@@ -50,6 +50,7 @@ impl Listener {
 #[derive(Clone, Debug)]
 pub(crate) struct Connection {
     socket: Arc<std::net::TcpStream>,
+    peer: SocketAddr,
     public: bool,
 }
 
@@ -86,6 +87,7 @@ impl axum::serve::Listener for Listener {
                 let stream = stream.into_std()?;
                 let connection = Connection {
                     socket: Arc::new(stream.try_clone()?),
+                    peer: address,
                     public,
                 };
                 Ok(Io {
@@ -154,6 +156,10 @@ pub(crate) struct DeliveryGuard {
 }
 
 impl Connection {
+    pub fn peer(&self) -> SocketAddr {
+        self.peer
+    }
+
     pub fn is_public(&self) -> bool {
         self.public
     }

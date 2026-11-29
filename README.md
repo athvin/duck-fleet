@@ -479,6 +479,7 @@ credential from the environment, or a credential it issued; see
 | GET | `/v1/principals` | Paginated stable principals (grant management permission) |
 | GET/PUT | `/v1/principals/{principal}/policy` | Inspect or atomically replace a principal policy |
 | GET | `/v1/audit` | Paginated append-only audit events (audit read permission) |
+| GET | `/v1/auth/failures` | Recent public HTTP authentication failures on this gateway, with bounded source windows (private listener, audit read) |
 
 `GET /v1/workers` remains available while SQL runs. Each reachable worker reports
 its `worker_id`, per-process `boot_id`, `state`, `ready`, `draining`,
