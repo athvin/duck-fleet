@@ -1258,7 +1258,7 @@
           "nullable": false,
           "sensitivity": "Metadata",
           "units": null,
-          "description": "Worker, queue, recovery, or correction source."
+          "description": "Worker, queue, recovery, gateway, or correction source."
         },
         {
           "name": "corrects_event_id",

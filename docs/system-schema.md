@@ -99,6 +99,34 @@ events; summing history durations after such a join can double-count them. Missi
 usage is not proof that work was free. Model and fingerprint grouping requires
 SQL-read permission over all visible rows.
 
+## Isolated pod usage and budgets
+
+`duckfleet usage` reports the `compute` meter for statement engine time and
+`isolated_reserved` for an isolated pod’s scheduled lifetime. The reserved
+interval starts at the Kubernetes PodScheduled transition and ends when the
+gateway confirms that the pod is gone. It includes startup, idle time, failed
+opens after scheduling, and sessions that execute zero statements. Use the
+reserved event’s `execution_id` to look up the pod’s `request_id` in compute
+history. Both timestamps come from that same history row.
+
+The gateway snapshots `DUCKFLEET_RESERVED_MICRO_USD_PER_UNIT_HOUR` and the
+rate-card version when it reserves the pod. The default development rate is
+100,000 micro-USD per normalized unit-hour. The charge uses the requested size
+and rounds up to the next micro-USD. Operators can set this rate independently
+of the engine rate. An installation that measures allocation without attaching
+a price can configure it to zero. The rate is a deployment price estimate.
+Historical worker-only observations lack a scheduled timestamp and a recorded
+reserved-time rate. They remain available in compute history.
+
+Prepaid budgets and per-job checks use engine charges. The reserved-time meter
+reports allocation cost separately, including time before admission of the
+first statement. Reservations, budget reconciliation, and historical engine
+charges retain the existing prepaid accounting. The `page_summary` in
+`duckfleet usage` shows both meter amounts and their combined total for the
+returned page, in integer micro-USD formatted as decimal strings. The combined
+amount includes two overlapping meters. For an entire reporting window use
+`SUM(amount_micro_usd)` grouped by `meter_name` in system SQL.
+
 ## Session tags
 
 Send a top-level `tags` object with `POST /v1/sessions`. Each session accepts up to

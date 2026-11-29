@@ -1901,6 +1901,7 @@ impl Gateway {
                 let lifecycle_id = format!("{}{open_span}", crate::isolated::PREFIX);
                 let principal_id = access.actor.principal_id.clone();
                 let reservation_id = lifecycle_id.clone();
+                let rate = self.rate.clone();
                 self.control_db(move |db| {
                     let mut tx = db.transaction().map_err(|_| ApiError::internal())?;
                     crate::compute_lifecycle::reserve(
@@ -1910,7 +1911,7 @@ impl Gateway {
                         "isolated",
                         placement.resources,
                     )?;
-                    crate::compute_history::provisioning(&mut tx, &reservation_id)?;
+                    crate::compute_history::provisioning(&mut tx, &reservation_id, &rate)?;
                     tx.commit().map_err(|_| ApiError::internal())
                 })
                 .await?;
@@ -3606,6 +3607,7 @@ mod tests {
                 dsn.into(),
                 crate::pricing::RateCard {
                     version: "test".into(),
+                    reserved_micro_usd_per_unit_hour: 125_000,
                     compute_micro_usd_per_unit_hour: 100_000,
                 },
             ),
@@ -3613,6 +3615,7 @@ mod tests {
             retired_pods: Arc::new(Mutex::new(HashMap::new())),
             rate: crate::pricing::RateCard {
                 version: "test".into(),
+                reserved_micro_usd_per_unit_hour: 125_000,
                 compute_micro_usd_per_unit_hour: 100_000,
             },
             draining: Arc::new(AtomicBool::new(false)),

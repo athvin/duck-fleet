@@ -142,7 +142,7 @@ pub(crate) fn reconcile(transaction: &mut Transaction) -> Result<()> {
     )?;
     transaction.execute(
         "UPDATE budget SET
-            spent_micro_usd = (SELECT COALESCE(SUM(amount_micro_usd),0) FROM usage_events),
+            spent_micro_usd = (SELECT COALESCE(SUM(amount_micro_usd),0) FROM usage_events WHERE meter_name <> 'isolated_reserved'),
             held_micro_usd = (SELECT COALESCE(SUM(reserved_micro_usd),0) FROM reservations WHERE state='held'),
             reconciled_at = now()
          WHERE budget_id=$1",
@@ -556,6 +556,7 @@ pub(crate) fn settle_saved_in(
     let units: i64 = row.get(0);
     let reserved: i64 = row.get(1);
     let rate = pricing::RateCard {
+        reserved_micro_usd_per_unit_hour: 0,
         compute_micro_usd_per_unit_hour: row
             .get::<_, Option<i64>>(2)
             .ok_or_else(|| anyhow::anyhow!("queued reservation has no saved rate"))?,
@@ -642,6 +643,7 @@ pub(crate) fn summary(
         "held_reservations": totals.get::<_, i64>(1),
         "rate_card_version": rate.version,
         "compute_micro_usd_per_unit_hour": rate.compute_micro_usd_per_unit_hour,
+        "reserved_micro_usd_per_unit_hour": rate.reserved_micro_usd_per_unit_hour,
     }))
 }
 
@@ -706,6 +708,7 @@ mod tests {
         // The deployment's rate has since doubled; the orphan keeps its old price.
         let doubled = pricing::RateCard {
             version: "dev-2x".into(),
+            reserved_micro_usd_per_unit_hour: 125_000,
             compute_micro_usd_per_unit_hour: 2 * HOUR,
         };
         let at_old_rate = recovery_amount(Some(HOUR), &doubled, 1, 36_000, HOUR);
@@ -726,6 +729,7 @@ mod tests {
     fn a_doubled_rate_halves_the_deadline_a_budget_buys() {
         let doubled = pricing::RateCard {
             version: "dev-2x".into(),
+            reserved_micro_usd_per_unit_hour: 125_000,
             compute_micro_usd_per_unit_hour: 2 * HOUR,
         };
         let (at_dev, _) = decide(HOUR, HOUR, 1, 7200, &card()).unwrap();

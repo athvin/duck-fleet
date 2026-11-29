@@ -317,6 +317,7 @@ fn fixtures(client: &mut Client, schema: &str) -> Result<()> {
     )?;
     let rate = RateCard {
         version: "upgrade-fixture-1".into(),
+        reserved_micro_usd_per_unit_hour: 125_000,
         compute_micro_usd_per_unit_hour: 100_000,
     };
     let mut transaction = client.transaction()?;
@@ -492,6 +493,7 @@ fn fixtures(client: &mut Client, schema: &str) -> Result<()> {
     // durable copy remains useful even after the diagnostic row is deleted.
     let recovery_rate = RateCard {
         version: "upgrade-fixture-2".into(),
+        reserved_micro_usd_per_unit_hour: 125_000,
         compute_micro_usd_per_unit_hour: 900_000,
     };
     let mut transaction = client.transaction()?;

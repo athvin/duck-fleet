@@ -546,8 +546,8 @@ pub(crate) fn record_binding_target(
     if let Some(pod) = &target.pod_name {
         let placement: Placement = serde_json::from_str(j.get::<_, &str>(4))?;
         tx.execute("INSERT INTO compute_history(pod_name,open_span_id,namespace_id,owner_principal_id,principal,
-            requested_cpu,requested_memory_bytes,requested_disk_bytes,model_id,invocation_id,tags)
-            SELECT $2,$3,namespace_id,owner_principal_id,principal,$4,$5,$6,model_id,invocation_id,'{}'
+            requested_cpu,requested_memory_bytes,requested_disk_bytes,model_id,invocation_id,tags,actor_kind,actor_credential_id)
+            SELECT $2,$3,namespace_id,owner_principal_id,principal,$4,$5,$6,model_id,invocation_id,tags::text,actor_kind,actor_credential_id
             FROM requests WHERE request_id=$1 ON CONFLICT(pod_name) DO NOTHING",
             &[&token.request_id.to_string(),pod,&token.open_span_id.to_string(),&i64::from(placement.resources.cpu),
             &(placement.resources.memory_bytes as i64),&(placement.resources.disk_bytes as i64)])?;
