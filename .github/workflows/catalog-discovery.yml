@@ -1,0 +1,60 @@
+name: Catalog discovery benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/catalog-discovery.yml
+      - 'docs/catalog-discovery/fixture/**'
+      - docs/catalog-discovery/compose.yaml
+      - docs/catalog-discovery/run.sh
+      - server/src/harness/catalog_discovery.rs
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {id: ascending, order: '0 256'}
+          - {id: descending, order: '256 0'}
+    env:
+      COMPOSE_PROJECT_NAME: dfcatalog${{ github.run_id }}r${{ github.run_attempt }}${{ matrix.id }}
+      COMPOSE_FILE: compose.yaml:docs/catalog-discovery/compose.yaml
+      DUCKFLEET_PORT: 18080
+      ORDER: ${{ matrix.order }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build the fixture images
+        run: |
+          docker compose build worker-small bucket-init object-store-tls
+      - name: Install the released adapter
+        run: |
+          set -euo pipefail
+          release=$(sed -n 's/^ARG DBT_RELEASE=//p' docker/dbt.Dockerfile)
+          archive=dbt-linux-x86_64.tar.gz
+          cd "$RUNNER_TEMP"
+          base="https://github.com/athvin/dbt/releases/download/$release"
+          curl -fsSL --retry 3 -O "$base/$archive"
+          curl -fsSL --retry 3 -O "$base/$archive.sha256"
+          sha256sum --check "$archive.sha256"
+          tar -xzf "$archive" dbt
+      - name: Measure cold and warm discovery
+        run: |
+          set -euo pipefail
+          prefix=$COMPOSE_PROJECT_NAME
+          export DBT_BIN="$RUNNER_TEMP/dbt"
+          for UNRELATED in $ORDER; do
+            export UNRELATED COMPOSE_PROJECT_NAME="${prefix}n${UNRELATED}"
+            docker compose up -d --wait --wait-timeout 300 server
+            docs/catalog-discovery/run.sh
+            docker compose down --volumes
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: catalog-discovery-${{ matrix.id }}
+          path: artifacts/catalog
+          if-no-files-found: warn

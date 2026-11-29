@@ -733,6 +733,8 @@ mod tests {
             documents[0]["spec"]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"],
             "duckfleet-demo"
         );
+        // The Auto Mode controller may only set its own tag keys (#210).
+        assert!(documents[0]["spec"].get("tags").is_none());
         let values = exposure_values(&documents[2]).unwrap();
         assert_eq!(values["host"], "duckfleet-demo.example.com");
         assert_eq!(values["ingressClassName"], "duckfleet-duckfleet-demo");

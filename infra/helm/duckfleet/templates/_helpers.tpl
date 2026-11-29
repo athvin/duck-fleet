@@ -66,9 +66,9 @@ seccompProfile:
 {{- define "duckfleet.initialWorkerReplicas" -}}
 {{- if .root.Values.suspended -}}0
 {{- else -}}
-{{- $policy := get .root.Values.autoscaling .pool -}}
+{{- $policy := get .root.Values.autoscaling .pool | default dict -}}
 {{- $minimum := 1 -}}
-{{- if $policy -}}{{- $minimum = get $policy "min_workers" | default 1 -}}{{- end -}}
+{{- if hasKey $policy "min_workers" -}}{{- $minimum = get $policy "min_workers" -}}{{- end -}}
 {{- ternary 0 1 (and (not (empty $policy)) (ge (int .index) (int $minimum))) -}}
 {{- end -}}
 {{- end -}}

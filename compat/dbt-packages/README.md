@@ -36,6 +36,14 @@ pod and a failing test on the persistent tier. It creates the audit schema on
 the first build, uses the existing schema on the second, checks the dbt result
 for each node and reads back the exact stored row for each test.
 
+### Test placement in CI
+
+The hosted Kind lane runs `sized_order_amounts` (singular) and
+`sized_unique_order_keys` (generic) with 1 CPU, 1 GiB memory and 2 GiB spill disk.
+It reads each test's statement history for that invocation and checks the worker
+ID, compute mode and selected size. The remaining tests run on persistent
+workers. The Compose lane exercises the same two tests on its persistent pool.
+
 ## Known gaps
 
 - **`dbt_utils.get_relations_by_pattern`, and anything built on it.** That

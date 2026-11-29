@@ -23,6 +23,7 @@ mod accounting_trial;
 mod api_workflow;
 mod authentication;
 mod aws_harness;
+mod catalog_discovery;
 mod concurrency;
 mod engine_qualification;
 mod group_lifecycle;
@@ -58,7 +59,9 @@ pub async fn run(args: Vec<String>) -> i32 {
     let ctx = Ctx { url, token };
     let has = |flag: &str| args.iter().any(|a| a == flag);
 
-    let result: anyhow::Result<()> = if has("--reader-authority") {
+    let result: anyhow::Result<()> = if has("--catalog-discovery") {
+        catalog_discovery::run(&ctx).await
+    } else if has("--reader-authority") {
         reader_authority::checks(&ctx).await
     } else if has("--engine-qualification") {
         engine_qualification::checks(&ctx).await
@@ -92,6 +95,10 @@ pub async fn run(args: Vec<String>) -> i32 {
         platform::checks().await
     } else if has("--autoscaling") {
         autoscaling_load(&ctx).await
+    } else if has("--pool-sleep-denied") {
+        sleep_denied(&ctx).await
+    } else if has("--pool-wake") {
+        pool_wake(&ctx).await
     } else if has("--autoscaling-idle") {
         autoscaling_idle(&ctx).await
     } else if has("--spread") {
@@ -1545,6 +1552,103 @@ async fn autoscaling_load(ctx: &Ctx) -> anyhow::Result<()> {
 async fn autoscaling_idle(ctx: &Ctx) -> anyhow::Result<()> {
     interactive_members(ctx, 1).await?;
     println!("PASS: idle interactive capacity drained back to one worker");
+    Ok(())
+}
+
+async fn sleep_denied(ctx: &Ctx) -> anyhow::Result<()> {
+    let admin = ctx.client()?;
+    let name = format!("sleep-denied-{}", uuid::Uuid::new_v4().simple());
+    let issued = request_json(
+        &admin,
+        Method::POST,
+        "/v1/credentials",
+        Some(&json!({"principal":name,"expires_seconds":600})),
+    )
+    .await?;
+    let token = issued["token"]
+        .as_str()
+        .context("sleep fixture credential")?;
+    let denied = RemoteConnection::open(
+        &ctx.url,
+        token,
+        "unauthorized pool wake",
+        Some(json!({"pool":"interactive"})),
+        None,
+        0,
+    )
+    .await;
+    let id = issued["credential_id"]
+        .as_str()
+        .context("sleep fixture credential ID")?;
+    request_json(
+        &admin,
+        Method::DELETE,
+        &format!("/v1/credentials/{id}"),
+        None,
+    )
+    .await?;
+    expect_status(denied, 403)?;
+    Ok(())
+}
+
+async fn pool_wake(ctx: &Ctx) -> anyhow::Result<()> {
+    let start = std::time::Instant::now();
+    let open = || {
+        RemoteConnection::open(
+            &ctx.url,
+            &ctx.token,
+            "sleep trial",
+            Some(json!({"pool":"interactive"})),
+            None,
+            0,
+        )
+    };
+    let (mut first, mut second) = tokio::try_join!(open(), open())?;
+    require(
+        first.session_id != second.session_id
+            && first.placement["worker_id"].as_str().is_some()
+            && first.placement["worker_id"] == second.placement["worker_id"],
+        "concurrent opens did not acquire distinct sessions on one worker",
+    )?;
+    let (a, b) = tokio::try_join!(
+        first.execute_tracked("SELECT 21 * 2", vec![]),
+        second.execute_tracked("SELECT 6 * 7", vec![])
+    )?;
+    let first_results = start.elapsed();
+    require(
+        a.0 != b.0 && rows_eq(&a.1.rows, &[&["42"]]) && rows_eq(&b.1.rows, &[&["42"]]),
+        "concurrent wake returned an incorrect result",
+    )?;
+    let client = ctx.client()?;
+    for (id, session) in [(a.0, &first.session_id), (b.0, &second.session_id)] {
+        let row = request_json(&client, Method::GET, &format!("/v1/queries/{id}"), None).await?;
+        require(
+            row["session_id"].as_str() == Some(session.as_str()) && row["status"] == "succeeded",
+            "wake lost statement attribution",
+        )?;
+    }
+    second.close().await?;
+    sql(&first, "BEGIN").await?;
+    sql(
+        &first,
+        "CREATE TEMP TABLE sleep_check AS SELECT 42 AS answer",
+    )
+    .await?;
+    // Longer than both idle and scale-down windows in this trial.
+    tokio::time::sleep(Duration::from_secs(16)).await;
+    require(
+        rows_eq(
+            &sql(&first, "SELECT answer FROM sleep_check").await?,
+            &[&["42"]],
+        ),
+        "idle controller interrupted the transaction",
+    )?;
+    sql(&first, "ROLLBACK").await?;
+    first.close().await?;
+    println!(
+        "PASS: two cold callers reached verified results in {:.3}s on one worker and the open transaction survived its idle window",
+        first_results.as_secs_f64()
+    );
     Ok(())
 }
 
