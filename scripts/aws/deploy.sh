@@ -34,7 +34,7 @@ fi
 # or why, and spends the whole timeout before saying even that.
 migration_run=$(bash scripts/ops.sh random-id)
 fan_values=()
-if [[ "${DUCKFLEET_FAN_ACCOUNTING:-false}" == true ]]; then
+if [[ "${DUCKFLEET_FAN_ACCOUNTING:-false}" == true || "${DUCKFLEET_DEMO_TRIAL:-none}" == fanout ]]; then
   # The development namespace admits one 3-CPU model alongside the harness.
   # Keep every requested shape and allow the other fifteen callers to queue.
   fan_values=(--set isolatedCompute.quotaWaitSeconds=420)
