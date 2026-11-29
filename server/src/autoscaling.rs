@@ -181,10 +181,12 @@ pub(crate) fn spawn(
         return Ok(None);
     };
     Ok(Some(tokio::spawn(async move {
-        let mut transitions: std::collections::BTreeMap<
-            String,
-            (std::time::Instant, std::time::Instant),
-        > = Default::default();
+        struct PoolObservation {
+            workers: u16,
+            last_scale: std::time::Instant,
+            idle_since: std::time::Instant,
+        }
+        let mut transitions = std::collections::BTreeMap::new();
         let client = reqwest::Client::new();
         loop {
             let registry = app.registry();
@@ -217,12 +219,24 @@ pub(crate) fn spawn(
                     .filter_map(|worker| worker["oldest_queued_ms"].as_u64())
                     .max()
                     .unwrap_or(0);
-                let (last_scale, idle_since) = transitions
+                let now = std::time::Instant::now();
+                let last = transitions
                     .entry(pool_name.clone())
-                    .or_insert_with(|| (std::time::Instant::now(), std::time::Instant::now()));
-                if active {
-                    *idle_since = std::time::Instant::now();
+                    .or_insert(PoolObservation {
+                        workers: observed_workers,
+                        last_scale: now,
+                        idle_since: now,
+                    });
+                // A wake can be issued by any gateway. Start the idle window
+                // when this controller first sees the new worker ready.
+                let just_started = observed_workers > last.workers;
+                if just_started {
+                    last.last_scale = now;
                 }
+                if active || just_started {
+                    last.idle_since = now;
+                }
+                last.workers = observed_workers;
                 let decision = decide(
                     policy,
                     Observation {
@@ -237,11 +251,14 @@ pub(crate) fn spawn(
                             .saturating_mul(u64::from(observed_workers.saturating_add(1))),
                         oldest_queued_ms: oldest,
                         active,
-                        seconds_since_scale: last_scale.elapsed().as_secs(),
-                        seconds_idle: idle_since.elapsed().as_secs(),
+                        seconds_since_scale: last.last_scale.elapsed().as_secs(),
+                        seconds_idle: last.idle_since.elapsed().as_secs(),
                     },
                 );
                 let scaling_down = matches!(&decision, Decision::ScaleDown(_, _));
+                if scaling_down && just_started {
+                    continue;
+                }
                 let (desired, reason) = match decision {
                     Decision::Hold(reason) => {
                         tracing::info!(
@@ -317,7 +334,7 @@ pub(crate) fn spawn(
                 {
                     Ok(false) => continue,
                     Ok(true) => {
-                        *last_scale = std::time::Instant::now();
+                        last.last_scale = std::time::Instant::now();
                         tracing::info!(
                             pool = pool_name,
                             deployment = name,
