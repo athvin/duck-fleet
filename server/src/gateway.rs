@@ -1508,16 +1508,25 @@ impl Gateway {
 
     /// Removes a session pod and settles whatever it was holding.
     ///
-    /// Settlement runs on every path, not only the failures. Recovery touches only
-    /// reservations still held, so a session that settled its own is unaffected —
-    /// Retire only a known ended or abandoned isolated session. Failed deletion
-    /// or bookkeeping remains tracked independently of client routes for retry.
+    async fn observe_pod(
+        &self,
+        pod: &str,
+        event: crate::compute_history::Observation,
+    ) -> Result<(), ApiError> {
+        let pod = pod.to_owned();
+        self.control_db(move |db| crate::compute_history::observe(db, &pod, &event))
+            .await
+    }
+
     async fn finish_lifecycle(&self, lifecycle_id: &str, failure_kind: Option<&str>) -> bool {
         let id = lifecycle_id.to_owned();
         let kind = failure_kind.map(str::to_owned);
-        self.control_db(move |db| crate::compute_lifecycle::finish(db, &id, kind.as_deref()))
-            .await
-            .is_ok()
+        self.control_db(move |db| {
+            crate::compute_history::confirmed_absent(db, &id, kind.as_deref())?;
+            crate::compute_lifecycle::finish(db, &id, kind.as_deref())
+        })
+        .await
+        .is_ok()
     }
 
     async fn release(&self, pod: Option<String>) {
@@ -1575,7 +1584,7 @@ impl Gateway {
                 return;
             }
         };
-        let orphaned = match self
+        let mut orphaned = match self
             .control_db(|db| crate::ownership::expired_workers(db, crate::isolated::PREFIX))
             .await
         {
@@ -1588,6 +1597,27 @@ impl Gateway {
                 return;
             }
         };
+        let epoch = self.gateway_epoch.to_string();
+        if let Ok(pending) = self
+            .control_db(move |db| crate::compute_history::pending_sessions(db, &epoch))
+            .await
+        {
+            let mut owners = std::collections::BTreeMap::new();
+            for (pod, owner, uid) in pending {
+                let gone = match owners.get(&uid) {
+                    Some(gone) => *gone,
+                    None => {
+                        let gone =
+                            uid == self.gateway_id || isolation.owner_gone(&owner, &uid).await;
+                        owners.insert(uid, gone);
+                        gone
+                    }
+                };
+                if gone {
+                    orphaned.push(pod)
+                }
+            }
+        }
         if orphaned.is_empty() {
             return;
         }
@@ -1675,6 +1705,28 @@ impl Gateway {
         identity: &Identity,
         operation: TrustedOperation,
     ) -> Result<SessionOutcome, ApiError> {
+        let app = self.clone();
+        let identity = identity.clone();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        // The client may disconnect while Kubernetes is placing the pod. Complete
+        // the durable open and retire an undelivered session through normal cleanup.
+        tokio::spawn(async move {
+            let result = app
+                .open_operation_inner(request, &identity, operation)
+                .await;
+            if let Err(Ok(SessionOutcome::Opened { id, .. })) = sender.send(result) {
+                app.close_internal(id).await;
+            }
+        });
+        receiver.await.map_err(|_| ApiError::internal())?
+    }
+
+    async fn open_operation_inner(
+        &self,
+        request: SessionRequest,
+        identity: &Identity,
+        operation: TrustedOperation,
+    ) -> Result<SessionOutcome, ApiError> {
         if self.draining.load(Ordering::Acquire) {
             return Err(draining_refusal());
         }
@@ -1703,6 +1755,39 @@ impl Gateway {
             .as_ref()
             .map(|pool| format!("persistent:{pool}"))
             .unwrap_or_else(|| "isolated".into());
+        let isolated = placement.mode == Mode::Isolated;
+        if isolated {
+            let actor = access.actor.clone();
+            let resources = placement.resources;
+            let context = request.context.clone();
+            let tags = request.tags.clone();
+            let owner = self.isolation.as_ref().map(|isolation| {
+                let (pod, uid) = isolation.gateway_owner();
+                (
+                    pod.to_owned(),
+                    uid.to_owned(),
+                    self.gateway_epoch.to_string(),
+                )
+            });
+            self.control_db(move |db| {
+                let mut tx = db.transaction().map_err(|_| ApiError::internal())?;
+                crate::compute_history::begin(
+                    &mut tx,
+                    &format!("{}{open_span}", crate::isolated::PREFIX),
+                    &open_span.to_string(),
+                    &actor,
+                    resources,
+                    &context,
+                    &tags,
+                )?;
+                if let Some((pod,uid,epoch)) = owner {
+                    tx.execute("UPDATE compute_history SET gateway_pod=$2,gateway_uid=$3,gateway_epoch=$4 WHERE open_span_id=$1",
+                        &[&open_span.to_string(),&pod,&uid,&epoch]).map_err(|_|ApiError::internal())?;
+                }
+                tx.commit().map_err(|_|ApiError::internal())
+            })
+            .await?;
+        }
         let started = Instant::now();
         if let Err(error) = self
             .control_db(move |db| {
@@ -1727,6 +1812,14 @@ impl Gateway {
             }
             Err(error) => Some(error.0.kind.to_owned()),
         };
+        let failure_detail = match &result {
+            Err(err) => Some((err.0.kind.to_owned(), err.1.clone())),
+            Ok(SessionOutcome::Refused(response)) => Some((
+                "worker_refused".to_owned(),
+                format!("worker refused session with HTTP {}", response.status()),
+            )),
+            _ => None,
+        };
         let audit_result = match &result {
             Ok(SessionOutcome::Opened { .. }) => Some(true),
             Ok(SessionOutcome::Refused(_)) => Some(false),
@@ -1737,6 +1830,17 @@ impl Gateway {
         let elapsed_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
         if let Err(error) = self
             .control_db(move |db| {
+                if isolated {
+                    let session = session_id.map(|id| id.to_string());
+                    crate::compute_history::outcome(
+                        db,
+                        &open_span.to_string(),
+                        session.as_deref(),
+                        failure_detail
+                            .as_ref()
+                            .map(|(kind, reason)| (kind.as_str(), reason.as_str())),
+                    )?;
+                }
                 queue::finish_open(db, open_span, session_id, elapsed_ms, error.as_deref())
                     .map_err(|_| ApiError::internal())
             })
@@ -1806,11 +1910,17 @@ impl Gateway {
                         "isolated",
                         placement.resources,
                     )?;
+                    crate::compute_history::provisioning(&mut tx, &reservation_id)?;
                     tx.commit().map_err(|_| ApiError::internal())
                 })
                 .await?;
                 let started = match isolation
-                    .start(placement.resources, open_span, placement.authority)
+                    .start(
+                        placement.resources,
+                        open_span,
+                        placement.authority,
+                        |event| self.observe_pod(&lifecycle_id, event),
+                    )
                     .await
                 {
                     Ok(started) => started,
@@ -1895,6 +2005,14 @@ impl Gateway {
             let registration = self
                 .control_db(move |db| {
                     let mut tx = db.transaction().map_err(|_| ApiError::internal())?;
+                    if placement_json["mode"] == "isolated" {
+                        crate::compute_history::outcome(
+                            &mut tx,
+                            &open_span.to_string(),
+                            Some(&id.to_string()),
+                            None,
+                        )?;
+                    }
                     crate::ownership::register(
                         &mut tx,
                         &crate::ownership::Registration {
@@ -2269,6 +2387,7 @@ impl crate::pgwire::Platform for PgPlatform {
         // The connection's own compute request (#204), through the same selection,
         // authorization and history as `POST /v1/sessions`.
         let request = SessionRequest {
+            tags: Default::default(),
             context: json!({"operation": "pgwire"}),
             compute: compute.clone(),
         };

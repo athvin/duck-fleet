@@ -17,6 +17,7 @@
 use crate::{
     ApiError,
     compute::{Authority, Resources},
+    compute_history::Observation,
     failure,
     kube::Kube,
 };
@@ -225,6 +226,25 @@ impl Isolation {
         }))
     }
 
+    pub fn gateway_owner(&self) -> (&str, &str) {
+        (
+            self.owner["name"].as_str().expect("validated gateway pod"),
+            self.owner["uid"].as_str().expect("validated gateway UID"),
+        )
+    }
+
+    /// Absence or a different immutable UID proves the recorded owner is gone.
+    /// Transport errors leave its sessions alone for the next reconciliation.
+    pub async fn owner_gone(&self, name: &str, uid: &str) -> bool {
+        match self.kube.pod(name).await {
+            Ok(None) => true,
+            Ok(Some(pod)) => pod["metadata"]["uid"]
+                .as_str()
+                .is_some_and(|current| current != uid),
+            Err(_) => false,
+        }
+    }
+
     /// Whether the cluster permits what this deployment is configured to do.
     ///
     /// The Role that allows pod creation is applied by an operator with cluster
@@ -244,11 +264,12 @@ impl Isolation {
     /// No path here falls back to a persistent worker. A caller asking for isolation
     /// is asking for a guarantee, and quietly serving it from shared compute would
     /// void that guarantee while looking like success.
-    pub async fn start(
+    pub async fn start<F: Future<Output = Result<(), ApiError>> + Send>(
         &self,
         wanted: Resources,
         lifecycle_id: uuid::Uuid,
         authority: Authority,
+        observe: impl Fn(Observation) -> F + Send,
     ) -> Result<Pod, ApiError> {
         self.ceiling.admit(wanted)?;
         let name = format!("{PREFIX}{lifecycle_id}");
@@ -258,7 +279,7 @@ impl Isolation {
                 ApiError::internal()
             })?;
         self.create_waiting_out_quota(&spec).await?;
-        match self.await_ready(&name).await {
+        match self.await_ready(&name, observe).await {
             Ok(endpoint) => Ok(Pod { name, endpoint }),
             Err(error) => {
                 // The pod is not usable. Request cleanup; owner/deadline backstops
@@ -271,12 +292,13 @@ impl Isolation {
 
     /// The caller journals this deterministic name before entering. A retry
     /// adopts only that exact job pod; a previously observed UID is never replaced.
-    pub async fn start_job(
+    pub async fn start_job<F: Future<Output = Result<(), ApiError>> + Send>(
         &self,
         wanted: Resources,
         name: &str,
         expected_uid: Option<&str>,
         runtime_seconds: u64,
+        observe: impl Fn(Observation) -> F + Send,
     ) -> Result<JobPod, ApiError> {
         self.ceiling.admit(wanted)?;
         if self.template["spec"]["activeDeadlineSeconds"]
@@ -339,7 +361,7 @@ impl Isolation {
             ));
         }
         let uid = uid.to_owned();
-        let endpoint = self.await_ready(name).await?;
+        let endpoint = self.await_ready(name, observe).await?;
         Ok(JobPod {
             pod: Pod {
                 name: name.into(),
@@ -439,7 +461,12 @@ impl Isolation {
         }
     }
 
-    async fn await_ready(&self, name: &str) -> Result<String, ApiError> {
+    async fn await_ready<F: Future<Output = Result<(), ApiError>> + Send>(
+        &self,
+        name: &str,
+        observe: impl Fn(Observation) -> F + Send,
+    ) -> Result<String, ApiError> {
+        let mut previous = Observation::default();
         let deadline = Instant::now() + self.ready;
         // The grace never outlasts the ready budget: a shorter budget bounds everything.
         let provisioning = Instant::now() + self.provisioning.min(self.ready);
@@ -458,6 +485,28 @@ impl Isolation {
                         "the session pod disappeared before it was ready; no statement ran",
                     )
                 })?;
+            let mut event = pod_observation(&pod);
+            if event.node == previous.node {
+                event.node_created.clone_from(&previous.node_created);
+                event.instance_type.clone_from(&previous.instance_type);
+            } else if let Some(node_name) = &event.node {
+                // Node metadata is optional on installations with namespace-only RBAC.
+                if let Ok(Ok(node)) =
+                    tokio::time::timeout(Duration::from_secs(2), self.kube.node(node_name)).await
+                {
+                    event.node_created = node["metadata"]["creationTimestamp"]
+                        .as_str()
+                        .map(str::to_owned);
+                    event.instance_type =
+                        node["metadata"]["labels"]["node.kubernetes.io/instance-type"]
+                            .as_str()
+                            .map(str::to_owned);
+                }
+            }
+            if event != previous {
+                observe(event.clone()).await?;
+                previous = event;
+            }
             // Checked before readiness: a pod that cannot be placed will never become
             // ready, and waiting out the full budget would turn a definite answer into
             // a timeout the caller cannot distinguish from a slow cluster. But an
@@ -589,7 +638,32 @@ impl Isolation {
                 .await
             {
                 Ok(Ok(pods)) => {
+                    let mut owner_gone = std::collections::BTreeMap::new();
                     for pod in &pods {
+                        if let Some(reference) = pod["metadata"]["ownerReferences"]
+                            .as_array()
+                            .and_then(|owners| owners.iter().find(|owner| owner["kind"] == "Pod"))
+                            && let (Some(owner), Some(uid)) =
+                                (reference["name"].as_str(), reference["uid"].as_str())
+                            && uid != self.gateway_owner().1
+                        {
+                            let gone = match owner_gone.get(uid) {
+                                Some(gone) => *gone,
+                                None => {
+                                    let gone = tokio::time::timeout_at(
+                                        deadline,
+                                        self.owner_gone(owner, uid),
+                                    )
+                                    .await
+                                    .unwrap_or(false);
+                                    owner_gone.insert(uid, gone);
+                                    gone
+                                }
+                            };
+                            if !gone {
+                                continue;
+                            }
+                        }
                         if let Some(name) = pod["metadata"]["name"].as_str() {
                             names.insert(name.to_owned());
                         }
@@ -781,6 +855,24 @@ fn patchable(template: &Value) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn pod_observation(pod: &Value) -> Observation {
+    let transition = |condition: &str| {
+        conditions(pod)
+            .find(|c| c["type"] == condition && c["status"] == "True")
+            .and_then(|c| c["lastTransitionTime"].as_str())
+            .map(str::to_owned)
+    };
+    Observation {
+        created: pod["metadata"]["creationTimestamp"]
+            .as_str()
+            .map(str::to_owned),
+        started: transition("PodScheduled"),
+        ready: transition("Ready"),
+        node: pod["spec"]["nodeName"].as_str().map(str::to_owned),
+        ..Default::default()
+    }
+}
+
 /// True once the kubelet reports the readiness probe passing, which for this image
 /// means the catalog is attached and the engine will answer.
 fn ready(pod: &Value) -> bool {
@@ -866,12 +958,20 @@ mod tests {
         let write = stored.clone();
         let counted = creates.clone();
         let router = axum::Router::new()
+            .route("/api/v1/nodes/test-node",get(|| async {
+                Json(json!({"metadata":{"creationTimestamp":"2026-11-29T00:00:03Z",
+                    "labels":{"node.kubernetes.io/instance-type":"test.large"}}}))
+            }))
             .route("/api/v1/namespaces/test/pods", post(move |Json(mut pod): Json<Value>| {
                 let write = write.clone(); let counted = counted.clone();
                 async move {
                     counted.fetch_add(1, Ordering::SeqCst);
                     pod["metadata"]["uid"] = json!("observed-job-uid");
-                    pod["status"] = json!({"podIP":"127.0.0.1","conditions":[{"type":"Ready","status":"True"}]});
+                    pod["metadata"]["creationTimestamp"] = json!("2026-11-29T00:00:01Z");
+                    pod["spec"]["nodeName"] = json!("test-node");
+                    pod["status"] = json!({"podIP":"127.0.0.1","conditions":[
+                        {"type":"PodScheduled","status":"True","lastTransitionTime":"2026-11-29T00:00:04Z"},
+                        {"type":"Ready","status":"True","lastTransitionTime":"2026-11-29T00:00:08Z"}]});
                     *write.lock().unwrap() = Some(pod.clone());
                     Json(pod)
                 }
@@ -900,21 +1000,39 @@ mod tests {
             disk_bytes: 2 * GIB,
         };
         let name = "duckfleet-session-test-job";
-        let first = isolation.start_job(wanted, name, None, 120).await.unwrap();
+        let events = Mutex::new(Vec::new());
+        let first = isolation
+            .start_job(wanted, name, None, 120, |event| {
+                events.lock().unwrap().push(event);
+                std::future::ready(Ok(()))
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            *events.lock().unwrap(),
+            [Observation {
+                created: Some("2026-11-29T00:00:01Z".into()),
+                started: Some("2026-11-29T00:00:04Z".into()),
+                ready: Some("2026-11-29T00:00:08Z".into()),
+                node: Some("test-node".into()),
+                node_created: Some("2026-11-29T00:00:03Z".into()),
+                instance_type: Some("test.large".into())
+            }]
+        );
         assert!(
             stored.lock().unwrap().as_ref().unwrap()["metadata"]
                 .get("ownerReferences")
                 .is_none()
         );
         let again = isolation
-            .start_job(wanted, name, Some(&first.uid), 120)
+            .start_job(wanted, name, Some(&first.uid), 120, |_| async { Ok(()) })
             .await
             .unwrap();
         assert_eq!(first.uid, again.uid);
         assert_eq!(creates.load(Ordering::SeqCst), 1);
         assert!(
             isolation
-                .start_job(wanted, name, Some("another-uid"), 120)
+                .start_job(wanted, name, Some("another-uid"), 120, |_| async { Ok(()) })
                 .await
                 .is_err()
         );
@@ -928,11 +1046,16 @@ mod tests {
         *stored.lock().unwrap() = None;
         assert!(
             isolation
-                .start_job(wanted, name, Some(&first.uid), 120)
+                .start_job(wanted, name, Some(&first.uid), 120, |_| async { Ok(()) })
                 .await
                 .is_err()
         );
-        assert!(isolation.start_job(wanted, name, None, 1800).await.is_err());
+        assert!(
+            isolation
+                .start_job(wanted, name, None, 1800, |_| async { Ok(()) })
+                .await
+                .is_err()
+        );
         assert_eq!(creates.load(Ordering::SeqCst), 1);
     }
 

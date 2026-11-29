@@ -218,6 +218,119 @@ fn complete(client: &mut Client, s: &SessionRegistration, actor: &Identity) -> R
     tx.commit()?;
     Ok(id)
 }
+fn compute_history_checks(
+    gateway: &mut Client,
+    schema: &str,
+    alice: &authz::MetadataAccess,
+    bob: &authz::MetadataAccess,
+    session: &SessionRegistration,
+    query: Uuid,
+) -> Result<()> {
+    use crate::compute_history as compute;
+    let span = Uuid::new_v4().to_string();
+    let refused = Uuid::new_v4().to_string();
+    let pod = format!("duckfleet-session-{span}");
+    let size = Resources::parse("3", "2Gi", "4Gi").map_err(anyhow::Error::msg)?;
+    let context = json!({"dbt":{"node_id":"model.example.orders","invocation_id":"build"}});
+    let tags = [("team".into(), "finance".into())].into();
+    api(compute::begin(
+        gateway,
+        &pod,
+        &span,
+        &alice.actor,
+        size,
+        &context,
+        &tags,
+    ))?;
+    let mut tx = gateway.transaction()?;
+    api(compute::provisioning(&mut tx, &pod))?;
+    tx.commit()?;
+    let observed = compute::Observation {
+        created: Some("2026-11-29T01:00:00Z".into()),
+        started: Some("2026-11-29T01:00:03Z".into()),
+        ready: Some("2026-11-29T01:00:11Z".into()),
+        node: Some("node-a".into()),
+        instance_type: Some("example".into()),
+        node_created: Some("2020-01-01T00:00:00Z".into()),
+    };
+    api(compute::observe(gateway, &pod, &observed))?;
+    api(compute::outcome(
+        gateway,
+        &span,
+        Some(&session.session_id.to_string()),
+        None,
+    ))?;
+    api(compute::confirmed_absent(gateway, &pod, None))?;
+    api(compute::confirmed_absent(
+        gateway,
+        &pod,
+        Some("gateway_restarted"),
+    ))?;
+    api(compute::begin(
+        gateway,
+        &format!("duckfleet-session-{refused}"),
+        &refused,
+        &bob.actor,
+        size,
+        &context,
+        &Default::default(),
+    ))?;
+    api(compute::outcome(
+        gateway,
+        &refused,
+        None,
+        Some(("capacity", "quota exceeded")),
+    ))?;
+    let ids = vec![span.clone(), refused.clone()];
+    let columns = metadata::relation_def(Relation::Compute)
+        .columns
+        .iter()
+        .map(|c| c.id)
+        .collect::<Vec<_>>();
+    let all = source(gateway, schema, alice, Relation::Compute, &ids, &columns)?;
+    anyhow::ensure!(all.len() == 2);
+    let placed = all
+        .iter()
+        .find(|r| r.get::<_, &str>("request_id") == span)
+        .context("placed pod missing")?;
+    anyhow::ensure!(
+        placed.get::<_, &str>("state") == "terminated"
+            && placed.get::<_, Option<&str>>("failure_kind").is_none()
+            && placed.get::<_, Option<&str>>("instance_type") == Some("example")
+            && placed.get::<_, Option<bool>>("node_newly_added") == Some(false)
+            && placed.get::<_, Option<&str>>("tags") == Some(r#"{"team":"finance"}"#)
+            && placed.get::<_, Option<&str>>("model_id") == Some("model.example.orders")
+            && placed.get::<_, Option<SystemTime>>("ready_at").is_some()
+    );
+    let own = source(gateway, schema, bob, Relation::Compute, &ids, &columns)?;
+    anyhow::ensure!(
+        own.len() == 1
+            && own[0].get::<_, &str>("state") == "failed"
+            && own[0].get::<_, Option<&str>>("failure_reason") == Some("quota exceeded")
+            && own[0].get::<_, Option<SystemTime>>("ready_at").is_none()
+            && own[0].get::<_, Option<SystemTime>>("ended_at").is_some()
+    );
+    let statement = api(system_sql::compile("SELECT c.pod_name,h.request_id FROM compute_history c
+        JOIN query_history h ON h.session_id=c.session_id AND h.request_id=$2 WHERE c.request_id=$1",
+        &[json!(span),json!(query.to_string())],None))?;
+    let system_sql::Statement::Select(plan) = statement else {
+        anyhow::bail!("expected history join")
+    };
+    let rendered = api(system_sql::render(
+        &plan,
+        alice,
+        &api(StorageSchema::validated(schema))?,
+    ))?;
+    let joined = gateway.query_one(rendered.query.sql(), &rendered.query.params())?;
+    anyhow::ensure!(
+        joined.get::<_, &str>(0) == pod && joined.get::<_, &str>(1) == query.to_string()
+    );
+    println!(
+        "PASS: isolated pod lifecycle capture, pre-admission refusal, scoped history and session join"
+    );
+    Ok(())
+}
+
 fn resource_bounds(
     admin: &mut Client,
     gateway: &mut Client,
@@ -481,6 +594,15 @@ fn fixtures(admin: &mut Client, dsn: &str, schema: &str) -> Result<FixtureAuth> 
     let alice_access = access(&mut gateway, &alice)?;
     let bootstrap = access(&mut gateway, &Identity::bootstrap())?;
     let direct_access = access(&mut gateway, &direct)?;
+    let bob_access = access(&mut gateway, &bob)?;
+    compute_history_checks(
+        &mut gateway,
+        schema,
+        &alice_access,
+        &bob_access,
+        &alice_session,
+        alice_id,
+    )?;
     let ids = vec![alice_id.to_string(), bob_id.to_string()];
     let columns = [
         ColumnId::RequestId,

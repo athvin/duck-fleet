@@ -616,17 +616,32 @@ impl Placement {
 pub(crate) struct SessionRequest {
     pub compute: ComputeRequest,
     pub context: Value,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub tags: std::collections::BTreeMap<String, String>,
 }
 impl Default for SessionRequest {
     fn default() -> Self {
         Self {
             compute: ComputeRequest::default(),
+            tags: Default::default(),
             context: json!({}),
         }
     }
 }
 impl SessionRequest {
     pub fn validate(&self) -> Result<(), ApiError> {
+        if self.tags.len() > 16
+            || self.tags.iter().any(|(key, value)| {
+                key.is_empty()
+                    || key.len() > 64
+                    || value.len() > 256
+                    || key.chars().chain(value.chars()).any(char::is_control)
+            })
+        {
+            return Err(ApiError::bad(
+                "session tags allow up to 16 labels with nonempty keys of at most 64 bytes and values of at most 256 bytes, without control characters",
+            ));
+        }
         if !self.context.is_object() || self.context.to_string().len() > 8192 {
             return Err(ApiError::bad(
                 "session context must be an object of at most 8192 bytes",
@@ -957,6 +972,7 @@ mod tests {
             version: 1,
             request: SessionRequest {
                 compute: requested.clone(),
+                tags: Default::default(),
                 context: json!({}),
             },
             resolved: resolved.clone(),

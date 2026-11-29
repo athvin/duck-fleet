@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{credentials, metering, pricing::RateCard, requests};
 
-pub(crate) const SCHEMA_VERSION: i32 = 9;
+pub(crate) const SCHEMA_VERSION: i32 = 10;
 const MIGRATION_LOCK: i64 = 4_283_121;
 const POLL: Duration = Duration::from_millis(250);
 const MAINTENANCE_TICK: Duration = Duration::from_secs(60);
@@ -206,7 +206,7 @@ pub(crate) fn wait_schema(dsn: &str, wait: Duration) -> Result<Client> {
         })();
         match attempt {
             Ok((client, Some(current))) if current == SCHEMA_VERSION => return Ok(client),
-            Ok((_, Some(1..=8))) => {}
+            Ok((_, Some(1..=9))) => {}
             Ok((_, Some(current))) => {
                 supported(current)?;
             }
@@ -298,7 +298,7 @@ fn migrate_with_roles(
             });
         }
         anyhow::ensure!(
-            matches!(current, 1..=8),
+            matches!(current, 1..=9),
             "unsupported migration source version {current}"
         );
     }
@@ -317,7 +317,7 @@ fn migrate_with_roles(
         });
     }
     anyhow::ensure!(
-        current.is_none() || matches!(current, Some(1..=8)),
+        current.is_none() || matches!(current, Some(1..=9)),
         "unsupported migration source version"
     );
     if current.is_none() {
@@ -403,6 +403,10 @@ fn migrate_with_roles(
             "INSERT INTO platform_schema_migrations(version,name) VALUES(9,'private-import-staging')",
             &[],
         )?;
+    }
+    if current.is_none() || current.is_some_and(|v| v < 10) {
+        crate::compute_history::migrate(&mut transaction)?;
+        transaction.execute("INSERT INTO platform_schema_migrations(version,name) VALUES(10,'isolated-compute-history')", &[])?;
     }
     if let Some(roles) = roles {
         crate::db_roles::grant_runtime(&mut transaction, roles)?;
@@ -771,13 +775,19 @@ fn retention(
             }
             None => 0,
         };
-        let artifacts_removed = removed + sql_removed + profile_removed;
+        let compute_removed = match config.retention_days {
+            Some(days) => transaction.execute("DELETE FROM compute_history WHERE pod_name IN (
+                SELECT pod_name FROM compute_history WHERE ended_at < now()-($1::int*interval '1 day')
+                ORDER BY ended_at,pod_name LIMIT $2 FOR UPDATE SKIP LOCKED)", &[&days,&config.retention_batch_size])?,
+            None => 0,
+        };
+        let artifacts_removed = removed + sql_removed + profile_removed + compute_removed;
         transaction.execute(
             "UPDATE platform_maintenance_runs SET rows_pruned=rows_pruned+$2 WHERE run_id=$1",
             &[&run_id, &(artifacts_removed as i64)],
         )?;
         transaction.commit()?;
-        if [removed, sql_removed, profile_removed]
+        if [removed, sql_removed, profile_removed, compute_removed]
             .into_iter()
             .all(|count| count < config.retention_batch_size as u64)
         {

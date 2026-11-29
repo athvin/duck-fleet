@@ -514,6 +514,11 @@ async fn run_catalog(url: &str, token: &str, parsed: &Parsed) -> Result<(), Remo
 async fn run_system(url: &str, token: &str, parsed: &Parsed) -> Result<(), RemoteError> {
     let sql = match parsed.positionals[0].as_str() {
         "tables" => "SHOW TABLES FROM duckfleet_system".into(),
+        "compute-history" => "SELECT pod_name, observation_source, session_id, owner_principal_name, model_id,
+            invocation_id, tags, requested_cpu, requested_memory_bytes, requested_disk_bytes,
+            requested_at, pod_created_at, started_at, ready_at, ended_at, node_name, instance_type,
+            node_newly_added, state, failure_kind, failure_reason FROM duckfleet_system.compute_history
+            WHERE requested_at >= $1 AND requested_at < $2 ORDER BY requested_at DESC LIMIT 1000".into(),
         "describe" => format!("DESCRIBE duckfleet_system.{}", parsed.positionals[1]),
         "sql" => parsed.positionals[1].clone(),
         _ => unreachable!("validated system command"),
@@ -1245,6 +1250,9 @@ impl Parsed {
         }
         if parsed.command == "system" {
             let valid = match parsed.positionals.first().map(String::as_str) {
+                Some("compute-history") => {
+                    parsed.positionals.len() == 1 && parsed.params.len() == 2
+                }
                 Some("tables") => parsed.positionals.len() == 1 && parsed.params.is_empty(),
                 Some("describe") => {
                     parsed.positionals.len() == 2
@@ -1255,7 +1263,7 @@ impl Parsed {
                 _ => false,
             };
             if !valid {
-                return Err("system needs tables, describe <query_history|query_attempts|usage>, or sql <one SQL statement>".into());
+                return Err("system needs tables, compute-history --param FROM --param UNTIL, describe <relation>, or sql <one SQL statement>".into());
             }
             if parsed
                 .value("format")

@@ -23,6 +23,7 @@ pub(crate) struct Kube {
     client: Client,
     /// Namespaced collection URL; every call this makes is a pod in one namespace.
     pods: String,
+    nodes: String,
     deployments: String,
     /// Where the API server answers questions about this identity's own access.
     reviews: String,
@@ -68,6 +69,7 @@ impl Kube {
             .build()?;
         Ok(Self {
             client,
+            nodes: format!("https://{host}:{port}/api/v1/nodes"),
             pods: format!("https://{host}:{port}/api/v1/namespaces/{namespace}/pods"),
             deployments: format!(
                 "https://{host}:{port}/apis/apps/v1/namespaces/{namespace}/deployments"
@@ -115,6 +117,13 @@ impl Kube {
             }
         }
         Ok(())
+    }
+
+    pub async fn node(&self, name: &str) -> Result<Value> {
+        let (status, body) = self
+            .send(Method::GET, &format!("{}/{name}", self.nodes), None)
+            .await?;
+        Self::expect_success(status, body, "reading the assigned node")
     }
 
     pub async fn deployment(&self, name: &str) -> Result<Value> {
@@ -428,6 +437,7 @@ pub(crate) mod test_support {
                     .timeout(Duration::from_secs(3))
                     .build()
                     .unwrap(),
+                nodes: format!("{endpoint}/api/v1/nodes"),
                 pods: format!("{endpoint}/api/v1/namespaces/test/pods"),
                 deployments: format!("{endpoint}/apis/apps/v1/namespaces/test/deployments"),
                 reviews: format!("{endpoint}/reviews"),

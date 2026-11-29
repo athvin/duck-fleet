@@ -1,0 +1,23 @@
+# Operator-installed access for compute history. Only the gateway resolves a
+# scheduled pod's node name to its creation timestamp and instance type.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: duckfleet-node-metadata
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: duckfleet-node-metadata-${namespace}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: duckfleet-node-metadata
+subjects:
+  - kind: ServiceAccount
+    name: duckfleet-gateway
+    namespace: "${namespace}"
