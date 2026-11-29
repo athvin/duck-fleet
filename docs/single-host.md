@@ -83,7 +83,7 @@ records persistent, isolated-cold and warm-node open timings where supported.
 Isolated startup is unavailable in this single-host profile. Idle container usage
 can be sampled with `docker stats --no-stream` after the stack is ready and before
 any session opens; record host CPU, memory, Docker version and sample interval.
-These are local measurements, not a universal cost claim.
+These are local measurements, not a universal cost claim. Compare worker reservations with machine uptime using the [host cost report](host-cost/README.md).
 
 On 2026-11-23, an Apple `arm64` host running Docker 28.3.3 reported 196.9 MiB
 combined RSS for the four long-lived containers after the restart workflow

@@ -8,6 +8,7 @@ mod database_roles;
 mod database_test;
 mod engine_compare;
 mod engine_lane;
+mod host_cost;
 mod infra_variants;
 mod kind_checks;
 mod kind_transform;
@@ -56,6 +57,7 @@ async fn main() -> Result<()> {
         "external-postgres" => operator::external_postgres(args),
         "boundary-summary" => operator::boundary_summary(args),
         "check-role-grant" => operator::check_role_grant(args),
+        "report-host-cost" => host_cost::run(args),
         "report-nodepool" => operator::report_nodepool(args),
         "chart-secret-name" => operator::chart_secret_name(args),
         "random-id" => operator::random_id(args),
