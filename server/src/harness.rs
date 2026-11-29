@@ -1315,7 +1315,8 @@ async fn credentials_checks(ctx: &Ctx) -> anyhow::Result<()> {
         "/v1/credentials",
         Some(&json!({"principal": "analyst"})),
     )
-    .await?;
+    .await
+    .context("issue the named analyst credential")?;
     require(
         issued["principal"] == json!("analyst"),
         "principal echoed wrong",
@@ -1333,7 +1334,8 @@ async fn credentials_checks(ctx: &Ctx) -> anyhow::Result<()> {
         "/v1/credentials",
         Some(&json!({"principal":"harness-service","non_expiring_service_account":true})),
     )
-    .await?;
+    .await
+    .context("issue the service credential")?;
     require(
         service["expires_at"].is_null(),
         "service opt-out received an expiry",
@@ -1355,12 +1357,15 @@ async fn credentials_checks(ctx: &Ctx) -> anyhow::Result<()> {
         "/v1/credentials",
         Some(&json!({"principal":"harness-expiry","expires_seconds":2})),
     )
-    .await?;
+    .await
+    .context("issue the short-lived credential")?;
     let short_client = Client::new(
         &ctx.url,
         short["token"].as_str().context("short credential")?,
     )?;
-    request_json(&short_client, Method::GET, "/v1/queries?limit=1", None).await?;
+    request_json(&short_client, Method::GET, "/v1/queries?limit=1", None)
+        .await
+        .context("read query history with a newly issued credential")?;
     tokio::time::sleep(Duration::from_secs(3)).await;
     expect_status(
         request_json(&short_client, Method::GET, "/v1/queries?limit=1", None).await,
@@ -1375,16 +1380,24 @@ async fn credentials_checks(ctx: &Ctx) -> anyhow::Result<()> {
         None,
         90,
     )
-    .await?;
-    let (analyst_query, _) = connection.execute_tracked("select 1", Vec::new()).await?;
-    connection.close().await?;
+    .await
+    .context("open the named analyst session")?;
+    let (analyst_query, _) = connection
+        .execute_tracked("select 1", Vec::new())
+        .await
+        .context("execute the named analyst statement")?;
+    connection
+        .close()
+        .await
+        .context("close the named analyst session")?;
     let record = request_json(
         &admin,
         Method::GET,
         &format!("/v1/queries/{analyst_query}"),
         None,
     )
-    .await?;
+    .await
+    .context("read the named analyst statement from query history")?;
     require(
         record["principal"] == json!("analyst"),
         format!("history named {}", record["principal"]),
@@ -1829,8 +1842,12 @@ async fn main_lifecycle(ctx: &Ctx, args: &[String]) -> anyhow::Result<()> {
     }
     resource_checks(&connection).await?;
     protocol_checks(ctx, &connection).await?;
-    credentials_checks(ctx).await?;
-    observability::checks(ctx).await?;
+    credentials_checks(ctx)
+        .await
+        .context("credential lifecycle")?;
+    observability::checks(ctx)
+        .await
+        .context("observability lifecycle")?;
     dbt(ctx, "debug", &["debug"], 0)?;
     dbt(ctx, "initial", &["build", "--full-refresh"], 0)?;
     require(
