@@ -345,10 +345,24 @@ impl Client {
     /// installed (it is, in `main` before any role runs); without it reqwest
     /// panics on build.
     pub fn new(endpoint: &str, token: &str) -> Result<Self, RemoteError> {
+        Self::with_user_agent(
+            endpoint,
+            token,
+            concat!("duckfleet-rust/", env!("CARGO_PKG_VERSION")),
+        )
+    }
+
+    /// Construct a transport that identifies its calling application in statement history.
+    pub fn with_user_agent(
+        endpoint: &str,
+        token: &str,
+        user_agent: &str,
+    ) -> Result<Self, RemoteError> {
         // reqwest is built without a default crypto provider. Install ring for
         // SDK users; an application that installed its own keeps it.
         let _ = rustls::crypto::ring::default_provider().install_default();
         let http = HttpClient::builder()
+            .user_agent(user_agent)
             .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none())
             .build()

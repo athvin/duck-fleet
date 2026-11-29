@@ -530,8 +530,7 @@ pub(crate) fn submit(
         &id_text,
         &dimensions,
         &shape,
-        &request.context,
-        request.timeout_seconds,
+        &request,
         s.get::<_, &str>("open_span_id"),
     ))?;
     // Metadata exists before a possible terminal admission refusal, but neither

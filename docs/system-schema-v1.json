@@ -191,6 +191,30 @@
           "description": "Bounded SQL classification. Unrecognized and historical statements are other."
         },
         {
+          "name": "client_name",
+          "type": "VARCHAR",
+          "nullable": false,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Application name reported by the client; unknown if absent."
+        },
+        {
+          "name": "client_version",
+          "type": "VARCHAR",
+          "nullable": false,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Application version reported by the client; unknown if absent."
+        },
+        {
+          "name": "gateway_version",
+          "type": "VARCHAR",
+          "nullable": false,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Version of the gateway accepting the statement, including its build revision when available."
+        },
+        {
           "name": "is_housekeeping",
           "type": "BOOLEAN",
           "nullable": false,

@@ -13,7 +13,7 @@ pub struct HistoryOptions {
 }
 
 pub async fn history(url: &str, token: &str, options: HistoryOptions) -> Result<(), RemoteError> {
-    let client = Client::new(url, token)?;
+    let client = crate::client::cli_client(url, token)?;
     let interrupt = tokio::signal::ctrl_c();
     tokio::pin!(interrupt);
     let mut previous = BTreeSet::new();
@@ -96,7 +96,7 @@ pub(crate) fn list_path(
 
 fn print_history_table(rows: &[Value], next: Option<i64>) {
     println!(
-        "query_id  status  worker  pool  elapsed_ms  pod_ready_wait_ms  rows  bytes_spilled  profile  principal  failure_kind  statement_type  housekeeping  rows_inserted  rows_updated  rows_deleted"
+        "query_id  status  worker  pool  elapsed_ms  pod_ready_wait_ms  rows  bytes_spilled  profile  principal  failure_kind  statement_type  housekeeping  rows_inserted  rows_updated  rows_deleted  client_name  client_version  gateway_version"
     );
     for row in rows {
         let text = |name: &str| row[name].as_str().unwrap_or("unknown");
@@ -108,7 +108,7 @@ fn print_history_table(rows: &[Value], next: Option<i64>) {
         };
         let pool = row["placement"]["pool"].as_str().unwrap_or("unknown");
         println!(
-            "{}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}",
+            "{}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}  {}",
             text("query_id"),
             text("status"),
             text("worker_id"),
@@ -127,6 +127,9 @@ fn print_history_table(rows: &[Value], next: Option<i64>) {
             number("rows_inserted"),
             number("rows_updated"),
             number("rows_deleted"),
+            text("client_name"),
+            text("client_version"),
+            text("gateway_version"),
         );
     }
     match next {
@@ -142,7 +145,7 @@ pub struct ProfileOptions {
 }
 
 pub async fn profile(url: &str, token: &str, options: ProfileOptions) -> Result<(), RemoteError> {
-    let client = Client::new(url, token)?;
+    let client = crate::client::cli_client(url, token)?;
     let detail = get_value(&client, &format!("/v1/queries/{}", options.id)).await?;
     if options.raw {
         let profile = detail["profile"].clone();

@@ -1,5 +1,5 @@
 name: duckfleet-local
-x-platform-schema: &platform-schema "18"
+x-platform-schema: &platform-schema "19"
 # Local fixture credentials are deliberately explicit. AWS deployments use a
 # result-prefix Pod Identity; these RustFS credentials are not production grants.
 x-result-environment: &result-environment

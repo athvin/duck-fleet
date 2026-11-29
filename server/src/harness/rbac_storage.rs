@@ -96,6 +96,7 @@ fn session(
 }
 fn query() -> QueryRequest {
     QueryRequest {
+        software: Default::default(),
         request_id: Uuid::new_v4(),
         retry_of: None,
         sql: "SELECT 'sql-text-sentinel'".into(),

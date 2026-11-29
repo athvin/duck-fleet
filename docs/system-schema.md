@@ -438,3 +438,17 @@ a completed write inside its transaction. A later rollback can undo those change
 A MERGE records the number of rows routed to each action. Unused actions on a known
 write have zero counts. Reads, older history, and statements with an unknown write
 outcome have NULL counts. The same fields appear in query detail and `duckfleet history`.
+
+### Client and gateway versions
+
+Each history row identifies the application that submitted the statement.
+HTTP clients report their product name and version through the first product
+in their `User-Agent` header. PostgreSQL clients report `application_name`
+in the startup packet and supply no version. Missing values and history from
+before this feature read `unknown`. The accepting gateway records its own
+release version, including the source revision in published EKS images.
+
+Client names and versions are self-reported diagnostics. Access decisions
+must use authenticated identity and policy. These fields are visible to
+readers who can see the statement's metadata. To filter the CLI by the
+exact application name, run `duckfleet history --client dbt-duckfleet`.

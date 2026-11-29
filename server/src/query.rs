@@ -36,6 +36,8 @@ fn context() -> Value {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct QueryRequest {
+    #[serde(skip)]
+    pub software: crate::statement_software::StatementSoftware,
     pub request_id: Uuid,
     #[serde(default)]
     pub retry_of: Option<Uuid>,

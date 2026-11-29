@@ -95,7 +95,7 @@ pub async fn run(
     format: &str,
     queue_timeout: u64,
 ) -> Result<(), RemoteError> {
-    let mut connection = RemoteConnection::open(url, token, "catalog", None, None, 90).await?;
+    let mut connection = crate::client::open_cli(url, token, "catalog", None, None, 90).await?;
     let result = execute(&connection, request, queue_timeout).await;
     let close = connection.close().await;
     let (rows, notice) = result?;
