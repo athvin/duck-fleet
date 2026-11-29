@@ -579,13 +579,13 @@ async fn run_dbt_history(url: &str, token: &str, parsed: &Parsed) -> Result<(), 
             parsed
                 .value("from")
                 .map(str::to_owned)
-                .unwrap_or_else(|| since.to_rfc3339()),
+                .unwrap_or_else(|| since.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
         ),
         Value::String(
             parsed
                 .value("to")
                 .map(str::to_owned)
-                .unwrap_or_else(|| until.to_rfc3339()),
+                .unwrap_or_else(|| until.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
         ),
         Value::String(
             parsed

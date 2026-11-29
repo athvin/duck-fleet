@@ -106,7 +106,11 @@ async fn durable_across_sessions(ctx: &Ctx, run_id: &str) -> anyhow::Result<()> 
     Ok(())
 }
 
-fn cli(ctx: &Ctx, args: &[&str], expect_code: i32) -> anyhow::Result<std::process::Output> {
+pub(super) fn cli(
+    ctx: &Ctx,
+    args: &[&str],
+    expect_code: i32,
+) -> anyhow::Result<std::process::Output> {
     let exe = std::env::current_exe()?;
     let output = std::process::Command::new(exe)
         .env("DUCKFLEET_ROLE", "cli")

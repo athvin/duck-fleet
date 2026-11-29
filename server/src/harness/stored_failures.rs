@@ -66,6 +66,14 @@ pub(super) async fn check(ctx: &Ctx) -> Result<()> {
                 ensure!(matches.len()==1 && matches[0][1]==expected["status"] && matches[0][2].as_str()==count.as_deref()
                     && matches[0][3]=="succeeded", "reported dbt verdict differs from the artifact for {node}: {matches:?}");
             }
+            let output = super::api_workflow::cli(ctx, &[
+                "history", "--invocation-id", invocation, "--dbt-status", "fail,warn", "--format", "json"
+            ], 0)?;
+            let filtered: Value = serde_json::from_slice(&output.stdout)?;
+            let verdicts = filtered["rows"].as_array().context("CLI dbt history rows")?;
+            ensure!(verdicts.len() == 3 && verdicts.iter().all(|row|
+                matches!(row[3].as_str(), Some("warn" | "fail")) && row[4].as_str() == Some("1")),
+                "history CLI should show exactly the warning and two failing tests: {verdicts:?}");
             let audit = format!("{schema}_dbt_test__audit");
             let stored = sql(&connection, &format!("select i from {audit}.by_config")).await?;
             ensure!(rows_eq(&stored, &[&["2"]]), "incorrect stored row for the configured test");
