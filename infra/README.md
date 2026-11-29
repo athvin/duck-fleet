@@ -552,6 +552,21 @@ where an interrupted sweep left off (duck-fleet#80). Expiry forfeits time travel
 past a week on the dev lake, which is disposable; a production target would keep a
 longer window or move maintenance to a dedicated schedule.
 
+## Rotate the gateway recovery credential
+
+The public ingress forwards to the gateway's data listener on port 8081. Named analyst and viewer credentials can use their granted data operations there. Credential issuance, policy changes, maintenance, fleet management and audit use the private listener on port 8080. Administrative roles and credentials with broader grants must use that listener, including for system SQL. The gateway determines the listener from the accepted socket.
+
+For the operator procedure, select the deployment's Kubernetes context and AWS profile as described above. Run the preflight and rotation from the repository root.
+
+```bash
+bash scripts/aws/rotate-operator-token.sh --verify
+bash scripts/aws/rotate-operator-token.sh --apply
+```
+
+The script checks every running gateway through a loopback port-forward, changes the recovery key in the Helm release's Secret, then waits for every replica to accept the replacement and refuse its predecessor. The projected Secret updates in place so named sessions and in-flight statements continue. Kubernetes may take several minutes to propagate it. If verification is interrupted, run `--verify` to check the current Secret on the current gateways. Retrieve the new recovery credential through your existing authorized Secret-management channel.
+
+Use the private port-forward to issue a short-lived named credential and apply its policy. Pass only the named credential to the recipient. The operator can review issuance, grants, and revocation through `GET /v1/audit` on the private listener. [Credential management and audit](../README.md#credentials)
+
 ## Rotate the catalog credential
 
 The development password was written to pod logs in plaintext until #20 scrubbed it, so

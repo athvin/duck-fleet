@@ -8,6 +8,9 @@ spec:
   selector: {app: duckfleet-gateway}
   ports:
     - {name: http, port: 8080, targetPort: 8080}
+    {{- if .Values.exposure.enabled }}
+    - {name: public-http, port: 8081, targetPort: 8081}
+    {{- end }}
     {{- if .Values.pgwire.enabled }}
     - {name: pgwire, port: 5432, targetPort: 5432}
     {{- end }}
@@ -94,9 +97,10 @@ spec:
             - name: DUCKFLEET_WORKER_URLS
               value: {{ include "duckfleet.workerUrls" . | quote }}
             {{- end }}
-            - name: DUCKFLEET_TOKEN
-              valueFrom:
-                secretKeyRef: {name: {{ .Values.secretName }}, key: DUCKFLEET_TOKEN}
+            {{- if .Values.exposure.enabled }}
+            - {name: DUCKFLEET_PUBLIC_LISTENER, value: "true"}
+            {{- end }}
+            - {name: DUCKFLEET_TOKEN_FILE, value: /etc/duckfleet-recovery/token}
             {{- if .Values.isolatedCompute.enabled }}
             - {name: DUCKFLEET_ISOLATED_POD, value: /etc/duckfleet/pod.json}
             - {name: DUCKFLEET_ISOLATED_READY_SECONDS, value: {{ .Values.isolatedCompute.readySeconds | quote }}}
@@ -113,8 +117,8 @@ spec:
                 fieldRef: {fieldPath: metadata.uid}
             {{- end }}
           {{- include "duckfleet.health" . | nindent 10 }}
-          {{- if or .Values.isolatedCompute.enabled .Values.persistentPools }}
           volumeMounts:
+            - {name: recovery-token, mountPath: /etc/duckfleet-recovery, readOnly: true}
             {{- if .Values.isolatedCompute.enabled }}
             - {name: isolated-pod, mountPath: /etc/duckfleet, readOnly: true}
             {{- end }}
@@ -124,6 +128,10 @@ spec:
             - {name: persistent-pools, mountPath: /etc/duckfleet-pools, readOnly: true}
             {{- end }}
       volumes:
+        - name: recovery-token
+          secret:
+            secretName: {{ .Values.secretName }}
+            items: [{key: DUCKFLEET_TOKEN, path: token}]
         {{- if .Values.isolatedCompute.enabled }}
         - name: isolated-pod
           configMap: {name: duckfleet-isolated-pod}
@@ -132,4 +140,3 @@ spec:
         - name: persistent-pools
           configMap: {name: duckfleet-pools}
         {{- end }}
-          {{- end }}

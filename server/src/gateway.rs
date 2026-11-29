@@ -261,7 +261,7 @@ enum AuthLookup {
 /// Resolves bearer tokens: the bootstrap by comparison, issued credentials by
 /// digest lookup against the platform database, behind a short positive cache.
 struct Authn {
-    bootstrap: Arc<str>,
+    bootstrap: crate::bootstrap_token::BootstrapToken,
     dsn: String,
     /// Positive entries share credential identity across HTTP and pgwire checks.
     /// The generation also invalidates database lookups racing a revocation.
@@ -274,7 +274,7 @@ struct Authn {
 impl Authn {
     const FRESH: Duration = Duration::from_secs(15);
 
-    fn new(bootstrap: Arc<str>, dsn: String) -> Arc<Self> {
+    fn new(bootstrap: crate::bootstrap_token::BootstrapToken, dsn: String) -> Arc<Self> {
         Arc::new(Self {
             bootstrap,
             dsn,
@@ -285,7 +285,7 @@ impl Authn {
     }
 
     async fn authenticate(self: &Arc<Self>, token: &str) -> Result<Identity, ApiError> {
-        if credentials::tokens_match(token, &self.bootstrap) {
+        if self.bootstrap.matches(token) {
             return Ok(Identity::bootstrap());
         }
         let digest = credentials::digest(token);
@@ -334,7 +334,7 @@ impl Authn {
     }
 
     async fn record_system_use(self: &Arc<Self>, token: &str) {
-        if !credentials::tokens_match(token, &self.bootstrap) {
+        if !self.bootstrap.matches(token) {
             self.record_use(credentials::digest(token)).await;
         }
     }
@@ -451,7 +451,10 @@ async fn system_query(
     request: axum::extract::Request,
 ) -> Result<crate::system_query::SystemResult, ApiError> {
     let token = system_token(request.headers())?;
-    let result = app.system.http(&token, request.into_body()).await?;
+    let result = app
+        .system
+        .http(&token, request.into_body(), connection.is_public())
+        .await?;
     app.authn.record_system_use(&token).await;
     Ok(result.with_http_delivery(&connection))
 }
@@ -461,7 +464,7 @@ async fn system_schema(
     headers: axum::http::HeaderMap,
 ) -> Result<crate::system_query::SystemResult, ApiError> {
     let token = system_token(&headers)?;
-    let result = app.system.schema(&token).await?;
+    let result = app.system.schema(&token, connection.is_public()).await?;
     app.authn.record_system_use(&token).await;
     Ok(result.with_http_delivery(&connection))
 }
@@ -484,9 +487,38 @@ fn authenticated_request(
     }
 }
 
+// Axum supplies the matched route template. New routes stay private until named here.
+// System metadata runs its separate, bounded authentication inside the read transaction.
+fn public_data_route(path: &str) -> bool {
+    matches!(
+        path,
+        "/v1/jobs"
+            | "/v1/jobs/{id}"
+            | "/v1/jobs/{id}/cancel"
+            | "/v1/jobs/{id}/result"
+            | "/v1/jobs/{id}/result/chunks/{chunk}"
+            | "/v1/imports/{id}/upload"
+            | "/v1/imports/{id}"
+            | "/v1/sessions"
+            | "/v1/sessions/{id}"
+            | "/v1/sessions/{id}/queries"
+            | "/v1/sessions/{id}/cancel"
+            | "/v1/dbt/results"
+            | "/v1/queries"
+            | "/v1/queries/{id}"
+            | "/v1/requests/{id}"
+            | "/v1/requests/{id}/cancel"
+            | "/v1/usage"
+            | "/v1/compute-groups"
+            | "/v1/compute-groups/{id}"
+            | "/v1/pools"
+            | "/v1/lake/snapshots"
+    )
+}
+
 /// Authenticates every `/v1` request and attaches the principal.
 async fn authenticate(
-    State(authn): State<Arc<Authn>>,
+    State(app): State<Gateway>,
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
@@ -499,7 +531,28 @@ async fn authenticate(
     let Some(token) = presented else {
         return ApiError::new(failure::UNAUTHORIZED, "invalid bearer token").into_response();
     };
-    match authn.authenticate(&token).await {
+    let public = request
+        .extensions()
+        .get::<ConnectInfo<crate::http_transport::Connection>>()
+        .is_some_and(|info| info.0.is_public());
+    let identity = if public {
+        let path = request
+            .extensions()
+            .get::<axum::extract::MatchedPath>()
+            .map(|path| path.as_str());
+        if !path.is_some_and(public_data_route) {
+            return ApiError::new(failure::FORBIDDEN, "use the private operator endpoint")
+                .into_response();
+        }
+        let identity = app.system.authenticate_public(&token).await;
+        if identity.is_ok() {
+            app.authn.record_use(credentials::digest(&token)).await;
+        }
+        identity
+    } else {
+        app.authn.authenticate(&token).await
+    };
+    match identity {
         Ok(identity) => {
             request.extensions_mut().insert(identity);
             next.run(request).await
@@ -3549,7 +3602,7 @@ async fn reload_pool_registry(app: Gateway, identity: Identity) -> Result<Json<V
     Ok(Json(json!({"reloaded": true, "revision": revision})))
 }
 
-pub(crate) async fn serve(token: String) -> anyhow::Result<()> {
+pub(crate) async fn serve() -> anyhow::Result<()> {
     let (registry, pools_file) = PoolRegistry::load()?;
     let max_sessions = crate::configured_limit("DUCKFLEET_GATEWAY_MAX_SESSIONS", 64, 4096)?;
     let platform_dsn = std::env::var("PLATFORM_DSN")?;
@@ -3600,17 +3653,12 @@ pub(crate) async fn serve(token: String) -> anyhow::Result<()> {
             }
         },
     };
-    let bootstrap: Arc<str> = token.into();
-    let internal = std::env::var("DUCKFLEET_INTERNAL_TOKEN").map_err(|_| {
-        anyhow::anyhow!(
-            "DUCKFLEET_INTERNAL_TOKEN must be separate from the public bootstrap credential"
-        )
-    })?;
+    let token: Arc<str> = std::env::var("DUCKFLEET_INTERNAL_TOKEN")?.into();
     anyhow::ensure!(
-        !internal.is_empty() && !credentials::tokens_match(&internal, &bootstrap),
-        "DUCKFLEET_INTERNAL_TOKEN must be nonempty and different from DUCKFLEET_TOKEN"
+        token.len() >= 16,
+        "DUCKFLEET_INTERNAL_TOKEN must have at least 16 characters"
     );
-    let token: Arc<str> = internal.into();
+    let bootstrap = crate::bootstrap_token::BootstrapToken::configured(token.clone()).await?;
     let system = crate::system_query::Service::new(
         &platform_dsn,
         bootstrap.clone(),
@@ -3765,10 +3813,7 @@ pub(crate) async fn serve(token: String) -> anyhow::Result<()> {
             "/v1/credentials/{id}",
             axum::routing::delete(revoke_credential),
         )
-        .route_layer(middleware::from_fn_with_state(
-            app.authn.clone(),
-            authenticate,
-        ))
+        .route_layer(middleware::from_fn_with_state(app.clone(), authenticate))
         .route_layer(middleware::from_fn_with_state(
             (app.draining.clone(), app.inflight.clone()),
             track_inflight,
@@ -3817,9 +3862,14 @@ pub(crate) async fn serve(token: String) -> anyhow::Result<()> {
         .layer(DefaultBodyLimit::max(1_048_576))
         .with_state(app);
     let maintenance = crate::platform::spawn_maintenance(maintenance_dsn, maintenance_config);
+    let mut listener =
+        crate::http_transport::Listener::new(tokio::net::TcpListener::bind("0.0.0.0:8080").await?);
+    if std::env::var("DUCKFLEET_PUBLIC_LISTENER").as_deref() == Ok("true") {
+        listener = listener.with_public(tokio::net::TcpListener::bind("0.0.0.0:8081").await?);
+    }
     tracing::info!("DuckFleet gateway ready");
     let served = axum::serve(
-        crate::http_transport::Listener::new(tokio::net::TcpListener::bind("0.0.0.0:8080").await?),
+        listener,
         router.into_make_service_with_connect_info::<crate::http_transport::Connection>(),
     )
     .with_graceful_shutdown(async move {
@@ -4032,14 +4082,14 @@ mod tests {
                 .retry(reqwest::retry::never())
                 .build()
                 .unwrap(),
-            authn: Authn::new(token.clone(), dsn.into()),
+            authn: Authn::new(token.clone().into(), dsn.into()),
             gateway_id: "test-gateway".into(),
             gateway_epoch: Uuid::new_v4(),
             recover_sibling_routes: false,
             credential_ttl_seconds: 86400,
             system: crate::system_query::Service::new(
                 dsn,
-                token.clone(),
+                token.clone().into(),
                 crate::metadata::StorageSchema::validated("public").unwrap(),
             )
             .unwrap(),
@@ -4325,7 +4375,7 @@ mod tests {
         });
         let mut app = test_gateway(Vec::new());
         app.authn = Authn::new(
-            app.token.clone(),
+            app.token.clone().into(),
             format!("host=127.0.0.1 port={port} user=fixture dbname=fixture sslmode=disable"),
         );
         let path =

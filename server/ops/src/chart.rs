@@ -665,6 +665,16 @@ pub fn validate_chart(objects: &[Value]) -> Result<()> {
         .filter(|object| object["kind"] == "Ingress")
         .collect();
     let exposure_policy = by_name.get(&("NetworkPolicy".into(), "duckfleet-exposure".into()));
+    let public_listener = gateway_env
+        .get("DUCKFLEET_PUBLIC_LISTENER")
+        .map(String::as_str)
+        == Some("true");
+    ensure!(
+        server_ports.contains(&8080)
+            && public_listener == server_ports.contains(&8081)
+            && public_listener == !ingresses.is_empty(),
+        "gateway listener, Service and exposure disagree"
+    );
     if ingresses.is_empty() {
         ensure!(exposure_policy.is_none(), "exposure policy without Ingress");
     } else {
@@ -726,12 +736,20 @@ pub fn validate_chart(objects: &[Value]) -> Result<()> {
             for path in util::array(rule["http"].get("paths")) {
                 ensure!(
                     path["backend"]["service"]["name"] == "server"
-                        && path["backend"]["service"]["port"]["number"] == 8080,
+                        && path["backend"]["service"]["port"]["number"] == 8081,
                     "exposure may point only at gateway"
                 );
             }
         }
-        let admitted = util::array(exposure_policy.unwrap()["spec"]["ingress"][0].get("from"));
+        let policy = &exposure_policy.unwrap()["spec"];
+        let ingress_rules = util::array(policy.get("ingress"));
+        ensure!(
+            policy["podSelector"]["matchLabels"] == json!({"app":"duckfleet-gateway"})
+                && ingress_rules.len() == 1
+                && ingress_rules[0]["ports"] == json!([{"port":8081}]),
+            "exposure must admit only the public gateway listener"
+        );
+        let admitted = util::array(ingress_rules[0].get("from"));
         ensure!(!admitted.is_empty(), "exposure admits nothing");
         if load_balancer {
             for source in admitted {
@@ -832,7 +850,7 @@ pub fn validate_chart(objects: &[Value]) -> Result<()> {
             .filter_map(|volume| volume["name"].as_str())
             .collect();
         ensure!(
-            volumes.is_subset(&BTreeSet::from(["persistent-pools"])),
+            volumes.is_subset(&BTreeSet::from(["recovery-token", "persistent-pools"])),
             "default gateway has unexpected volumes"
         );
     } else {
@@ -972,9 +990,30 @@ pub fn validate_chart(objects: &[Value]) -> Result<()> {
             && gateway_keys["DUCKFLEET_MAINTENANCE_DSN"] == "PLATFORM_MAINTENANCE_DSN",
         "gateway secret keys changed"
     );
+    let secret_name = util::array(gateway.get("env"))
+        .iter()
+        .find(|entry| entry["name"] == "DUCKFLEET_INTERNAL_TOKEN")
+        .and_then(|entry| entry["valueFrom"]["secretKeyRef"]["name"].as_str())
+        .context("gateway internal Secret name missing")?;
+    let recovery_volume = util::array(gateway_pod.get("volumes"))
+        .iter()
+        .find(|vol| vol["name"] == "recovery-token")
+        .context("gateway recovery volume missing")?;
+    let recovery_mount = util::array(gateway.get("volumeMounts"))
+        .iter()
+        .find(|mount| mount["name"] == "recovery-token")
+        .context("gateway recovery mount missing")?;
     ensure!(
-        gateway_keys["DUCKFLEET_TOKEN"] != gateway_keys["DUCKFLEET_INTERNAL_TOKEN"],
-        "public and internal token keys must differ"
+        recovery_volume["secret"]
+            == json!({"secretName":secret_name, "items":[{"key":"DUCKFLEET_TOKEN","path":"token"}]})
+            && recovery_mount
+                == &json!({"name":"recovery-token","mountPath":"/etc/duckfleet-recovery","readOnly":true})
+            && gateway_env.get("DUCKFLEET_TOKEN_FILE").map(String::as_str)
+                == Some("/etc/duckfleet-recovery/token")
+            && !gateway_env.contains_key("DUCKFLEET_TOKEN")
+            && !gateway_keys.contains_key("DUCKFLEET_TOKEN")
+            && gateway_keys["DUCKFLEET_INTERNAL_TOKEN"] == "DUCKFLEET_INTERNAL_TOKEN",
+        "gateway recovery credential needs a read-only directory projection of its single Secret key"
     );
     if let Some(migration) = migrations.first() {
         ensure!(

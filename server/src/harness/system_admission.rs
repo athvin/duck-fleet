@@ -7,7 +7,7 @@ use crate::{
     system_query::{Request, Service, SystemResult},
 };
 use anyhow::{Context, Result};
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 use tokio::{task::JoinHandle, time::Instant};
 
 struct Driver(JoinHandle<()>);
@@ -49,7 +49,7 @@ pub(super) async fn canceled_callers(
             .context("system admission fixture requires gateway-role DSN")?;
         let service = Service::new(
             &gateway_dsn,
-            Arc::from("system-admission-fixture-bootstrap"),
+            "system-admission-fixture-bootstrap".into(),
             storage,
         )
         .map_err(|e| anyhow::anyhow!("{}: {}", e.0.kind, e.1))?;
