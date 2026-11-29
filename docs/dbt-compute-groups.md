@@ -1,7 +1,7 @@
 # Shared isolated compute for one dbt invocation
 
-Proposed design for operator agreement before implementation. A project can put
-a group on a directory of tests with one inherited dbt config entry.
+The project owner approved this design on 2026-11-29 UTC. A project can put a
+group on a directory of tests with one inherited dbt config entry.
 
 ```yaml
 vars:
