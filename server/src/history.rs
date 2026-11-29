@@ -128,11 +128,23 @@ impl Filter {
     }
 }
 
-fn policy(profile: bool) -> metadata::PrivacySql {
+// Both paths are disjoint. The lateral legacy scan depends on a registered name,
+// so a principal created after the ownership migration never scans old history.
+// OFFSET 0 keeps PostgreSQL from flattening that lookup into a fleet-wide join.
+const OWN_HISTORY_ROWS: &str = "SELECT recent.* FROM query_history recent
+    WHERE (recent.namespace_id=$1 OR recent.namespace_id IS NULL) AND recent.owner_principal_id=$2
+    UNION ALL
+    SELECT legacy.* FROM authz_legacy_owners names CROSS JOIN LATERAL (
+        SELECT old.* FROM query_history old WHERE old.namespace_id IS NULL
+        AND old.owner_principal_id IS NULL AND old.principal=names.legacy_name OFFSET 0
+    ) legacy WHERE names.namespace_id=$1 AND names.principal_id=$2";
+
+fn policy(profile: bool, own_page: bool) -> metadata::PrivacySql {
     let mut policy = metadata::privacy_sql(
         Relation::History,
         "h",
         None,
+        own_page.then_some(OWN_HISTORY_ROWS),
         metadata::PrivacyBindings {
             namespace: 1,
             principal: 2,
@@ -224,7 +236,7 @@ pub(crate) fn list_in(
     {
         plan.sensitive_filter()?;
     }
-    let policy = policy(false);
+    let policy = policy(false, !plan.all);
     let from = &policy.from;
     let visible = &policy.visible;
     let rows = tx
@@ -283,7 +295,7 @@ pub(crate) fn detail_in(
     id: Uuid,
 ) -> Result<Value, ApiError> {
     let plan = metadata::relation_plan(access, Relation::History)?;
-    let policy = policy(true);
+    let policy = policy(true, false);
     let row=tx.query_opt(&format!("SELECT {},CASE WHEN {} THEN h.profile ELSE NULL END FROM {} WHERE {} AND h.query_id=$8",columns(&policy),policy.profile_visible,policy.from,policy.visible),
         &[&plan.namespace_id,&plan.principal_id,&plan.all,&plan.sql_all,&plan.sql_own,&plan.profile_all,&plan.profile_own,&id.to_string()])
         .map_err(|_|ApiError::internal())?.ok_or_else(||ApiError::new(failure::NOT_FOUND,"query not found"))?;

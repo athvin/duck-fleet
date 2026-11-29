@@ -131,6 +131,7 @@ pub(crate) fn events_in(
         Relation::Usage,
         "u",
         None,
+        None,
         metadata::PrivacyBindings {
             namespace: 1,
             principal: 2,
