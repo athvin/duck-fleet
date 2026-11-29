@@ -4,9 +4,10 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 pub fn clone_job(source: &Value, name: &str, role: &str) -> Result<Value> {
+    let schema = PLATFORM_SCHEMA.to_string();
     ensure!(
-        source["metadata"]["annotations"]["duckfleet.io/platform-schema"]
-            == PLATFORM_SCHEMA.to_string(),
+        source["metadata"]["annotations"]["duckfleet.io/platform-schema"].as_str()
+            == Some(schema.as_str()),
         "Migration template does not match platform schema {PLATFORM_SCHEMA}; stop compute and apply the desired chart/image first"
     );
     ensure!(
@@ -48,7 +49,7 @@ pub fn clone_job(source: &Value, name: &str, role: &str) -> Result<Value> {
     spec["ttlSecondsAfterFinished"] = json!(86400);
     Ok(json!({
         "apiVersion":"batch/v1","kind":"Job",
-        "metadata":{"name":name,"labels":{"app":"duckfleet-platform-migrate"},"annotations":{"duckfleet.io/platform-schema":PLATFORM_SCHEMA.to_string()}},
+        "metadata":{"name":name,"labels":{"app":"duckfleet-platform-migrate"},"annotations":{"duckfleet.io/platform-schema":schema}},
         "spec":spec,
     }))
 }
