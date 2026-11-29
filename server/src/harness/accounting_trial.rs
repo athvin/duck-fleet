@@ -133,7 +133,7 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     };
     let deadline = Instant::now() + Duration::from_secs(150);
     let (history, usage) = loop {
-        let history=query("SELECT model_id,pod_name,requested_at,started_at,ready_at,ended_at,requested_cpu,requested_memory_bytes,requested_disk_bytes,session_id,state FROM duckfleet_system.compute_history WHERE requested_at >= $1 AND requested_at < $2 AND invocation_id=$3 ORDER BY model_id").await?;
+        let history=query("SELECT model_id,pod_name,requested_at,started_at,ready_at,ended_at,requested_cpu,requested_memory_bytes,requested_disk_bytes,session_id,state FROM duckfleet_system.compute_history WHERE requested_at >= $1 AND requested_at < $2 AND invocation_id=$3 AND started_at IS NOT NULL ORDER BY model_id").await?;
         let usage=query("SELECT model_id,worker_id,quantity,unit,resource_units,amount_micro_usd,rate_micro_usd_per_unit_hour,rate_card_version FROM duckfleet_system.usage WHERE observed_at >= $1 AND observed_at < $2 AND invocation_id=$3 AND meter_name='isolated_reserved' ORDER BY model_id").await?;
         if history.len() == MODEL_COUNT
             && usage.len() == MODEL_COUNT
@@ -148,6 +148,41 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
             usage.len()
         );
         tokio::time::sleep(Duration::from_secs(2)).await;
+    };
+    // An admission refusal can have a terminal compute-history row without
+    // ever starting a pod. Retain its reason separately from the physical starts.
+    let unstarted = query(
+        "SELECT state, failure_kind, COUNT(*) FROM duckfleet_system.compute_history
+         WHERE requested_at >= $1 AND requested_at < $2 AND invocation_id=$3
+           AND started_at IS NULL GROUP BY state, failure_kind ORDER BY state, failure_kind",
+    )
+    .await?;
+    // dbt can open additional connections for discovery. Key the comparison by
+    // the metered session so those statements cannot inflate a model's time.
+    let statement_rows = query(
+        "SELECT model_id, session_id, COUNT(*) AS statements,
+           MAX(session_capacity_wait_ms), MAX(session_pod_startup_ms),
+           MAX(session_pod_ready_wait_ms), SUM(engine_elapsed_ms), SUM(lifecycle_ms),
+           session_node_newly_added
+         FROM duckfleet_system.query_history
+         WHERE accepted_at >= $1 AND accepted_at < $2 AND invocation_id=$3
+           AND selected_mode='isolated'
+         GROUP BY model_id, session_id, session_node_newly_added ORDER BY model_id",
+    )
+    .await?;
+    let mut statement_times = BTreeMap::new();
+    for row in &statement_rows {
+        let session = row[1].as_str().context("isolated statement session")?;
+        ensure!(
+            statement_times.insert(session, row).is_none(),
+            "pod observations changed within session {session}"
+        );
+    }
+    let integer = |value: &Value| -> Result<i64> {
+        Ok(value
+            .as_str()
+            .context("expected a system SQL integer")?
+            .parse()?)
     };
     let timings: BTreeMap<_, _> = entries
         .iter()
@@ -205,11 +240,40 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
             "reservation charge differs from the rate card for {model}"
         );
         let wall = timings.get(model).context("no matching dbt node result")?;
-        evidence.push(json!({"model":model,"pod":row[1],"session":row[9],"requested_at":row[2],"scheduled_at":row[3],"ready_at":row[4],"ended_at":row[5],"request_to_ready_ms":wait,"caller_model_seconds":wall,"history_reserved_ms":reserved,"meter_reserved_ms":quantity,"delta_ms":quantity-reserved,"amount_micro_usd":meter[5],"rate_micro_usd_per_unit_hour":meter[6],"rate_card_version":meter[7]}));
+        let statements = statement_times
+            .remove(row[9].as_str().context("metered session")?)
+            .with_context(|| format!("no statement history for {model}"))?;
+        let count = integer(&statements[2])?;
+        let capacity = integer(&statements[3])?;
+        let startup = integer(&statements[4])?;
+        let pod_wait = integer(&statements[5])?;
+        let engine = integer(&statements[6])?;
+        let lifecycle = integer(&statements[7])?;
+        ensure!(
+            statements[0] == row[0]
+                && count > 0
+                && (pod_wait - wait).abs() <= 1
+                && (capacity + startup - pod_wait).abs() <= 1,
+            "statement and pod observations disagree for {model}"
+        );
+        let wall_ms = (wall * 1000.0).round() as i64;
+        evidence.push(json!({
+            "model":model, "pod":row[1], "session":row[9], "requested_at":row[2],
+            "scheduled_at":row[3], "ready_at":row[4], "ended_at":row[5],
+            "request_to_ready_ms":wait, "caller_model_seconds":wall,
+            "history_reserved_ms":reserved, "meter_reserved_ms":quantity,
+            "delta_ms":quantity-reserved, "amount_micro_usd":meter[5],
+            "rate_micro_usd_per_unit_hour":meter[6], "rate_card_version":meter[7],
+            "statements":count, "history_capacity_wait_ms":capacity, "history_startup_ms":startup,
+            "history_pod_wait_ms":pod_wait, "history_node_newly_added":statements[8],
+            "history_engine_ms":engine, "history_lifecycle_ms":lifecycle,
+            "residual_after_engine_ms":wall_ms-pod_wait-engine,
+            "residual_after_lifecycle_ms":wall_ms-pod_wait-lifecycle
+        }));
     }
     println!(
         "FAN_ACCOUNTING {}",
-        json!({"invocation_id":inv,"models":evidence,"result_mismatches":0,"caller_ms":caller_ms})
+        json!({"invocation_id":inv,"models":evidence,"unstarted_attempts_by_state_and_reason":unstarted,"result_mismatches":0,"caller_ms":caller_ms})
     );
     Ok(())
 }
