@@ -242,7 +242,7 @@ The phases are assessed separately:
 Recommendations, checked in this order:
 
 1. `investigate_queueing`: queue wait is at least `queue_share` (0.5) of the observed time. Larger resources would not help, so look at pool capacity and concurrent work.
-2. `isolated_startup_dominated`: isolated preparation is at least `startup_share` (0.5) of the time. Startup is reported separately from SQL execution.
+2. `isolated_startup_dominated`: observed pod waits, counted once per distinct isolated session, reach `startup_share` (0.5) of the sampled time. The denominator includes those waits and the sampled statements’ queue, preparation and engine durations. A missing pod observation leaves this finding unavailable.
 3. `insufficient_evidence`: no captured, visible profile (sampled, expired, withheld from a metadata-only caller, or a failed run).
 4. `try_more_memory`: the engine spilled, or its peak buffer reached `memory_share` (0.8) of the DuckDB memory limit. The suggestion doubles memory.
 5. `try_more_cpu`: engine CPU time per allocated thread-second reached `cpu_share` (0.8) without memory pressure. The suggestion doubles CPU.

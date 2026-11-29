@@ -287,6 +287,38 @@
           "description": "Grant minus selected database timestamps."
         },
         {
+          "name": "session_capacity_wait_ms",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "milliseconds",
+          "description": "Isolated session pod request to scheduling, including quota and capacity wait. Zero for an already allocated group pod."
+        },
+        {
+          "name": "session_pod_startup_ms",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "milliseconds",
+          "description": "Isolated pod scheduling to readiness. Zero for an already allocated group pod."
+        },
+        {
+          "name": "session_pod_ready_wait_ms",
+          "type": "BIGINT",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": "milliseconds",
+          "description": "One-time isolated session wait from pod request to observed readiness. Count once per session."
+        },
+        {
+          "name": "session_node_newly_added",
+          "type": "BOOLEAN",
+          "nullable": true,
+          "sensitivity": "Metadata",
+          "units": null,
+          "description": "Whether the isolated session needed a node registered since its pod request. NULL when node observations are unavailable."
+        },
+        {
           "name": "lifecycle_ms",
           "type": "BIGINT",
           "nullable": true,
