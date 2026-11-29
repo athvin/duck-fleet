@@ -87,6 +87,8 @@ rateCard:
 # billing evidence, and a pruned query's event remains the proof of what ran and
 # what it cost. The gateway coordinates bounded maintenance; workers do not sweep.
 historyRetentionDays: 0
+# Default for newly issued user credentials. Explicit expiry is in seconds.
+credentialTtlSeconds: 86400
 
 # The bundled PostgreSQL is a development fixture: one replica, one PVC, no HA.
 # A self-hoster running DuckFleet as their warehouse should set bundled: false

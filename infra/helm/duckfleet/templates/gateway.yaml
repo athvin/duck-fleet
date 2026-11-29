@@ -66,6 +66,7 @@ spec:
             - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
             {{- end }}
             - {name: DUCKFLEET_PLATFORM_WAIT_SECONDS, value: {{ .Values.platformWaitSeconds | quote }}}
+            - {name: DUCKFLEET_CREDENTIAL_TTL_SECONDS, value: {{ .Values.credentialTtlSeconds | quote }}}
             - {name: DUCKFLEET_HISTORY_RETENTION_DAYS, value: {{ .Values.historyRetentionDays | quote }}}
             - {name: DUCKFLEET_SQL_RETENTION_DAYS, value: {{ .Values.sqlRetentionDays | quote }}}
             - {name: DUCKFLEET_PROFILE_RETENTION_DAYS, value: {{ .Values.profileRetentionDays | quote }}}

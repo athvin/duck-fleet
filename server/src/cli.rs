@@ -289,6 +289,20 @@ pub async fn run(args: Vec<String>) -> i32 {
         "budget" => get(&url, &token, "/v1/budget").await,
         "workers" => get(&url, &token, "/v1/workers").await,
         "pools" => get(&url, &token, "/v1/pools").await,
+        "credentials"
+            if parsed
+                .positionals
+                .first()
+                .is_some_and(|action| action == "revoke") =>
+        {
+            request(
+                &url,
+                &token,
+                reqwest::Method::DELETE,
+                &format!("/v1/credentials/{}", parsed.positionals[1]),
+            )
+            .await
+        }
         "principals" | "credentials" | "audit" => {
             let mut query = format!("/v1/{}?limit={}", parsed.command, parsed.limit(100));
             let cursor_flag = if parsed.command == "audit" {
@@ -1311,6 +1325,18 @@ impl Parsed {
         {
             return Err("sql --file cannot be combined with positional SQL statements".into());
         }
+        if parsed.command == "credentials" {
+            match parsed.positionals.as_slice() {
+                [] => {}
+                [action] if action == "list" => {}
+                [action, id] if action == "revoke" && uuid::Uuid::parse_str(id).is_ok() => {
+                    if parsed.value("after").is_some() || parsed.value("limit").is_some() {
+                        return Err("--limit and --after apply to credentials list".into());
+                    }
+                }
+                _ => return Err("usage: credentials list [--limit N] [--after ID] | credentials revoke <credential-id>".into()),
+            }
+        }
         if parsed.command == "policy"
             && (parsed.positionals.len() != 1
                 || !crate::credentials::valid_principal(&parsed.positionals[0]))
@@ -1634,6 +1660,25 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Parsed, String> {
         Parsed::from_args(&args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn credential_management_preserves_listing_and_validates_revocation() {
+        let id = "9bb53512-b6dc-45d5-906e-8c64568add56";
+        for args in [
+            vec!["credentials"],
+            vec!["credentials", "list", "--limit", "1"],
+            vec!["credentials", "revoke", id],
+        ] {
+            assert!(parse(&args).is_ok(), "{args:?}");
+        }
+        for args in [
+            vec!["credentials", "list", id],
+            vec!["credentials", "revoke", "bad"],
+            vec!["credentials", "revoke", id, "--after", id],
+        ] {
+            assert!(parse(&args).is_err(), "{args:?}");
+        }
     }
 
     #[test]

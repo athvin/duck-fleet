@@ -609,13 +609,32 @@ It can repair grants when named administrators lose access. Workers instead rece
 secrets distinct. Internal-worker endpoints are trusted service interfaces.
 
 Issue a named user or service credential with `POST /v1/credentials`
-(`{"principal":"analyst","expires_seconds":86400}`, expiry optional). Only
+(`{"principal":"analyst","expires_seconds":86400}`, expiry defaults to 24 hours). Only
 credential administrators can issue, list, or revoke tokens. The token appears
 once in the response; PostgreSQL stores its SHA-256. Each principal has a stable
 ID in one persisted deployment namespace. Names cannot be renamed or reused;
 revoked credentials and disabled principals remain tombstones for attribution.
 Caller headers, pgwire usernames, SQL settings, and query context never supply
 roles, namespace, or authenticated actor identity.
+
+New user tokens expire after 24 hours by default. Set the Helm value
+`credentialTtlSeconds` or gateway environment variable
+`DUCKFLEET_CREDENTIAL_TTL_SECONDS` to change that namespace's default.
+`POST /v1/credentials` accepts an explicit positive `expires_seconds`.
+An operator can issue a service credential with
+`"non_expiring_service_account": true`. The two lifetime options are mutually
+exclusive. The response includes `expires_at` and shows the bearer once.
+Existing credentials keep the expiry they were issued with.
+
+List credentials with `duckfleet credentials list`. The `last_used_at` field
+records the latest observed bearer presentation to minute precision. The gateway
+updates it asynchronously after HTTP authentication, a successful metadata
+request or a PostgreSQL-wire login. It is empty until a use has been recorded.
+Use the credential ID from the listing to revoke one token:
+
+```sh
+duckfleet credentials revoke "$CREDENTIAL_ID"
+```
 
 Permissions live in the existing platform database. Presets are additive, and
 explicit grants can add a specific capability without a policy service:

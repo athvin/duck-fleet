@@ -264,6 +264,7 @@
         "reservedMicroUsdPerUnitHour": {"type": "integer", "minimum": 0}
       }
     },
+    "credentialTtlSeconds": {"type": "integer", "minimum": 1, "maximum": 2147483647},
     "historyRetentionDays": {"type": "integer", "minimum": 0, "maximum": 3650},
     "sqlRetentionDays": {"type": "integer", "minimum": 0, "maximum": 3650},
     "profileRetentionDays": {"type": "integer", "minimum": 0, "maximum": 3650},

@@ -4,7 +4,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 use std::path::Path;
 
-use super::{Ctx, expect_status, request_json, require, rows_eq, sql};
+use super::{Ctx, cli, expect_status, request_json, require, rows_eq, sql};
 use crate::client::Client;
 
 async fn refused(ctx: &Ctx, compute: Value, status: u16, kind: &str) -> Result<()> {
@@ -68,20 +68,6 @@ async fn record(
     )?;
     connection.close().await?;
     Ok(placement)
-}
-
-fn cli(ctx: &Ctx, args: &[&str], success: bool) -> Result<String> {
-    let output = std::process::Command::new(std::env::current_exe()?)
-        .env("DUCKFLEET_ROLE", "cli")
-        .env("DUCKFLEET_URL", &ctx.url)
-        .env("DUCKFLEET_TOKEN", &ctx.token)
-        .args(args)
-        .output()?;
-    require(
-        output.status.success() == success,
-        format!("CLI {args:?}: {}", String::from_utf8_lossy(&output.stderr)),
-    )?;
-    Ok(String::from_utf8(output.stdout)?)
 }
 
 async fn reload(ctx: &Ctx) -> Result<Value> {

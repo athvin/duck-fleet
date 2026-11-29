@@ -86,6 +86,7 @@ pub(crate) struct Issued {
     pub credential_id: String,
     pub principal: String,
     pub token: String,
+    pub expires_at: Option<String>,
 }
 
 pub(crate) fn migrate(transaction: &mut Transaction) -> Result<()> {
@@ -177,16 +178,17 @@ pub(crate) fn issue_in(
     if let Some(seconds) = expires_seconds {
         anyhow::ensure!(seconds >= 1, "expires_seconds must be at least 1");
     }
-    let issued = Issued {
+    let mut issued = Issued {
         credential_id: Uuid::new_v4().to_string(),
         principal: principal.to_owned(),
         token: new_token(),
+        expires_at: None,
     };
     let principal_id = crate::authz::ensure_principal_in(client, principal)?;
-    client.execute(
+    issued.expires_at = client.query_one(
         "INSERT INTO credentials (credential_id, principal, token_sha256, expires_at, principal_id)
          VALUES ($1,$2,$3, CASE WHEN $4::bigint IS NULL THEN NULL
-                                ELSE now() + ($4::bigint * interval '1 second') END,$5)",
+                                ELSE now() + ($4::bigint * interval '1 second') END,$5) RETURNING expires_at::text",
         &[
             &issued.credential_id,
             &issued.principal,
@@ -194,7 +196,7 @@ pub(crate) fn issue_in(
             &expires_seconds,
             &principal_id,
         ],
-    )?;
+    )?.get(0);
     Ok(issued)
 }
 
@@ -385,10 +387,10 @@ pub(crate) fn list_authorized(
         tx.commit().map_err(api_error)?;
         return Err(error);
     }
-    let rows=tx.query("SELECT credential_id,principal,principal_id,created_at::text,expires_at::text,revoked_at::text FROM credentials WHERE ($1::text IS NULL OR credential_id>$1) ORDER BY credential_id LIMIT $2",&[&after,&(limit+1)]).map_err(api_error)?;
+    let rows=tx.query("SELECT credential_id,principal,principal_id,created_at::text,expires_at::text,revoked_at::text,last_used_at::text FROM credentials WHERE ($1::text IS NULL OR credential_id>$1) ORDER BY credential_id LIMIT $2",&[&after,&(limit+1)]).map_err(api_error)?;
     let more = rows.len() > limit as usize;
     let page = &rows[..rows.len().min(limit as usize)];
-    let value = json!({"next_after":if more{page.last().map(|r|r.get::<_,String>(0))}else{None},"credentials":page.iter().map(|r|json!({"credential_id":r.get::<_,String>(0),"principal":r.get::<_,String>(1),"principal_id":r.get::<_,Option<String>>(2),"created_at":r.get::<_,String>(3),"expires_at":r.get::<_,Option<String>>(4),"revoked_at":r.get::<_,Option<String>>(5)})).collect::<Vec<_>>()});
+    let value = json!({"next_after":if more{page.last().map(|r|r.get::<_,String>(0))}else{None},"credentials":page.iter().map(|r|json!({"credential_id":r.get::<_,String>(0),"principal":r.get::<_,String>(1),"principal_id":r.get::<_,Option<String>>(2),"created_at":r.get::<_,String>(3),"expires_at":r.get::<_,Option<String>>(4),"revoked_at":r.get::<_,Option<String>>(5),"last_used_at":r.get::<_,Option<String>>(6)})).collect::<Vec<_>>()});
     tx.commit().map_err(api_error)?;
     Ok(value)
 }

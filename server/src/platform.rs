@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{credentials, metering, pricing::RateCard, requests};
 
-pub(crate) const SCHEMA_VERSION: i32 = 15;
+pub(crate) const SCHEMA_VERSION: i32 = 16;
 const MIGRATION_LOCK: i64 = 4_283_121;
 const POLL: Duration = Duration::from_millis(250);
 const MAINTENANCE_TICK: Duration = Duration::from_secs(60);
@@ -434,6 +434,16 @@ fn migrate_with_roles(
         crate::engine_diagnostic::migrate(&mut transaction)?;
         transaction.execute("INSERT INTO platform_schema_migrations(version,name) VALUES(15,'engine-error-classes')",&[])?;
     }
+    if current.is_none() || current.is_some_and(|v| v < 16) {
+        transaction.batch_execute(
+            "ALTER TABLE credentials ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ",
+        )?;
+        transaction.execute(
+            "INSERT INTO platform_schema_migrations(version,name) VALUES(16,'credential-last-use')",
+            &[],
+        )?;
+    }
+
     if let Some(roles) = roles {
         crate::db_roles::grant_runtime(&mut transaction, roles)?;
     }
