@@ -15,6 +15,9 @@ dbt=(dbt --profiles-dir .)
 "${dbt[@]}" deps
 # DUCKFLEET_COMPAT_ISOLATED=false where the gateway has no isolated compute.
 "${dbt[@]}" build --full-refresh --vars "{isolated: ${DUCKFLEET_COMPAT_ISOLATED:-true}}"
+if [[ ${DUCKFLEET_VERIFY_PACKAGE_TAGS:-false} == true ]]; then
+  duckfleet-server --dbt-package-tags
+fi
 
 # codegen reads the catalog back through the adapter's introspection.
 yaml=$("${dbt[@]}" run-operation codegen.generate_model_yaml --args '{"model_names": ["orders_enriched"]}')

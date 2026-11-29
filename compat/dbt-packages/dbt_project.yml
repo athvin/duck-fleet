@@ -11,9 +11,15 @@ clean-targets: [target, dbt_packages]
 models:
   duckfleet_package_compat:
     +materialized: table
+    +meta: {platform: {tags: {suite: package-compat}}}
 
 seeds:
   duckfleet_package_compat:
+    +meta: {platform: {tags: {suite: package-compat}}}
     orders:
       +column_types:
         amount: decimal(10,2)
+
+data_tests:
+  duckfleet_package_compat:
+    +meta: {platform: {tags: {suite: package-compat}}}

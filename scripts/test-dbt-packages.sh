@@ -18,4 +18,4 @@ cp -R "$root/compat/dbt-packages/." "$work/"
 rm -rf "$work/target" "$work/dbt_packages" "$work/logs"
 cd "$root"
 docker compose --profile test run --rm -T -v "$work:/project" -w /project \
-  -e DUCKFLEET_COMPAT_ISOLATED=false dbt bash ./run.sh
+  -e DUCKFLEET_COMPAT_ISOLATED=false -e DUCKFLEET_VERIFY_PACKAGE_TAGS=true dbt bash ./run.sh
