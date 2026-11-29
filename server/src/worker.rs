@@ -1605,7 +1605,7 @@ impl Worker {
         } else if reason.is_some() {
             execution_failure(error.as_deref(), reason)
         } else if matches!(result, Err(JobError::Engine(_))) {
-            Some(failure::SQL_ERROR)
+            execution_failure(error.as_deref(), None)
         } else {
             Some(failure::INTERRUPTED)
         };
@@ -1965,7 +1965,11 @@ impl JobRun<'_> {
         }
         Ok(())
     }
-    fn completed(&mut self, completion: engine_stream::EngineCompletion) -> Result<(), JobError> {
+    fn completed(
+        &mut self,
+        completion: engine_stream::EngineCompletion,
+        error: Option<&engine_stream::Error>,
+    ) -> Result<(), JobError> {
         if completion == engine_stream::EngineCompletion::Pending || completion == self.completion {
             return Ok(());
         }
@@ -1984,7 +1988,9 @@ impl JobRun<'_> {
             jobs::mark_sql_complete(
                 self.client,
                 &self.execution.token,
-                jobs::SqlCompletion::Failed,
+                jobs::SqlCompletion::Failed(
+                    error.and_then(|e| crate::engine_diagnostic::classify(&e.to_string())),
+                ),
                 elapsed_ms(self.started),
             )?;
         }
@@ -2022,18 +2028,18 @@ impl JobRun<'_> {
             Ok(stream) => stream,
             Err(error) => {
                 if !error.not_executed() {
-                    self.completed(engine_stream::EngineCompletion::Failed)?;
+                    self.completed(engine_stream::EngineCompletion::Failed, Some(&error))?;
                 }
                 return Err(JobError::Engine(error));
             }
         };
-        self.completed(stream.completion())?;
+        self.completed(stream.completion(), None)?;
         let schema = stream.schema().map_err(JobError::Engine)?;
         let mut encoder = artifacts::ChunkEncoder::new(schema.clone())?;
         loop {
             self.check()?;
             let fetched = stream.next_batch();
-            self.completed(stream.completion())?;
+            self.completed(stream.completion(), fetched.as_ref().err())?;
             let Some(batch) = fetched.map_err(JobError::Engine)? else {
                 break;
             };
