@@ -5,6 +5,7 @@ profile: duckfleet
 model-paths: [models]
 seed-paths: [seeds]
 test-paths: [tests]
+snapshot-paths: [snapshots]
 macro-paths: [macros]
 clean-targets: [target, dbt_packages]
 
