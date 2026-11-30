@@ -25,8 +25,8 @@ def kube(*args):
     return subprocess.check_output(["kubectl", "--context", CONTEXT, "--namespace", NAMESPACE, *args], text=True, timeout=15)
 
 
-def scoped(cleanup, operator, label, compute):
-    principal = label + "-" + uuid4().hex[:12]
+def scoped(cleanup, operator, label, compute, *, principal=None):
+    principal = principal or label + "-" + uuid4().hex[:12]
     credential = request(operator, "POST", "/v1/credentials", {"principal": principal, "expires_seconds": 900})
     live = True
 
