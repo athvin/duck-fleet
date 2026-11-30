@@ -25,8 +25,8 @@ def kube(*args):
     return subprocess.check_output(["kubectl", "--context", CONTEXT, "--namespace", NAMESPACE, *args], text=True, timeout=15)
 
 
-def scoped(cleanup, operator, label, compute):
-    principal = label + "-" + uuid4().hex[:12]
+def scoped(cleanup, operator, label, compute, *, principal=None, additional_shapes=()):
+    principal = principal or label + "-" + uuid4().hex[:12]
     credential = request(operator, "POST", "/v1/credentials", {"principal": principal, "expires_seconds": 900})
     live = True
 
@@ -38,22 +38,27 @@ def scoped(cleanup, operator, label, compute):
 
     cleanup.callback(revoke)
     request(operator, "PUT", f"/v1/principals/{principal}/policy",
-            {"roles": ["analyst"], "permissions": [], "disabled": False, "compute": [compute]})
+            {"roles": ["analyst"], "permissions": [], "disabled": False, "compute": [compute, *additional_shapes]})
     return credential["token"], revoke
 
 
-def open_child(client, invocation):
+def open_child(client, invocation, model="model.gated_child"):
     payload = {"compute": {"cpu": 1, "memory": "2Gi", "disk": "2Gi"},
-               "context": {"dbt": {"invocation_id": invocation, "node_id": "model.gated_child"}}}
+               "context": {"dbt": {"invocation_id": invocation, "node_id": model}}}
     client.http.request("POST", client.prefix + "/v1/sessions", json.dumps(payload).encode(), client.headers)
     with client.http.getresponse() as res:
         return res.status, json.loads(res.read())
 
 
-def ready_container(observer, invocation, since):
+def allocations(observer, invocation, since, model):
+    rows = history(observer, "compute_history", [*POD_FIELDS, "model_id"], "requested_at", invocation, since)
+    return rows if model is None else [r for r in rows if r["model_id"] == model]
+
+
+def ready_container(observer, invocation, since, model=None):
     deadline = time.monotonic() + 80
     while time.monotonic() < deadline:
-        rows = history(observer, "compute_history", POD_FIELDS, "requested_at", invocation, since)
+        rows = allocations(observer, invocation, since, model)
         require(len(rows) <= 1, "an open created multiple allocations")
         if rows and rows[0]["started_at"]:
             pod = json.loads(kube("get", "pod", rows[0]["pod_name"], "-o", "json"))
@@ -154,10 +159,10 @@ def run_case(operator, url, output, revoke_at_dispatch):
     print(f"gated worker, revocation={revoke_at_dispatch}, {len(statements)} accepted statements", flush=True)
 
 
-def terminal(observer, invocation, since, timeout=90):
+def terminal(observer, invocation, since, timeout=90, model=None):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        rows = history(observer, "compute_history", POD_FIELDS, "requested_at", invocation, since)
+        rows = allocations(observer, invocation, since, model)
         if len(rows) == 1 and rows[0]["ended_at"]:
             return rows[0]
         time.sleep(0.3)

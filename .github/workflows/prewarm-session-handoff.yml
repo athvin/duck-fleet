@@ -7,18 +7,46 @@ on:
       - 'prototypes/prewarm/session_handoff.py'
       - 'prototypes/prewarm/dispatch_gate.py'
       - 'prototypes/prewarm/restart_gate.py'
+      - 'prototypes/prewarm/fenced_dispatch.py'
+      - 'prototypes/prewarm/dbt_blocked.py'
+      - 'prototypes/prewarm/dbt_handoff.py'
+      - 'prototypes/prewarm/claim_store.py'
 permissions:
   contents: read
+  actions: read
 jobs:
   observe:
     runs-on: ubuntu-24.04
     timeout-minutes: 65
+    services:
+      postgres:
+        image: postgres:17.6-bookworm
+        env:
+          POSTGRES_DB: physical_dispatch
+          POSTGRES_PASSWORD: postgres-fixture
+        ports: ['5432/tcp']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 2s --health-retries 20
     env:
       DUCKFLEET_KIND_CLUSTER: duckfleet-handoff
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Load the pinned dbt build that reports live dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/observed-dbt" artifacts/kind/handoff
+          cd "$RUNNER_TEMP/observed-dbt"
+          gh api repos/athvin/dbt/actions/runs/46412069080 | jq -ec '
+            select(.head_repository.full_name == "athvin/dbt" and .head_sha == "692670f2167ee7fd2e9d1a537de6a728e4329442"
+              and .path == ".github/workflows/duckfleet-release.yml" and .event == "workflow_dispatch") |
+            {head_sha,html_url,path}' > "$GITHUB_WORKSPACE/artifacts/kind/handoff/dbt-build.json"
+          gh run download 46412069080 --repo athvin/dbt --name dbt-linux-x86_64 --dir .
+          sha256sum --check dbt-linux-x86_64.tar.gz.sha256
+          tar -xOzf dbt-linux-x86_64.tar.gz dbt > dbt
+          chmod 755 dbt
       - run: bash scripts/ci/install-rust.sh
       - run: bash scripts/ci/install-infra-tools.sh
       - run: bash scripts/ci/install-kind.sh
@@ -39,6 +67,10 @@ jobs:
               ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
               uv run --quiet --no-project --with pyarrow==25.0.1 /repo/prototypes/prewarm/session_handoff.py /evidence
       - name: Hold session dispatch after the real worker passes its health probe
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
+          PGDATABASE: physical_dispatch
         run: |
           set -euo pipefail
           ctx="kind-$DUCKFLEET_KIND_CLUSTER"
@@ -53,17 +85,22 @@ jobs:
           "${kube[@]}" set env deployment/server DUCKFLEET_ISOLATED_READY_SECONDS=45
           "${kube[@]}" rollout status deployment/server --timeout=180s
           mkdir -m 700 "$RUNNER_TEMP/handoff-control"
+          PGPASSWORD=postgres-fixture psql -U postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE trial LOGIN PASSWORD 'trial-fixture'" -c 'CREATE SCHEMA physical_trial AUTHORIZATION trial'
+          export PGUSER=trial PGPASSWORD=trial-fixture PGOPTIONS='-c search_path=physical_trial,pg_catalog'
           observe_gate() {
             bash scripts/ci/kind-with-gateway.sh "$ctx" duckfleet-dev "$RUNNER_TEMP" \
               docker run --rm --network host --user "$(id -u):$(id -g)" \
                 -e DUCKFLEET_URL -e DUCKFLEET_TOKEN -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache \
+                -v "$RUNNER_TEMP/observed-dbt/dbt:/usr/local/bin/dbt:ro" \
+                -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD -e PGOPTIONS \
                 -e KUBECONFIG=/kind/config -v "$RUNNER_TEMP/handoff-kubeconfig:/kind/config:ro" \
                 -v "$(command -v kubectl):/usr/local/bin/kubectl:ro" \
                 -v "$PWD/prototypes/prewarm:/repo/prototypes/prewarm:ro" \
                 -v "$PWD/docs/client-timing:/repo/docs/client-timing:ro" \
                 -v "$RUNNER_TEMP/handoff-control:/control" -v "$PWD/artifacts/kind/handoff:/evidence" \
                 ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
-                uv run --quiet --no-project --with pyarrow==25.0.1 "$@"
+                uv run --quiet --no-project --with pyarrow==25.0.1 --with 'psycopg[binary]==3.3.4' --with kubernetes==33.1.0 "$@"
           }
           observe_gate /repo/prototypes/prewarm/dispatch_gate.py /evidence
           observe_gate /repo/prototypes/prewarm/restart_gate.py prepare /evidence /control &
@@ -78,6 +115,12 @@ jobs:
           "${kube[@]}" rollout status deployment/server --timeout=120s
           wait "$pending"
           observe_gate /repo/prototypes/prewarm/restart_gate.py verify /evidence /control
+          # Keep ordinary startup open past the actual 90-second speculative lease.
+          "${kube[@]}" set env deployment/server DUCKFLEET_ISOLATED_READY_SECONDS=150
+          "${kube[@]}" rollout status deployment/server --timeout=180s
+          observe_gate /repo/prototypes/prewarm/fenced_dispatch.py /evidence
+          observe_gate /repo/prototypes/prewarm/dbt_blocked.py /evidence
+          observe_gate /repo/prototypes/prewarm/dbt_handoff.py /evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
