@@ -74,6 +74,14 @@ class ReplayTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(trace)
 
+    def test_returned_worker_still_has_a_pending_verdict(self):
+        nodes = {"parent": {"parents": []}, "other": {"parents": []}, "child": {"parents": ["parent"]}}
+        durations = {"parent": [10], "other": [2], "child": [2]}
+        before = dispatch_forecast(3, nodes, 1, {"parent": 0}, set(), set(), durations)
+        after = dispatch_forecast(3, nodes, 1, {"parent": 0}, set(), set(), durations, {"parent"})
+        self.assertEqual((before["other"], before["child"]), (10, 12))
+        self.assertEqual((after["other"], after["child"]), (3, 10))
+
     def test_join_needs_both_parents_and_a_free_thread(self):
         nodes = {"left": {"parents": []}, "right": {"parents": []},
                  "test": {"parents": ["left"]}, "child": {"parents": ["right", "test"]}}

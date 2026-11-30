@@ -55,12 +55,15 @@ def trace_run(case, capacity, reverse):
             # Only scoring reads the observed startup and dispatch-to-request interval.
             start.update(startup=row['startup_seconds'], dispatch_to_request_ms=row['dispatch_to_request_ms'])
         events.append(start)
+        if measured.get('worker_complete_ms') is not None:
+            events.append({'at': measured['worker_complete_ms'] / 1000, 'node': node, 'event': 'worker_complete'})
         events.append({'at': end, 'node': node, 'event': 'finish',
                        'outcome': 'success' if verdict in ('success', 'pass') else verdict})
     if started:
         raise ValueError(f'unexpected started isolated workers for {sorted(started)}')
     # Preserve measured times. A completion frees its dbt thread for a simultaneous dispatch.
-    events.sort(key=lambda event: (event['at'], event['event'] == 'start', event['node']))
+    event_order = {'worker_complete': 0, 'finish': 1, 'skip': 1, 'start': 2}
+    events.sort(key=lambda event: (event['at'], event_order[event['event']], event['node']))
     run = {'id': schedule['invocation'], 'workload': case['project'], 'threads': case['threads'],
            'capacity': 'single Kind node ready before trial', 'announced_at': announced.isoformat(),
            'nodes': nodes, 'events': events}

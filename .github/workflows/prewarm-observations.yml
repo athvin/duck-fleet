@@ -4,7 +4,7 @@ on:
     inputs:
       artifact_run:
         description: DuckFleet dbt build for the pinned source revision
-        default: '46401219887'
+        default: '46412069080'
         type: string
   pull_request:
     paths:
@@ -26,8 +26,8 @@ jobs:
       - name: Verify and unpack the dbt experiment build
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_RUN: ${{ inputs.artifact_run || '46401219887' }}
-          SOURCE_SHA: 36da8510de31f8bac6673490fe9e1300cf4ba1dd
+          BUILD_RUN: ${{ inputs.artifact_run || '46412069080' }}
+          SOURCE_SHA: 692670f2167ee7fd2e9d1a537de6a728e4329442
         run: |
           set -euo pipefail
           [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]

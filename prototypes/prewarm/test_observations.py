@@ -26,6 +26,14 @@ def dispatch(node, at):
 
 
 class ObservationTest(unittest.TestCase):
+    def test_worker_end_requires_a_matching_dispatch_and_is_idempotent(self):
+        completion = dispatch(ROOT, 3000)
+        completion['attributes']['result_type'] = 'task_worker_complete'
+        report = observe([plan(), dispatch(ROOT, 2000), completion, completion])
+        self.assertEqual(.002, report['nodes'][ROOT]['worker_complete_ms'])
+        with self.assertRaisesRegex(ValueError, 'outside its dispatched run'):
+            observe([plan(), completion])
+
     def test_skipped_join_with_failed_unit_test(self):
         verdicts = {ROOT: 'success', GATE: 'error', CHILD: 'skipped'}
         results = {'metadata': {'invocation_id': TRACE},
