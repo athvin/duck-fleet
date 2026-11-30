@@ -91,7 +91,7 @@ case "$DUCKFLEET_DEMO_TRIAL" in
     schema="demo_verify_$trial_id"
     analyst timeout 300 dbt --profiles-dir . deps
     analyst timeout 3600 dbt --profiles-dir . build --threads 1 --vars '{"raw_events_cpu":2}'
-    analyst timeout 1800 python3 ci/verify_contract.py ;;
+    analyst timeout 1800 ./ci/verify_contract.py ;;
   https-default)
     analyst timeout 6900 ./verify --scale 1 --measure-storage ;;
   scale-*)

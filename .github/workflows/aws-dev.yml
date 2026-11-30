@@ -144,7 +144,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: athvin/duck-fleet-demo-dbt
-          ref: ${{ inputs.demo_trial == 'https-contract' && '0718bfa990daa8f1ca8c93251301557e674b73dc' || inputs.demo_trial == 'fanout' && '351a6a3b7e8f7a37cddf24266ad2197f929742fe' || '057ee81df8f5f5b7a2f8202135bb8f197b73d68d' }}
+          ref: ${{ inputs.demo_trial == 'https-contract' && 'a8352b1a9f35f675c513d86363c0f4825f59d9a2' || inputs.demo_trial == 'fanout' && '351a6a3b7e8f7a37cddf24266ad2197f929742fe' || '057ee81df8f5f5b7a2f8202135bb8f197b73d68d' }}
           path: demo-project
           persist-credentials: false
       - name: Measure the selected demo on er-dev
