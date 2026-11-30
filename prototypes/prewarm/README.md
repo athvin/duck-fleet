@@ -93,3 +93,27 @@ candidate. Persistent pools and shared groups have separate placement rules.
 Actual worker shape, pod startup and the capacity available at decision time
 require deployment observations. On cancellation, pass only artifacts written
 by that invocation. `incomplete` identifies missing outcomes and timing.
+
+## Collect on-demand pod observations
+
+The `Disposable dbt dispatch observations` workflow provisions one Kind cluster
+and runs the repository's retail and package-compatibility projects. It runs
+both workloads at one and four threads for training, then repeats the same four
+conditions for evaluation. Each invocation starts with fresh seeded tables.
+The retail trial gives its two terminal aggregates a one-CPU, 2 GiB memory and
+2 GiB disk request. The package project already declares an isolated daily
+aggregate. The trial checks order counts and revenue against the source CSVs.
+
+The `kind-dbt-dispatch-observations` artifact records the plan before executing
+it, the dbt build revision, and whether the single Kind node was ready before
+the experiment. Each invocation records its selected gates, dispatch times,
+dbt verdicts, physical pod IDs, requested resources, lifecycle timestamps and
+startup durations. Only an invocation that passed its output checks and schema
+cleanup is marked complete. Use these traces for the on-demand baseline on an
+existing host. Cold capacity, early preparation and paid host time require
+separate observations.
+
+The workflow downloads the pinned fork revision from an artifact-only run of
+`duckfleet-release.yml`. If the artifact expires, supply another build of that
+revision. When upgrading the diagnostic, update the build and source pins
+together. The workflow verifies the source and archive checksum before use.

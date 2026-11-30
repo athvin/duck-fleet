@@ -1,0 +1,79 @@
+name: Disposable dbt dispatch observations
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run:
+        description: DuckFleet dbt build for the pinned source revision
+        default: '46401219887'
+        type: string
+  pull_request:
+    paths:
+      - '.github/workflows/prewarm-observations.yml'
+      - 'prototypes/prewarm/kind_capture.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      DUCKFLEET_KIND_CLUSTER: duckfleet-prewarm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify and unpack the dbt experiment build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.artifact_run || '46401219887' }}
+          SOURCE_SHA: 36da8510de31f8bac6673490fe9e1300cf4ba1dd
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          dir="$RUNNER_TEMP/observed-dbt"
+          mkdir -p "$dir" artifacts/kind/prewarm
+          gh api "repos/athvin/dbt/actions/runs/$BUILD_RUN" | jq -ec --arg sha "$SOURCE_SHA" '
+            select(.head_repository.full_name == "athvin/dbt" and .head_sha == $sha and
+                   .path == ".github/workflows/duckfleet-release.yml" and .event == "workflow_dispatch") |
+            {head_sha, html_url, event, path}' > artifacts/kind/prewarm/dbt-build.json
+          gh run download "$BUILD_RUN" --repo athvin/dbt --name dbt-linux-x86_64 --dir "$dir"
+          cd "$dir"
+          sha256sum --check dbt-linux-x86_64.tar.gz.sha256
+          tar -xOzf dbt-linux-x86_64.tar.gz dbt > dbt
+          chmod 755 dbt
+          ./dbt --version
+      - run: bash scripts/ci/install-rust.sh
+      - run: bash scripts/ci/install-infra-tools.sh
+      - run: bash scripts/ci/install-kind.sh
+      - run: make test-k8s
+        env:
+          DUCKFLEET_K8S_PART: setup
+          DUCKFLEET_KEEP_CLUSTER: 'true'
+      - name: Capture on-demand schedules and pod lifetimes
+        run: |
+          kubectl --context "kind-$DUCKFLEET_KIND_CLUSTER" get node "$DUCKFLEET_KIND_CLUSTER-control-plane" -o json |
+            jq -ec 'select(any(.status.conditions[]; .type == "Ready" and .status == "True")) |
+              {observed_at: (now | todate), created_at: .metadata.creationTimestamp, ready: true}' \
+              > artifacts/kind/prewarm/node-before-trial.json
+          bash scripts/ci/kind-with-gateway.sh "kind-$DUCKFLEET_KIND_CLUSTER" duckfleet-dev "$RUNNER_TEMP" \
+            docker run --rm --network host --user "$(id -u):$(id -g)" \
+              -e DUCKFLEET_URL -e DUCKFLEET_TOKEN -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache \
+              -v "$PWD/prototypes/prewarm:/repo/prototypes/prewarm:ro" \
+              -v "$PWD/docs/client-timing:/repo/docs/client-timing:ro" \
+              -v "$PWD/examples/retail-demo:/repo/examples/retail-demo:ro" \
+              -v "$PWD/compat/dbt-packages:/repo/compat/dbt-packages:ro" \
+              -v "$RUNNER_TEMP/observed-dbt/dbt:/usr/local/bin/dbt:ro" \
+              -v "$PWD/artifacts/kind/prewarm:/evidence" \
+              ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
+              uv run --quiet --no-project --with pyarrow==25.0.1 /repo/prototypes/prewarm/kind_capture.py /evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: kind-dbt-dispatch-observations
+          path: artifacts/kind/prewarm/*.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove the disposable cluster
+        if: always()
+        run: kind delete cluster --name "$DUCKFLEET_KIND_CLUSTER"
