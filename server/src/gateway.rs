@@ -3280,15 +3280,23 @@ async fn track_inflight(
 /// Draining is reported before the ok, for the same reason the worker does it: a
 /// draining gateway is still answering, and "ok" would keep it in the Service's
 /// endpoints while it shuts down. Failing here is what takes it out of rotation.
-async fn health(State(app): State<Gateway>) -> Response {
-    if app.draining.load(Ordering::Acquire) {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"status": "draining", "role": "gateway"})),
-        )
-            .into_response();
+async fn health(
+    State(app): State<Gateway>,
+    ConnectInfo(connection): ConnectInfo<crate::http_transport::Connection>,
+) -> Response {
+    let (status, label) = if app.draining.load(Ordering::Acquire) {
+        (StatusCode::SERVICE_UNAVAILABLE, "draining")
+    } else {
+        (StatusCode::OK, "ok")
+    };
+    let mut response = (status, Json(json!({"status": label, "role": "gateway"}))).into_response();
+    if connection.is_public() {
+        response.headers_mut().insert(
+            "x-duckfleet-listener",
+            header::HeaderValue::from_static("public"),
+        );
     }
-    Json(json!({"status": "ok", "role": "gateway"})).into_response()
+    response
 }
 
 async fn workers(
