@@ -4,6 +4,7 @@ from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 import json
 import os
+import socket
 from pathlib import Path
 import subprocess
 import sys
@@ -153,6 +154,96 @@ def run_case(operator, url, output, revoke_at_dispatch):
     print(f"gated worker, revocation={revoke_at_dispatch}, {len(statements)} accepted statements", flush=True)
 
 
+def terminal(observer, invocation, since, timeout=90):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        rows = history(observer, "compute_history", POD_FIELDS, "requested_at", invocation, since)
+        if len(rows) == 1 and rows[0]["ended_at"]:
+            return rows[0]
+        time.sleep(0.3)
+    raise TimeoutError("physical allocation remained live beyond the reconciliation deadline")
+
+
+def interrupted_case(operator, url, output, abandon):
+    invocation = str(uuid4())
+    since = datetime.now(timezone.utc) - timedelta(seconds=2)
+    result = {"case": "client_disconnect" if abandon else "readiness_timeout", "invocation": invocation}
+    with ExitStack() as cleanup:
+        shape = {"mode": "isolated", "pool": None, "cpu": 1, "memory_bytes": 2**31, "disk_bytes": 2**31}
+        token, _ = scoped(cleanup, operator, "interrupted", shape)
+        client = Gateway(url, token)
+        cleanup.callback(client.http.close)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            opener = pool.submit(open_child, client, invocation)
+            before, uid = ready_container(operator, invocation, since)
+            require(before["session_id"] is None and not opener.done(), "child was admitted before its gate")
+            result.update(pod=before["pod_name"], uid=uid, pre_dispatch_history=before)
+            started = time.monotonic()
+            if abandon:
+                # The caller exits without reading headers. Release the separate
+                # readiness gate afterwards to expose a race with gateway cleanup.
+                require(client.http.sock is not None, "no connection available to disconnect")
+                client.http.sock.shutdown(socket.SHUT_RDWR)
+                try:
+                    opener.result(timeout=5)
+                except OSError:
+                    pass
+                else:
+                    raise RuntimeError("disconnected caller received a session")
+                client.http.close()
+                dispatch(before["pod_name"], uid)
+            else:
+                status, error = opener.result(timeout=70)
+                require(status >= 400 and not error.get("session_id"), "unready worker admitted a session")
+                result.update(open_http=status, failure_kind=error.get("failure_kind"))
+        result["state"] = "caller_ended"
+        output.write_text(json.dumps(result, indent=2) + "\n")
+        try:
+            ended = terminal(operator, invocation, since)
+            result["automatic_terminal"] = True
+        except TimeoutError:
+            live = history(operator, "compute_history", POD_FIELDS, "requested_at", invocation, since)
+            require(abandon and len(live) == 1 and live[0]["session_id"],
+                    "unclaimed allocation could not be reconciled by its owning test client")
+            result.update(automatic_terminal=False, at_deadline=live[0],
+                          seconds_before_fixture_cleanup=round(time.monotonic() - started, 3))
+            output.write_text(json.dumps(result, indent=2) + "\n")
+            client.close(live[0]["session_id"])
+            ended = terminal(operator, invocation, since)
+        elapsed = time.monotonic() - started
+        require(ended["pod_name"] == before["pod_name"], "physical worker changed")
+        require(not history(operator, "query_history", QUERY_FIELDS, "accepted_at", invocation, since),
+                "interrupted worker executed model SQL")
+        if not abandon:
+            require(ended["session_id"] is None, "failed startup left a user session")
+        result.update(terminal_history=ended, model_statements=0, observed_terminal_seconds=round(elapsed, 3))
+        if not abandon:
+            # Retry only a definite failed open. The new authorized attempt gets a
+            # distinct identity. It runs one checked read on the normal SQL path.
+            recovery = str(uuid4())
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                opener = pool.submit(open_child, client, recovery)
+                ready, next_uid = ready_container(operator, recovery, since)
+                require(next_uid != uid, "recovery adopted the failed physical pod")
+                dispatch(ready["pod_name"], next_uid)
+                status, value = opener.result(timeout=40)
+            require(status in (200, 201) and value["placement"]["worker_id"] == ready["pod_name"], "recovery open failed")
+            sid = value["session_id"]
+            try:
+                require(sql(client, sid, "SELECT 42::bigint AS answer") == [{"answer": 42}], "recovery result changed")
+            finally:
+                client.close(sid)
+            recovered = terminal(operator, recovery, since)
+            rows = history(operator, "query_history", QUERY_FIELDS, "accepted_at", recovery, since)
+            require(recovered["session_id"] == sid and len(rows) == 1 and rows[0]["status"] == "succeeded",
+                    "recovery did not produce one session and one successful read")
+            result["recovery"] = {"invocation": recovery, "uid": next_uid, "terminal_history": recovered,
+                                  "accepted_statements": 1, "answer": 42}
+    result["state"] = "complete"
+    output.write_text(json.dumps(result, indent=2) + "\n")
+    print(f"{result['case']}: terminal allocation and zero model statements", flush=True)
+
+
 def main(directory):
     directory.mkdir(parents=True, exist_ok=True)
     url = os.environ["DUCKFLEET_URL"]
@@ -160,6 +251,8 @@ def main(directory):
     try:
         for n, revoked in enumerate((False, True)):
             run_case(operator, url, directory / f"gated-{n}.json", revoked)
+        for mode, abandon in (("timeout", False), ("disconnected", True)):
+            interrupted_case(operator, url, directory / f"{mode}.json", abandon)
     finally:
         operator.http.close()
 

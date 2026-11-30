@@ -49,7 +49,7 @@ jobs:
               .spec.readinessGates = [{conditionType: "trial.duckfleet.dev/Dispatched"}] |
               {data: {"pod.json": tojson}}' > "$RUNNER_TEMP/gated-template-patch.json"
           "${kube[@]}" patch configmap duckfleet-isolated-pod --type merge --patch-file "$RUNNER_TEMP/gated-template-patch.json"
-          "${kube[@]}" rollout restart deployment/server
+          "${kube[@]}" set env deployment/server DUCKFLEET_ISOLATED_READY_SECONDS=45
           "${kube[@]}" rollout status deployment/server --timeout=180s
           bash scripts/ci/kind-with-gateway.sh "$ctx" duckfleet-dev "$RUNNER_TEMP" \
             docker run --rm --network host --user "$(id -u):$(id -g)" \
