@@ -51,7 +51,8 @@ SESSION_PATH = re.compile(r"/v1/sessions/([0-9a-f-]{36})(?:/(queries|cancel))?")
 
 
 class Handoff:
-    def __init__(self, prepared):
+    def __init__(self, prepared, model=CHILD):
+        self.model = model
         self.prepared = prepared
         self.invocation = None
         self.received = threading.Event()
@@ -65,11 +66,11 @@ class Handoff:
 
     def recognize(self, body):
         ctx = body["context"]
-        if ctx.get("dbt", {}).get("node_id") != CHILD:
+        if ctx.get("dbt", {}).get("node_id") != self.model:
             return False
         require(
-            ctx["dbt"] == {"invocation_id": self.invocation, "node_id": CHILD}
-            and ctx.get("connection_name") == CHILD
+            ctx["dbt"] == {"invocation_id": self.invocation, "node_id": self.model}
+            and ctx.get("connection_name") == self.model
             and body["compute"] == SHAPE
             and set(body) == {"compute", "context"}
             and set(ctx) == {"connection_name", "dbt", "model_run_id"},
@@ -81,6 +82,20 @@ class Handoff:
             self.open_ns = time.time_ns()
             self.received.set()
         return True
+
+    def opening(self, body):
+        return self if self.recognize(body) else None
+
+    def session(self, sid):
+        return self if self.sid == sid else None
+
+    def finish_open(self, status, payload):
+        if status in (200, 201):
+            self.sid = payload["session_id"]
+
+    def shutdown(self):
+        if not self.open_response.done():
+            self.open_response.set_exception(RuntimeError("trial ended"))
 
 
 @contextlib.contextmanager
@@ -120,34 +135,24 @@ def loopback(url, token, handoff):
                 return
             try:
                 data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-                child_open = (
-                    self.command == "POST"
-                    and self.path == "/v1/sessions"
-                    and handoff.recognize(json.loads(data))
-                )
-                if child_open and handoff.prepared:
-                    status, payload = handoff.open_response.result(timeout=100)
-                    handoff.sid = payload.get("session_id")
+                opening = None
+                if self.command == "POST" and self.path == "/v1/sessions":
+                    opening = handoff.opening(json.loads(data))
+                if opening and opening.prepared:
+                    status, payload = opening.open_response.result(timeout=100)
+                    opening.finish_open(status, payload)
                     self.send(status, json.dumps(payload).encode(), "application/json")
                     return
-                if (
-                    matched
-                    and matched[1] == handoff.sid
-                    and matched[2] == "queries"
-                    and self.command == "POST"
-                ):
-                    payload = json.loads(data)
-                    handoff.queries.append(str(UUID(payload["request_id"])))
-                    if handoff.prepared:
-                        # The adapter chooses this UUID only when it opens its session.
-                        # Carry that exact client-supplied ID on its own queries so
-                        # the ordinary authenticated final-verdict join still works.
-                        require(
-                            payload["context"] == {},
-                            "unexpected query-level dbt context",
-                        )
-                        payload["context"]["model_run_id"] = handoff.run_id
-                        data = json.dumps(payload).encode()
+                if matched and matched[2] == "queries" and self.command == "POST":
+                    owner = handoff.session(matched[1])
+                    if owner:
+                        payload = json.loads(data)
+                        owner.queries.append(str(UUID(payload["request_id"])))
+                        if owner.prepared:
+                            # Only the adapter knows its model-run UUID at dispatch.
+                            require(payload["context"] == {}, "unexpected query-level dbt context")
+                            payload["context"]["model_run_id"] = owner.run_id
+                            data = json.dumps(payload).encode()
                 headers = {
                     k: v
                     for k, v in self.headers.items()
@@ -159,8 +164,8 @@ def loopback(url, token, handoff):
                     upstream.request(self.command, self.path, body=data, headers=headers)
                     with upstream.getresponse() as reply:
                         raw = reply.read()
-                        if child_open and reply.status in (200, 201):
-                            handoff.sid = json.loads(raw)["session_id"]
+                        if opening:
+                            opening.finish_open(reply.status, json.loads(raw))
                         self.send(
                             reply.status,
                             raw,
@@ -184,22 +189,23 @@ def loopback(url, token, handoff):
         try:
             yield "http://127.0.0.1:" + str(server.server_port)
         finally:
-            if not handoff.open_response.done():
-                handoff.open_response.set_exception(RuntimeError("trial ended"))
+            handoff.shutdown()
             server.shutdown()
             worker.join()
 
 
-def prepare_open(url, token, invocation):
+def prepare_open(url, token, invocation, model=CHILD, *, reservation=None):
     gateway = Gateway(url, token)
     try:
         body = {
             "context": {
-                "connection_name": CHILD,
-                "dbt": {"invocation_id": invocation, "node_id": CHILD},
+                "connection_name": model,
+                "dbt": {"invocation_id": invocation, "node_id": model},
             },
             "compute": SHAPE,
         }
+        if reservation is not None:
+            body["tags"] = {"trial_reservation": str(reservation)}
         gateway.http.request("POST", "/v1/sessions", json.dumps(body), gateway.headers)
         with gateway.http.getresponse() as reply:
             return reply.status, json.loads(reply.read())

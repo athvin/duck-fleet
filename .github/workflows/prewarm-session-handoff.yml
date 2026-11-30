@@ -10,6 +10,11 @@ on:
       - 'prototypes/prewarm/fenced_dispatch.py'
       - 'prototypes/prewarm/dbt_blocked.py'
       - 'prototypes/prewarm/dbt_handoff.py'
+      - 'prototypes/prewarm/pilot_capacity.py'
+      - 'prototypes/prewarm/pilot_dispatch.py'
+      - 'prototypes/prewarm/pilot_router.py'
+      - 'prototypes/prewarm/pilot_smoke.py'
+      - 'prototypes/prewarm/pilot_gate_checks.py'
       - 'prototypes/prewarm/claim_store.py'
 permissions:
   contents: read
@@ -86,14 +91,15 @@ jobs:
           "${kube[@]}" rollout status deployment/server --timeout=180s
           mkdir -m 700 "$RUNNER_TEMP/handoff-control"
           PGPASSWORD=postgres-fixture psql -U postgres -v ON_ERROR_STOP=1 \
-            -c "CREATE ROLE trial LOGIN PASSWORD 'trial-fixture'" -c 'CREATE SCHEMA physical_trial AUTHORIZATION trial'
+            -c "CREATE ROLE trial LOGIN PASSWORD 'trial-fixture'" -c 'CREATE SCHEMA physical_trial AUTHORIZATION trial' \
+            -c 'CREATE SCHEMA pilot_trial AUTHORIZATION trial'
           export PGUSER=trial PGPASSWORD=trial-fixture PGOPTIONS='-c search_path=physical_trial,pg_catalog'
           observe_gate() {
             bash scripts/ci/kind-with-gateway.sh "$ctx" duckfleet-dev "$RUNNER_TEMP" \
               docker run --rm --network host --user "$(id -u):$(id -g)" \
                 -e DUCKFLEET_URL -e DUCKFLEET_TOKEN -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache \
                 -v "$RUNNER_TEMP/observed-dbt/dbt:/usr/local/bin/dbt:ro" \
-                -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD -e PGOPTIONS \
+                -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD -e PGOPTIONS -e DUCKFLEET_KIND_CLUSTER \
                 -e KUBECONFIG=/kind/config -v "$RUNNER_TEMP/handoff-kubeconfig:/kind/config:ro" \
                 -v "$(command -v kubectl):/usr/local/bin/kubectl:ro" \
                 -v "$PWD/prototypes/prewarm:/repo/prototypes/prewarm:ro" \
@@ -121,6 +127,13 @@ jobs:
           observe_gate /repo/prototypes/prewarm/fenced_dispatch.py /evidence
           observe_gate /repo/prototypes/prewarm/dbt_blocked.py /evidence
           observe_gate /repo/prototypes/prewarm/dbt_handoff.py /evidence
+          revision=$(git rev-parse HEAD)
+          "${kube[@]}" get pods -o json | jq -ec --arg revision "$revision" '
+            {revision:$revision,observed_at:(now|todate),standing_images:
+              [.items[] | .status.containerStatuses[]? | select(.ready) | {name,image,imageID} ]|unique}
+            | select(.standing_images | any(.imageID|length>0))' > artifacts/kind/handoff/pilot-smoke-images.json
+          observe_gate /repo/prototypes/prewarm/pilot_gate_checks.py
+          PGOPTIONS='-c search_path=pilot_trial,pg_catalog' observe_gate /repo/prototypes/prewarm/pilot_smoke.py /evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
