@@ -3,10 +3,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import datetime
 import os
-import subprocess
 import time
 
-from gateway_probe import Gateway, READERS, object_paths, query, request, session, traffic, wait_for_counts
+from gateway_probe import Gateway, READERS, control, object_paths, query, request, session, traffic, wait_for_counts
 
 
 OLD = (800000, 399850660889)
@@ -63,8 +62,9 @@ def compare_arm(operator, reader, writer, schema, block, policy, report):
 
 def busy_and_restart(operator, reader, reader_token, table, label):
     a, b = READERS
-    busy = Gateway('http://127.0.0.1:' + os.environ['DUCKFLEET_READERS_PORT'], reader_token)
+    busy = Gateway(os.environ['DUCKFLEET_READERS_URL'], reader_token)
     try:
+        wait_for_counts(operator, {a: 0, b: 0})
         with ExitStack() as stack:
             with session(reader, 'small-reader'):
                 wait_for_counts(operator, {a: 1, b: 0})
@@ -95,7 +95,7 @@ def busy_and_restart(operator, reader, reader_token, table, label):
             with session(reader, 'small-reader', label) as sid:
                 aggregate(reader, sid, table, NEW, b)
         old = wait_for_counts(operator, {a: 0, b: 0})
-        subprocess.run(['docker', 'compose', 'restart', 'worker-small-reader-b'], check=True)
+        control('restart')
         new = wait_for_counts(operator, {a: 0, b: 0}, old[b])
         with session(reader, 'small-reader', label) as sid:
             _, restarted = aggregate(reader, sid, table, NEW, a)
@@ -113,9 +113,11 @@ def run_pairs(operator, reader, reader_token, writer, schema, proof, save):
             arm = {'block': block, 'policy': policy, 'scans': []}
             arms.append(arm)
             save()
-            table, label = compare_arm(operator, reader, writer, schema, block, policy, arm)
+            try:
+                table, label = compare_arm(operator, reader, writer, schema, block, policy, arm)
+            finally:
+                save()
             if policy == 'hint':
                 last_treatment = table, label
-            save()
     proof['reader_controls'] = busy_and_restart(operator, reader, reader_token, *last_treatment)
     save()
