@@ -57,6 +57,22 @@ For a namespace configured with the optional EKS Auto Mode ALB, deployment waits
 
 The operator boundary records the ARN in the namespace's `duckfleet-exposure` ConfigMap. For an existing boundary, the operator can refresh it, set `DUCKFLEET_EXPOSURE_CERTIFICATE_ARN` for the deploy, or run with read access to its IngressClassParams. For a proxied record, set the DNS record to DNS only and point it at the hostname in the Ingress status.
 
+The disposable AWS harness runs in `duckfleet-dev`. The public EKS demo runs in
+`duckfleet-demo`, with its own analyst credential and Ingress. Run the public
+checks from a fresh checkout of the [demo project](https://github.com/athvin/duck-fleet-demo-dbt)
+with `./verify` or `./ci/verify_contract.py --fresh-build`. The demo repository's
+manual workflow runs the same checks with its configured named analyst:
+
+```sh
+gh workflow run eks-demo.yml --repo athvin/duck-fleet-demo-dbt --ref main -f trial=default
+gh workflow run eks-demo.yml --repo athvin/duck-fleet-demo-dbt --ref main -f trial=contract
+```
+
+The default run publishes `verification.json`. The contract run publishes
+`verified-contract.json` with the fresh and stale source observations and the
+serving model's rejected type. The namespace operator retains the existing
+`https-default` shell trial for a local checkout pointed at the public demo namespace.
+
 ### Restrict clients reaching the ALB
 
 For an internet-facing ALB, set `DUCKFLEET_EXPOSURE_ALLOWED_CIDRS` to the

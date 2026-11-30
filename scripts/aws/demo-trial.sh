@@ -5,7 +5,7 @@ cd "$ROOT"
 assert_cluster
 
 case "${DUCKFLEET_DEMO_TRIAL:?}" in
-  scale-1|scale-10|scale-100|fanout|https-default|https-contract) ;;
+  scale-1|scale-10|scale-100|fanout|https-default) ;;
   *) echo "unknown demo trial" >&2; exit 64 ;;
 esac
 umask 077
@@ -65,7 +65,7 @@ curl -sf -o /dev/null http://127.0.0.1:18080/healthz
   "${KUBE[@]}" get secret duckfleet-dev -o jsonpath='{.data.DUCKFLEET_TOKEN}' | base64 -d
   printf '\n'
 } > "$work/issuer"
-if [[ "$DUCKFLEET_DEMO_TRIAL" == https-* ]]; then
+if [[ "$DUCKFLEET_DEMO_TRIAL" == https-default ]]; then
   host=$("${KUBE[@]}" get configmap duckfleet-exposure -o jsonpath='{.data.host}')
   [[ "$host" == duckfleet-demo.dupezero.com ]] || {
     echo 'HTTPS demo requires the configured duckfleet-demo.dupezero.com Ingress.' >&2; exit 1;
@@ -87,11 +87,6 @@ case "$DUCKFLEET_DEMO_TRIAL" in
   fanout)
     schema="demo_verify_$trial_id"
     analyst timeout 6900 ./fanout ;;
-  https-contract)
-    schema="demo_verify_$trial_id"
-    analyst timeout 300 dbt --profiles-dir . deps
-    analyst timeout 3600 dbt --profiles-dir . build --threads 1 --vars '{"raw_events_cpu":2}'
-    analyst timeout 1800 ./ci/verify_contract.py ;;
   https-default)
     analyst timeout 6900 ./verify --scale 1 --measure-storage ;;
   scale-*)
