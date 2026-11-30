@@ -66,7 +66,7 @@ serve_control &
 control_pid=$!
 docker run --rm --network "${COMPOSE_PROJECT_NAME}_default" --user "$(id -u):$(id -g)" \
   -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache -e DUCKFLEET_TOKEN \
-  -e DUCKFLEET_TRIAL_READER_HINTS -e DUCKFLEET_READERS_URL=http://server-readers:8080 -e DUCKFLEET_READER_CONTROL=/control \
+  -e DUCKFLEET_TRIAL_READER_HINTS -e DUCKFLEET_READER_STUDY -e DUCKFLEET_READERS_URL=http://server-readers:8080 -e DUCKFLEET_READER_CONTROL=/control \
   -v "$root/prototypes/reader-routing:/repo/prototypes/reader-routing:ro" \
   -v "$root/docs/client-timing:/repo/docs/client-timing:ro" \
   -v "$work/control:/control:ro" -v "$work/evidence:/evidence" \

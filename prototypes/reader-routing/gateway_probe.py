@@ -180,9 +180,15 @@ def exercise(output):
             if proof['scans'][0]['gets'] < 1 or proof['scans'][0]['bytes'] < 1:
                 raise ValueError('the origin did not observe the initial file scan')
             if os.environ.get('DUCKFLEET_TRIAL_READER_HINTS') == 'true':
-                from hint_pairs import run_pairs
-                run_pairs(operator, reader, key['token'], writer, schema, proof,
-                          lambda: output.write_text(json.dumps(proof, indent=2) + '\n'))
+                study = os.environ.get('DUCKFLEET_READER_STUDY', 'placement')
+                def save():
+                    output.write_text(json.dumps(proof, indent=2) + '\n')
+                if study in ('placement', 'both'):
+                    from hint_pairs import run_pairs
+                    run_pairs(operator, reader, key['token'], writer, schema, proof, save)
+                if study in ('interference', 'both'):
+                    from interference import run
+                    run(operator, reader, writer, schema, proof, save)
         proof['state'] = 'complete'
         output.write_text(json.dumps(proof, indent=2) + '\n')
     finally:
