@@ -20,11 +20,22 @@ const STATEMENT_TIMES: &str = "SELECT model_id, session_id, COUNT(*) AS statemen
            MAX(session_capacity_wait_ms) AS capacity_ms, MAX(session_pod_startup_ms) AS startup_ms,
            MAX(session_pod_ready_wait_ms) AS pod_wait_ms, SUM(engine_elapsed_ms) AS engine_ms,
            SUM(lifecycle_ms) AS lifecycle_ms,
-           session_node_newly_added
+           session_node_newly_added, MIN(accepted_at) AS first_statement_at, MAX(finished_at) AS last_statement_at
          FROM duckfleet_system.query_history
          WHERE accepted_at >= $1 AND accepted_at < $2 AND invocation_id=$3
            AND selected_mode='isolated'
          GROUP BY model_id, session_id, session_node_newly_added ORDER BY model_id";
+
+const MODEL_VERDICTS: &str =
+    "SELECT model_id, dbt_status, statement_count, session_pod_ready_wait_ms
+    FROM duckfleet_system.model_runs WHERE started_at >= $1 AND started_at < $2 AND invocation_id=$3
+    ORDER BY model_id";
+const STATEMENT_KINDS: &str = "SELECT model_id, statement_type, is_housekeeping, COUNT(*) AS statements
+    FROM duckfleet_system.query_history WHERE accepted_at >= $1 AND accepted_at < $2 AND invocation_id=$3
+    AND selected_mode='isolated' GROUP BY model_id, statement_type, is_housekeeping ORDER BY model_id, statement_type";
+const WORKLOAD_USAGE: &str = "SELECT meter_name, unit, COUNT(*) AS events, SUM(quantity) AS quantity_total,
+    SUM(amount_micro_usd) AS amount_total FROM duckfleet_system.usage WHERE observed_at >= $1 AND observed_at < $2
+    AND invocation_id=$3 AND tags ->> 'suite' = 'fan-accounting' GROUP BY meter_name, unit ORDER BY meter_name, unit";
 
 pub(super) async fn run(ctx: &Ctx) -> Result<()> {
     let schema = format!("fan_trial_{}", uuid::Uuid::new_v4().simple());
@@ -56,7 +67,7 @@ pub(super) async fn run(ctx: &Ctx) -> Result<()> {
 async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     std::fs::write(
         project.join("dbt_project.yml"),
-        "name: duckfleet_probe\nversion: '0.1.0'\nconfig-version: 2\nprofile: duckfleet\nquery-comment: null\nmodels:\n  duckfleet_probe:\n    +materialized: table\n    +meta: {platform: {cpu: 3, memory: 4Gi, disk: 2Gi}}\n",
+        "name: duckfleet_probe\nversion: '0.1.0'\nconfig-version: 2\nprofile: duckfleet\nquery-comment: null\nmodels:\n  duckfleet_probe:\n    +materialized: table\n    +meta: {platform: {cpu: 3, memory: 4Gi, disk: 2Gi, tags: {suite: fan-accounting}}}\n",
     )?;
     let profiles = std::fs::read_to_string("profiles.yml")
         .context("reading the mounted dbt fixture profile")?
@@ -186,8 +197,33 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     };
     let timings: BTreeMap<_, _> = entries
         .iter()
-        .filter_map(|e| Some((e["unique_id"].as_str()?, e["execution_time"].as_f64()?)))
+        .filter_map(|e| Some((e["unique_id"].as_str()?, e)))
         .collect();
+    let verdict_rows = query(MODEL_VERDICTS).await?;
+    let mut verdicts = BTreeMap::new();
+    for row in &verdict_rows {
+        ensure!(
+            verdicts
+                .insert(row[0].as_str().context("verdict model")?, row)
+                .is_none(),
+            "multiple model runs for one fan-out node"
+        );
+    }
+    let mut kinds = BTreeMap::<String, Vec<Value>>::new();
+    for row in query(STATEMENT_KINDS).await? {
+        kinds.entry(row[0].as_str().context("statement class model")?.to_owned()).or_default().push(json!({"statement_type": row[1], "is_housekeeping": row[2], "statements": integer(&row[3])?}));
+    }
+    let mut workload = Vec::new();
+    for row in query(WORKLOAD_USAGE).await? {
+        workload.push(json!({"meter":row[0],"unit":row[1],"events":integer(&row[2])?,"quantity":integer(&row[3])?,"amount_micro_usd":integer(&row[4])?}));
+    }
+    ensure!(
+        workload.iter().any(|r| r["meter"] == "compute")
+            && workload
+                .iter()
+                .any(|r| r["meter"] == "isolated_reserved" && r["events"] == MODEL_COUNT),
+        "the workload tag did not capture both meters and all reservations: {workload:?}"
+    );
     let mut pods = BTreeSet::new();
     let mut sessions = BTreeSet::new();
     let mut evidence = Vec::new();
@@ -239,7 +275,10 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
             amount == expected,
             "reservation charge differs from the rate card for {model}"
         );
-        let wall = timings.get(model).context("no matching dbt node result")?;
+        let result = timings.get(model).context("no matching dbt node result")?;
+        let wall = result["execution_time"]
+            .as_f64()
+            .context("dbt execution time")?;
         let statements = statement_times
             .remove(row[9].as_str().context("metered session")?)
             .with_context(|| format!("no statement history for {model}"))?;
@@ -257,8 +296,44 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
             "statement and pod observations disagree for {model}"
         );
         let wall_ms = (wall * 1000.0).round() as i64;
+        let timing = result["timing"]
+            .as_array()
+            .and_then(|items| items.iter().find(|item| item["name"] == "execute"))
+            .context("dbt execute timing")?;
+        let begin = timestamp(&timing["started_at"])?;
+        let end = timestamp(&timing["completed_at"])?;
+        let request = timestamp(&row[2])?;
+        let ready = timestamp(&row[4])?;
+        let first = timestamp(&statements[9])?;
+        let last = timestamp(&statements[10])?;
+        let envelope = (end - begin).num_milliseconds();
+        let timeline = json!({
+            "dbt_started_at":timing["started_at"], "dbt_completed_at":timing["completed_at"],
+            "first_statement_at":statements[9], "last_statement_at":statements[10],
+            "dbt_wall_ms":envelope, "dbt_excluded_idle_ms":envelope-wall_ms,
+            "dbt_start_to_pod_request_ms":(request-begin).num_milliseconds(),
+            "pod_ready_to_first_statement_ms":(first-ready).num_milliseconds(),
+            "between_statements_ms":(last-first).num_milliseconds()-lifecycle,
+            "last_statement_to_dbt_end_ms":(end-last).num_milliseconds()
+        });
+        let verdict = verdicts.remove(model).context("missing model run")?;
+        let classes = kinds.remove(model).context("missing statement classes")?;
+        ensure!(
+            verdict[1] == result["status"]
+                && integer(&verdict[2])? == count
+                && (integer(&verdict[3])? - pod_wait).abs() <= 1,
+            "model view differs from dbt result or session history for {model}: {verdict}"
+        );
+        ensure!(
+            classes
+                .iter()
+                .filter_map(|v| v["statements"].as_i64())
+                .sum::<i64>()
+                == count,
+            "incomplete statement classes for {model}"
+        );
         evidence.push(json!({
-            "model":model, "pod":row[1], "session":row[9], "requested_at":row[2],
+            "model":model, "dbt_status":verdict[1], "statement_kinds":classes, "timeline":timeline, "pod":row[1], "session":row[9], "requested_at":row[2],
             "scheduled_at":row[3], "ready_at":row[4], "ended_at":row[5],
             "request_to_ready_ms":wait, "caller_model_seconds":wall,
             "history_reserved_ms":reserved, "meter_reserved_ms":quantity,
@@ -273,14 +348,14 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     }
     println!(
         "FAN_ACCOUNTING {}",
-        json!({"invocation_id":inv,"models":evidence,"unstarted_attempts_by_state_and_reason":unstarted,"result_mismatches":0,"caller_ms":caller_ms})
+        json!({"invocation_id":inv,"models":evidence,"usage_by_workload_tag":{"suite":"fan-accounting","meters":workload},"unstarted_attempts_by_state_and_reason":unstarted,"result_mismatches":0,"caller_ms":caller_ms})
     );
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::STATEMENT_TIMES;
+    use super::{MODEL_VERDICTS, STATEMENT_KINDS, STATEMENT_TIMES, WORKLOAD_USAGE};
     use serde_json::json;
 
     #[test]
@@ -290,6 +365,14 @@ mod tests {
             json!("2026-11-29T11:00:00Z"),
             json!("64af8948-a6ec-4560-a610-289a3b5bd87b"),
         ];
-        crate::system_sql::compile(STATEMENT_TIMES, &parameters, None).unwrap();
+        for sql in [
+            STATEMENT_TIMES,
+            MODEL_VERDICTS,
+            STATEMENT_KINDS,
+            WORKLOAD_USAGE,
+        ] {
+            crate::system_sql::compile(sql, &parameters, None)
+                .unwrap_or_else(|err| panic!("{sql}: {err:?}"));
+        }
     }
 }
