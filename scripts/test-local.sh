@@ -118,6 +118,27 @@ docker compose up -d --wait worker-small server
 # (DUCKFLEET_ROLE=harness), which drives the forked dbt binary. Default = main
 # lifecycle; then the stages that need both the gateway and a fresh fleet.
 docker compose run --rm dbt
+# Read the actual DuckLake catalog after the pinned client has built and updated the fixture.
+order_layout=$(docker compose exec -T postgres psql -X -U duckfleet -d lake -v ON_ERROR_STOP=1 -At <<'SQL'
+SELECT
+  (SELECT string_agg(c.column_name, ',' ORDER BY pc.partition_key_index)
+   FROM ducklake_partition_info pi
+   JOIN ducklake_partition_column pc USING (table_id, partition_id)
+   JOIN ducklake_column c USING (table_id, column_id)
+   WHERE pi.table_id = t.table_id AND pi.end_snapshot IS NULL AND c.end_snapshot IS NULL),
+  (SELECT string_agg(se.expression, ',' ORDER BY se.sort_key_index)
+   FROM ducklake_sort_info si
+   JOIN ducklake_sort_expression se USING (table_id, sort_id)
+   WHERE si.table_id = t.table_id AND si.end_snapshot IS NULL)
+FROM ducklake_table t JOIN ducklake_schema s USING (schema_id)
+WHERE s.schema_name = 'analytics' AND s.end_snapshot IS NULL
+  AND t.table_name = 'fct_orders' AND t.end_snapshot IS NULL;
+SQL
+)
+[[ "$order_layout" == 'customer_id|updated_at,order_id' ]] || {
+  echo "Unexpected physical layout for analytics.fct_orders: $order_layout" >&2
+  exit 1
+}
 # The 110-model scale build is the longest single stage (about 7 minutes) and needs
 # nothing earlier stages leave behind, so CI runs it on its own stack in parallel
 # (scripts/test-scale.sh) and sets this. A plain `make test` still runs it here.
