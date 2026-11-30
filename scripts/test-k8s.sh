@@ -150,7 +150,12 @@ api_address=$(kubectl --context "$CONTEXT" -n default get endpoints kubernetes \
 api_port=$(kubectl --context "$CONTEXT" -n default get endpoints kubernetes \
   -o jsonpath='{.subsets[0].ports[0].port}')
 printf 'API server endpoint: %s:%s\n' "$api_address" "$api_port"
-render --no-hooks \
+part=${DUCKFLEET_K8S_PART:-all}
+setup_values=(--no-hooks)
+if [[ "$part" == pool-wake-setup ]]; then
+  setup_values+=(--values docs/pool-sleep/recovery-values.yaml)
+fi
+render "${setup_values[@]}" \
   --set isolatedCompute.enabled=true \
   --set "isolatedCompute.apiServerCidrs[0]=$api_address/32" \
   --set "isolatedCompute.apiServerPorts[0]=$api_port" \
@@ -167,9 +172,8 @@ bash scripts/ops.sh aws-wait-rollout --context "$CONTEXT" --namespace "$NS" --pr
 echo 'PASS: a fresh release migrated platform before compute became ready'
 
 # The timing workflow keeps this disposable cluster for its external client.
-part=${DUCKFLEET_K8S_PART:-all}
 case "$part" in
-  setup) exit 0 ;;
+  setup | pool-wake-setup) exit 0 ;;
   all | main | scale) ;;
   *) echo "unknown DUCKFLEET_K8S_PART: $part" >&2; exit 2 ;;
 esac
@@ -586,6 +590,8 @@ done
 harness duckfleet-autoscaling-idle 'duckfleet-server --autoscaling-idle' 300
 # Compare the same two callers while the policy retains one ready worker.
 "${KUBE[@]}" wait deployment/worker-pool-interactive-0 --for=jsonpath='{.status.readyReplicas}'=1 --timeout=180s
+interactive_workers='app=duckfleet-worker,duckfleet-pool=interactive'
+"${KUBE[@]}" wait --for=condition=Ready pod -l "$interactive_workers,worker-index=0" --timeout=180s
 harness duckfleet-pool-floor 'duckfleet-server --pool-floor' 300
 # Start with one warm worker and observe the controller drain the last replica.
 sed 's/"min_workers":1/"min_workers":0/' "$work/release-autoscaling.yaml" > "$work/release-sleep.yaml"
@@ -595,7 +601,7 @@ grep -q '"min_workers":0' "$work/release-sleep.yaml"
 sleep_worker=deployment/worker-pool-interactive-0
 wait_asleep() {
   "${KUBE[@]}" wait "$sleep_worker" --for=jsonpath='{.spec.replicas}'=0 --timeout=180s
-  "${KUBE[@]}" wait --for=delete pod -l 'app=duckfleet-worker,size=pool-interactive-0' --timeout=180s
+  "${KUBE[@]}" wait --for=delete pod -l "$interactive_workers" --timeout=180s
 }
 wait_asleep
 generation=$("${KUBE[@]}" get "$sleep_worker" -o jsonpath='{.metadata.generation}')

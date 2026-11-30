@@ -131,10 +131,9 @@ impl Controller {
         let deployment = self.kube.deployment(&first).await?;
         let replicas = deployment["spec"]["replicas"].as_u64();
         if replicas == Some(1) {
-            return Ok(deployment["status"]["availableReplicas"]
-                .as_u64()
-                .unwrap_or(0)
-                == 0);
+            // Kubernetes can report availability before this gateway discovers
+            // the worker. Join the bounded readiness wait without another scale.
+            return Ok(true);
         }
         if replicas != Some(0) {
             return Ok(false);
@@ -422,7 +421,7 @@ mod tests {
         let path = "/apis/apps/v1/namespaces/test/deployments/worker-pool-trial-0";
         let router = Router::new().route(path, get(|State(starts): State<Arc<AtomicUsize>>| async move {
             let count = starts.load(Ordering::SeqCst);
-            Json(json!({"metadata":{"resourceVersion":(count+1).to_string()},"spec":{"replicas":count}}))
+            Json(json!({"metadata":{"resourceVersion":(count+1).to_string()},"spec":{"replicas":count},"status":{"availableReplicas":count}}))
         })).route(&format!("{path}/scale"),patch(|State(starts): State<Arc<AtomicUsize>>, Json(body): Json<Value>| async move {
             assert_eq!(body,json!({"spec":{"replicas":1},"metadata":{"resourceVersion":"1"}}));
             if starts.compare_exchange(0,1,Ordering::SeqCst,Ordering::SeqCst).is_ok() {
@@ -466,10 +465,22 @@ mod tests {
             kube: api.kube.clone(),
             pools: [(
                 "trial".to_owned(),
-                (PoolPolicy::default(), tokio::sync::Mutex::new(())),
+                (
+                    PoolPolicy {
+                        min_workers: 0,
+                        max_workers: 1,
+                        ..PoolPolicy::default()
+                    },
+                    tokio::sync::Mutex::new(()),
+                ),
             )]
             .into(),
         };
+        // A replacement gateway can see the deployment ready before its first
+        // successful worker discovery. Joining the existing wake must not rescale.
+        assert!(controller.wake_timeout("trial", pool).is_some());
+        assert!(controller.wake("trial", pool).await.unwrap());
+        assert_eq!(starts.load(Ordering::SeqCst), 1);
         for policy in [
             PoolPolicy {
                 min_workers: 1,
