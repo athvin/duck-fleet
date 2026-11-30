@@ -97,8 +97,8 @@ pub async fn run(args: Vec<String>) -> i32 {
         autoscaling_load(&ctx).await
     } else if has("--pool-sleep-denied") {
         sleep_denied(&ctx).await
-    } else if has("--pool-wake") {
-        pool_wake(&ctx).await
+    } else if has("--pool-wake") || has("--pool-floor") {
+        pool_wake(&ctx, has("--pool-wake")).await
     } else if has("--autoscaling-idle") {
         autoscaling_idle(&ctx).await
     } else if has("--spread") {
@@ -1690,40 +1690,89 @@ async fn sleep_denied(ctx: &Ctx) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn pool_wake(ctx: &Ctx) -> anyhow::Result<()> {
+async fn pool_first_result(
+    ctx: &Ctx,
+    query: &str,
+) -> anyhow::Result<(RemoteConnection, String, Duration)> {
     let start = std::time::Instant::now();
-    let open = || {
-        RemoteConnection::open(
-            &ctx.url,
-            &ctx.token,
-            "sleep trial",
-            Some(json!({"pool":"interactive"})),
-            None,
-            0,
-        )
+    let mut connection = RemoteConnection::open(
+        &ctx.url,
+        &ctx.token,
+        "sleep trial",
+        Some(json!({"pool":"interactive"})),
+        None,
+        0,
+    )
+    .await?;
+    let result = async {
+        let (id, result) = connection.execute_tracked(query, vec![]).await?;
+        require(
+            rows_eq(&result.rows, &[&["42"]]),
+            "pool caller received an incorrect checksum",
+        )?;
+        Ok((id, start.elapsed()))
+    }
+    .await;
+    match result {
+        Ok((id, elapsed)) => Ok((connection, id, elapsed)),
+        Err(error) => {
+            let _ = connection.close().await;
+            Err(error)
+        }
+    }
+}
+
+async fn pool_wake(ctx: &Ctx, cold: bool) -> anyhow::Result<()> {
+    let policy = if cold {
+        "idle_suspend"
+    } else {
+        "one_worker_floor"
     };
-    let (mut first, mut second) = tokio::try_join!(open(), open())?;
+    println!(
+        "POOL_TRIAL_STARTED {}",
+        json!({"policy":policy, "callers":2})
+    );
+    let start = std::time::Instant::now();
+    let (first, second) = tokio::join!(
+        pool_first_result(ctx, "SELECT 21 * 2"),
+        pool_first_result(ctx, "SELECT 6 * 7")
+    );
+    let first_results = start.elapsed();
+    let callers: Vec<_> = [&first, &second]
+        .into_iter()
+        .map(|result| match result {
+            Ok((connection, request_id, elapsed)) => json!({"verified": true,
+            "first_result_ms": elapsed.as_secs_f64() * 1000.0, "request_id": request_id,
+            "session_id": connection.session_id, "worker_id": connection.placement["worker_id"]}),
+            Err(_) => json!({"verified":false}),
+        })
+        .collect();
+    println!(
+        "POOL_FIRST_RESULTS {}",
+        json!({"policy":policy,"callers":callers,
+        "pair_elapsed_ms":first_results.as_secs_f64() * 1000.0})
+    );
+    let ((mut first, a, _), (mut second, b, _)) = match (first, second) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Ok((mut survivor, _, _)), Err(error)) | (Err(error), Ok((mut survivor, _, _))) => {
+            let _ = survivor.close().await;
+            return Err(error);
+        }
+        (Err(first), Err(second)) => anyhow::bail!("both pool callers failed: {first}; {second}"),
+    };
     require(
         first.session_id != second.session_id
+            && a != b
             && first.placement["worker_id"].as_str().is_some()
             && first.placement["worker_id"] == second.placement["worker_id"],
-        "concurrent opens did not acquire distinct sessions on one worker",
-    )?;
-    let (a, b) = tokio::try_join!(
-        first.execute_tracked("SELECT 21 * 2", vec![]),
-        second.execute_tracked("SELECT 6 * 7", vec![])
-    )?;
-    let first_results = start.elapsed();
-    require(
-        a.0 != b.0 && rows_eq(&a.1.rows, &[&["42"]]) && rows_eq(&b.1.rows, &[&["42"]]),
-        "concurrent wake returned an incorrect result",
+        "concurrent callers did not receive distinct sessions and statements on one worker",
     )?;
     let client = ctx.client()?;
-    for (id, session) in [(a.0, &first.session_id), (b.0, &second.session_id)] {
+    for (id, session) in [(a, &first.session_id), (b, &second.session_id)] {
         let row = request_json(&client, Method::GET, &format!("/v1/queries/{id}"), None).await?;
         require(
             row["session_id"].as_str() == Some(session.as_str()) && row["status"] == "succeeded",
-            "wake lost statement attribution",
+            "pool trial lost statement attribution",
         )?;
     }
     second.close().await?;
@@ -1745,7 +1794,8 @@ async fn pool_wake(ctx: &Ctx) -> anyhow::Result<()> {
     sql(&first, "ROLLBACK").await?;
     first.close().await?;
     println!(
-        "PASS: two cold callers reached verified results in {:.3}s on one worker and the open transaction survived its idle window",
+        "PASS: two {} callers reached verified results in {:.3}s on one worker and the open transaction survived its idle window",
+        if cold { "cold" } else { "warm" },
         first_results.as_secs_f64()
     );
     Ok(())
