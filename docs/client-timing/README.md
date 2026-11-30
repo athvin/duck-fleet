@@ -46,3 +46,25 @@ Run `python3 docs/client-timing/overhead.py --output paired` for the shared-wind
 The setup and consumption controls each used 15 fresh-session lookups with an injected 150 ms pause. Setup p95 was 177.67 ms for the setup control. Consumption p95 was 155.07 ms for the consumption control. Use `--setup-delay-ms 150` or `--consume-delay-ms 150` with `--trace` to repeat them. A separate read held the worker until another request reached the engine queue. Releasing the holder allowed the submitted read to finish with 564.13 ms of recorded queue time. Canceling a queued read returned a partial client report and a canceled server outcome. Closing the client socket while a second read was queued returned a partial client report and a refused server outcome. Both clients last observed submission. Run `python3 docs/client-timing/queue_cases.py --output cases.jsonl` on a disposable single-worker small pool to repeat the three cases.
 
 Kubernetes, dbt and blinded reviewer scores are still outstanding for the cross-client experiment.
+
+## Blinded diagnosis
+
+On a disposable single-worker small pool, run
+`python3 docs/client-timing/review.py generate review`. It executes ten fresh
+measurements with a randomly ordered delay in session setup, the worker queue
+or result consumption. The extra client clock readings and history refer to
+the same request in both reports. A queue interval sits inside the client’s
+submit-to-first-byte interval. Adding them would count that time twice.
+
+Give a reviewer `baseline.csv` and a copy of `answers.csv`. Ask which phase
+accounts for most of each caller’s delay. Enter `setup`, `queue`,
+`consumption`, or `unknown`. Collect the completed baseline answers before
+giving the same reviewer `instrumented.csv` and a fresh answers file. Keep
+`private/key.json` with the experiment operator. It contains the seed,
+injections, and request IDs needed to audit the cases.
+
+Score each submission with
+`python3 docs/client-timing/review.py score review/private/key.json answers.csv`.
+Record both scores, the reviewer count, client and deployment. The proposed
+instrumented gate is at least nine correct diagnoses out of ten. This packet
+exercises the direct HTTP/Arrow client on the deployment where it is generated.
