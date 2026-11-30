@@ -166,6 +166,14 @@ bash scripts/ops.sh compute-lifecycle check kube --context "$CONTEXT" --namespac
 bash scripts/ops.sh aws-wait-rollout --context "$CONTEXT" --namespace "$NS" --prune-migrations
 echo 'PASS: a fresh release migrated platform before compute became ready'
 
+# The timing workflow keeps this disposable cluster for its external client.
+part=${DUCKFLEET_K8S_PART:-all}
+case "$part" in
+  setup) exit 0 ;;
+  all | main | scale) ;;
+  *) echo "unknown DUCKFLEET_K8S_PART: $part" >&2; exit 2 ;;
+esac
+
 bash scripts/ops.sh kind-assert-limits --context "$CONTEXT" --namespace "$NS" \
   | tee artifacts/kind/worker-limits.jsonl
 
@@ -202,15 +210,6 @@ harness() { # harness <job-name> <command> [timeout] [extra kind-harness-job arg
 # DUCKFLEET_K8S_PART splits the lane for CI: `scale` runs only the scale build below
 # on its own cluster, `main` runs everything else; the default `all` runs both here.
 # The scale build is the longest stage and nothing after it reads what it leaves.
-part=${DUCKFLEET_K8S_PART:-all}
-case "$part" in all | main | scale | timing) ;; *) echo "unknown DUCKFLEET_K8S_PART: $part" >&2; exit 2 ;; esac
-if [[ "$part" == timing ]]; then
-  python3 -m venv "$work/timing-python"
-  "$work/timing-python/bin/pip" install --disable-pip-version-check --only-binary=:all: pyarrow==25.0.1
-  bash scripts/ci/kind-with-gateway.sh "$CONTEXT" "$NS" "$work" "$work/timing-python/bin/python" \
-    docs/client-timing/kind_matrix.py artifacts/kind/client-timing
-  exit 0
-fi
 scale_stage() {
   # Exercise the packaged scale project with the same read-only/non-root pod
   # security and writable artifact mounts used by the AWS harness.
