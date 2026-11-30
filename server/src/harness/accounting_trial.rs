@@ -16,6 +16,16 @@ const SOURCE: &str = "SELECT i AS event_id,
     CASE (hash(i*13)%4+4)%4 WHEN 0 THEN 'web' WHEN 1 THEN 'mobile' WHEN 2 THEN 'store' ELSE 'partner' END AS channel
     FROM range(30000000) t(i)";
 
+const STATEMENT_TIMES: &str = "SELECT model_id, session_id, COUNT(*) AS statements,
+           MAX(session_capacity_wait_ms) AS capacity_ms, MAX(session_pod_startup_ms) AS startup_ms,
+           MAX(session_pod_ready_wait_ms) AS pod_wait_ms, SUM(engine_elapsed_ms) AS engine_ms,
+           SUM(lifecycle_ms) AS lifecycle_ms,
+           session_node_newly_added
+         FROM duckfleet_system.query_history
+         WHERE accepted_at >= $1 AND accepted_at < $2 AND invocation_id=$3
+           AND selected_mode='isolated'
+         GROUP BY model_id, session_id, session_node_newly_added ORDER BY model_id";
+
 pub(super) async fn run(ctx: &Ctx) -> Result<()> {
     let schema = format!("fan_trial_{}", uuid::Uuid::new_v4().simple());
     let project = std::path::PathBuf::from("/tmp").join(&schema);
@@ -159,17 +169,7 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     .await?;
     // dbt can open additional connections for discovery. Key the comparison by
     // the metered session so those statements cannot inflate a model's time.
-    let statement_rows = query(
-        "SELECT model_id, session_id, COUNT(*) AS statements,
-           MAX(session_capacity_wait_ms), MAX(session_pod_startup_ms),
-           MAX(session_pod_ready_wait_ms), SUM(engine_elapsed_ms), SUM(lifecycle_ms),
-           session_node_newly_added
-         FROM duckfleet_system.query_history
-         WHERE accepted_at >= $1 AND accepted_at < $2 AND invocation_id=$3
-           AND selected_mode='isolated'
-         GROUP BY model_id, session_id, session_node_newly_added ORDER BY model_id",
-    )
-    .await?;
+    let statement_rows = query(STATEMENT_TIMES).await?;
     let mut statement_times = BTreeMap::new();
     for row in &statement_rows {
         let session = row[1].as_str().context("isolated statement session")?;
@@ -276,4 +276,20 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
         json!({"invocation_id":inv,"models":evidence,"unstarted_attempts_by_state_and_reason":unstarted,"result_mismatches":0,"caller_ms":caller_ms})
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::STATEMENT_TIMES;
+    use serde_json::json;
+
+    #[test]
+    fn statement_times_compiles_with_the_invocation_bounds() {
+        let parameters = [
+            json!("2026-11-29T10:00:00Z"),
+            json!("2026-11-29T11:00:00Z"),
+            json!("64af8948-a6ec-4560-a610-289a3b5bd87b"),
+        ];
+        crate::system_sql::compile(STATEMENT_TIMES, &parameters, None).unwrap();
+    }
 }
