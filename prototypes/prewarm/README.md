@@ -1,0 +1,69 @@
+# Isolated-worker readiness replay
+
+Run all four preparation policies against the same dbt dispatches. The included
+trace is the [experiment’s worked example](https://github.com/users/athvin/projects/3/views/2?pane=issue&itemId=321947624).
+Its durations are fixture values.
+
+```sh
+python3 prototypes/prewarm/replay.py prototypes/prewarm/example.json
+python3 -m unittest discover -s prototypes/prewarm
+```
+
+| Policy | Worker starts (s) | Ready (s) | Estimated idle before use (worker-s) | Residual wait (s) |
+| --- | ---: | ---: | ---: | ---: |
+| On demand | 56 | 76 | 0 | 20 |
+| Invocation start | 0 | 20 | 36 | 0 |
+| First selected dependency starts | 12 | 32 | 24 | 0 |
+| Just in time | 36 | 56 | 0 | 0 |
+
+## Trace input
+
+Times are seconds since plan announcement. Supply the actual selected nodes in
+scheduler tie-break order, including persistent work and gating tests, and their
+selected execution dependencies. An isolated candidate has a positive CPU
+request and a shape identifying CPU, memory and disk. Omit the shape for work
+ineligible for speculation, including members of a shared-pod lease.
+
+Record a start at actual execution dispatch, a finish at completion, or a skip
+when dbt withdraws work. A failed or cancelled execution has a finish with an
+`outcome` other than `success`. Skipped nodes have no dispatch. At each isolated
+dispatch record the observed on-demand startup delay in seconds. The estimator
+can use this field only from the training traces. During evaluation it is used
+to score readiness after choosing a preparation time. Identify capacity as warm
+or cold from an observation, and use a separate class for unknown capacity.
+
+Train on finished invocations before the first evaluation announcement. Match
+workload, selected graph, thread count and capacity class. The just-in-time
+policy uses the median previous startup of the same shape. It predicts dispatch
+by scheduling the remaining graph on the available threads, using historical
+node durations and observed starts and completions. Missing prerequisite
+durations or a running node beyond its expected completion leave the occupied
+thread’s release time unknown. Without a usable forecast, dbt dispatch starts
+the worker on demand.
+
+## Interpretation
+
+The CPU cap applies to unclaimed speculative workers. A runnable dispatch
+releases its speculative slot and has immediate access to its ordinary
+on-demand path in this model. A speculative worker that reaches its lease
+deadline expires once. A later dispatch then starts a fresh worker. A failed
+upstream gate withdraws outstanding interest in descendants. Read each
+model’s preparation, release reason, ready time and dispatch in the output
+timeline. The summaries include median and p95 residual wait, idle worker-seconds
+by shape, unclaimed worker-seconds, peak speculative CPU and the fraction of
+preparations claimed.
+
+The replay holds baseline dispatch times fixed and scores the same observed
+startup duration for each treatment. It cannot estimate a changed critical path,
+real host spend or contention caused by starting an extra worker. A cost or
+full-build claim requires the matched live experiment.
+
+### Existing demo artifacts
+
+The [one-thread Kind build](https://github.com/athvin/duck-fleet-demo-dbt/actions/runs/46359650043)
+reports overlapping node timing envelopes for six roots. Its two unit tests
+also appear in the manifest as depending on the models they test, while dbt
+runs each unit test before its model. Capture the resolved execution gates and
+the dispatch following the dbt thread-pool wait before using these runs for
+policy selection. The statically parsed manifest and `run_results.json` alone
+cannot supply those two observations.
