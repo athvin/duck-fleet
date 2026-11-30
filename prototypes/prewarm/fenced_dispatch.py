@@ -12,6 +12,7 @@ import time
 from uuid import UUID, uuid4
 
 from kubernetes import client, config
+from kubernetes.client.exceptions import ApiException
 import psycopg
 
 import claim_store as store
@@ -90,6 +91,26 @@ def resolve(api, operator, url, directory, case):
             record['racing_claims'] = claims
             if must_refuse:
                 require(claims == ['refused', 'refused'], 'late dispatch ignored the committed withdrawal')
+                if case == 'cancel-first':
+                    # The API must reject a stale cleanup command. Only the persisted
+                    # owner for this exact UID can then issue the legitimate retry.
+                    try:
+                        api.delete_namespaced_pod(pod, NAMESPACE, body=client.V1DeleteOptions(
+                            grace_period_seconds=0, preconditions=client.V1Preconditions(uid=str(uuid4()))))
+                    except ApiException as error:
+                        require(error.status == 409, 'unexpected status for the stale delete')
+                        record['rejected_delete_http'] = error.status
+                    else:
+                        raise RuntimeError('Kubernetes accepted a stale physical identity')
+                    observed = api.read_namespaced_pod(pod, NAMESPACE)
+                    with psycopg.connect() as db:
+                        stored_uid, held = db.execute('SELECT pod_uid, removed_at IS NULL FROM warm_reservation WHERE id=%s',
+                                                      (key,)).fetchone()
+                        require(held and str(stored_uid) == observed.metadata.uid == uid
+                                and not observed.metadata.deletion_timestamp,
+                                'rejected cleanup lost the hold or changed physical ownership')
+                        require(not store.confirm_removed(db, key, now(), absent=False), 'released after rejected delete')
+                    record['held_after_rejected_delete'] = True
                 api.delete_namespaced_pod(pod, NAMESPACE, body=client.V1DeleteOptions(
                     grace_period_seconds=0, preconditions=client.V1Preconditions(uid=uid)))
             else:
@@ -124,6 +145,7 @@ def resolve(api, operator, url, directory, case):
                 raise RuntimeError('physical pod remained after terminal history')
             time.sleep(0.2)
         require(transition(store.confirm_removed, key, now(), absent=True), 'owner never released physical hold')
+        require(not transition(store.confirm_removed, key, now(), absent=True), 'capacity was released twice')
         record.update(terminal_history=ended, model_statements=count, remaining_pods=0,
                       terminal_observed_seconds=round(time.monotonic() - start, 3))
         record['reconciled_seconds_from_reservation'] = (now() - started_reservation).total_seconds()
