@@ -40,10 +40,10 @@ def inspect(api, spec):
     if statuses.get("Ready") != "True" or node.spec.unschedulable:
         return decline("node unavailable")
     if any(
-        statuses.get(k) == "True"
+        statuses.get(k) != "False"
         for k in ("MemoryPressure", "DiskPressure", "PIDPressure")
     ):
-        return decline("node under pressure")
+        return decline("unverified pressure-free node")
     if (
         spec.get("affinity")
         or spec.get("topologySpreadConstraints")

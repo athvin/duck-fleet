@@ -61,7 +61,13 @@ class PilotFitTests(unittest.TestCase):
         self.node = NS(
             metadata=NS(uid="node-uid", name="existing", labels={}),
             status=NS(
-                conditions=[NS(type="Ready", status="True")],
+                conditions=[
+                    NS(type="Ready", status="True"),
+                    *[
+                        NS(type=p, status="False")
+                        for p in ("DiskPressure", "MemoryPressure", "PIDPressure")
+                    ],
+                ],
                 allocatable={
                     "cpu": "3",
                     "memory": "4Gi",

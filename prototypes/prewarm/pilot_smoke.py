@@ -12,6 +12,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import claim_budget
@@ -273,7 +274,18 @@ def main():
     )
     config.load_kube_config(context=CONTEXT, config_file=os.environ["KUBECONFIG"])
     url = os.environ["DUCKFLEET_URL"]
-    require(url.startswith("http://127.0.0.1:"), "expected a loopback gateway")
+    address = urlsplit(url)
+    require(
+        address.scheme == "http"
+        and address.hostname == "127.0.0.1"
+        and address.port
+        and address.username is None
+        and address.password is None
+        and address.path in ("", "/")
+        and not address.query
+        and not address.fragment,
+        "expected the local Kind gateway",
+    )
     directory = Path(sys.argv[1])
     with psycopg.connect() as db:
         db.execute(store.SCHEMA)
