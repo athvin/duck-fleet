@@ -42,7 +42,7 @@ MATERIALIZATION = """{% materialization timed_read, default %}
 """
 
 
-def fixture(project, modes):
+def fixture(project, modes, workloads=WORKLOADS, replicas=2):
     (project / "models").mkdir()
     (project / "macros").mkdir()
     (project / "dbt_project.yml").write_text(
@@ -62,8 +62,8 @@ def fixture(project, modes):
     (project / "macros/timed_read.sql").write_text(MATERIALIZATION)
     models = {}
     for mode in modes:
-        for workload, (sql, expected) in WORKLOADS.items():
-            for replica in range(2):
+        for workload, (sql, expected) in workloads.items():
+            for replica in range(replicas):
                 name = f"{mode}_{workload}_{replica}"
                 meta = {"expected": expected}
                 if mode == "isolated":
@@ -251,27 +251,32 @@ def collect(project, models, invocation, gateway, since, marks, wall, threads):
             "requests": observed, "summary": summary}
 
 
+def run_case(output_path, gateway, env, modes, threads, workloads=WORKLOADS, replicas=2):
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp)
+        models = fixture(project, modes, workloads, replicas)
+        since = datetime.now(timezone.utc) - timedelta(seconds=2)
+        try:
+            wall, marks = execute(project, threads, env)
+            results = json.loads((project / "target/run_results.json").read_text())
+            if ({r["unique_id"] for r in results["results"]} != set(models)
+                    or any(r["status"] != "success" for r in results["results"])):
+                raise ValueError("dbt did not verify every selected model")
+            output = collect(project, models, results["metadata"]["invocation_id"], gateway, since, marks, wall, threads)
+            output_path.write_text(json.dumps(output, indent=2) + "\n")
+            print(f"{output_path.stem} verified {len(output['requests'])} reads", flush=True)
+            return output
+        finally:
+            subprocess.run(["dbt", "--profiles-dir", ".", "run-operation", "drop_trial_schema"],
+                           cwd=project, env=env, stdout=subprocess.DEVNULL, check=True, timeout=120)
+
+
 def measure(directory, analyst, modes=("persistent", "isolated")):
     env = {**os.environ, "DUCKFLEET_TOKEN": analyst, "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
            "DBT_ENGINE_EXPERIMENTAL_DUCKFLEET_CLIENT_TIMING": "1"}
     gateway = Gateway(env["DUCKFLEET_URL"], analyst)
     try:
         for threads in (1, 4):
-            with tempfile.TemporaryDirectory() as tmp:
-                project = Path(tmp)
-                models = fixture(project, modes)
-                since = datetime.now(timezone.utc) - timedelta(seconds=2)
-                try:
-                    wall, marks = execute(project, threads, env)
-                    results = json.loads((project / "target/run_results.json").read_text())
-                    if ({r["unique_id"] for r in results["results"]} != set(models)
-                            or any(r["status"] != "success" for r in results["results"])):
-                        raise ValueError("dbt did not verify every selected model")
-                    output = collect(project, models, results["metadata"]["invocation_id"], gateway, since, marks, wall, threads)
-                    (directory / f"dbt-threads-{threads}.json").write_text(json.dumps(output, indent=2) + "\n")
-                    print(f"{threads} threads verified {len(output['requests'])} reads", flush=True)
-                finally:
-                    subprocess.run(["dbt", "--profiles-dir", ".", "run-operation", "drop_trial_schema"],
-                                   cwd=project, env=env, stdout=subprocess.DEVNULL, check=True, timeout=120)
+            run_case(directory / f"dbt-threads-{threads}.json", gateway, env, modes, threads)
     finally:
         gateway.http.close()

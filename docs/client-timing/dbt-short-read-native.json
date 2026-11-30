@@ -1,0 +1,631 @@
+{
+  "blocks": [
+    {
+      "block": 0,
+      "threads": 1,
+      "wall_ms": 16936.190708,
+      "sum_worker_ms": 14999.081,
+      "verified_reads_per_second": 4.959792992902569
+    },
+    {
+      "block": 0,
+      "threads": 4,
+      "wall_ms": 9174.847708,
+      "sum_worker_ms": 25922.249,
+      "verified_reads_per_second": 9.155465319250617
+    },
+    {
+      "block": 1,
+      "threads": 1,
+      "wall_ms": 16771.891834,
+      "sum_worker_ms": 15108.257,
+      "verified_reads_per_second": 5.008379545455636
+    },
+    {
+      "block": 1,
+      "threads": 4,
+      "wall_ms": 8917.662041,
+      "sum_worker_ms": 24319.569,
+      "verified_reads_per_second": 9.419509240628331
+    },
+    {
+      "block": 2,
+      "threads": 1,
+      "wall_ms": 16629.879583,
+      "sum_worker_ms": 15004.309,
+      "verified_reads_per_second": 5.051149022502215
+    },
+    {
+      "block": 2,
+      "threads": 4,
+      "wall_ms": 8727.959333,
+      "sum_worker_ms": 23755.31,
+      "verified_reads_per_second": 9.624242826430226
+    },
+    {
+      "block": 3,
+      "threads": 1,
+      "wall_ms": 17243.275167,
+      "sum_worker_ms": 15391.165,
+      "verified_reads_per_second": 4.871464335311329
+    },
+    {
+      "block": 3,
+      "threads": 4,
+      "wall_ms": 9062.175666,
+      "sum_worker_ms": 24360.527,
+      "verified_reads_per_second": 9.269297252221243
+    }
+  ],
+  "conditions": [
+    {
+      "threads": 1,
+      "condition": "persistent/aggregate/fresh",
+      "requests": 56,
+      "reconciled": 56,
+      "metrics": {
+        "caller_ms": {
+          "n": 56,
+          "median_ms": 423.334,
+          "p95_ms": 562.688
+        },
+        "engine_ms": {
+          "n": 56,
+          "median_ms": 59.0,
+          "p95_ms": 71.0
+        },
+        "queue_ms": {
+          "n": 56,
+          "median_ms": 6.0,
+          "p95_ms": 7.0
+        },
+        "lifecycle_ms": {
+          "n": 56,
+          "median_ms": 84.5,
+          "p95_ms": 99.0
+        },
+        "open_ms": {
+          "n": 56,
+          "median_ms": 43.317,
+          "p95_ms": 54.951
+        },
+        "previous_close_ms": {
+          "n": 56,
+          "median_ms": 282.654,
+          "p95_ms": 424.155
+        },
+        "submit_to_headers_ms": {
+          "n": 56,
+          "median_ms": 94.408,
+          "p95_ms": 107.87
+        },
+        "body_to_consumed_ms": {
+          "n": 56,
+          "median_ms": 0.093,
+          "p95_ms": 0.159
+        },
+        "unexplained_ms": {
+          "n": 56,
+          "median_ms": 2.242,
+          "p95_ms": 2.882
+        }
+      },
+      "caller_by_block": [
+        {
+          "n": 14,
+          "median_ms": 422.066,
+          "p95_ms": 562.688
+        },
+        {
+          "n": 14,
+          "median_ms": 422.082,
+          "p95_ms": 450.356
+        },
+        {
+          "n": 14,
+          "median_ms": 419.914,
+          "p95_ms": 569.254
+        },
+        {
+          "n": 14,
+          "median_ms": 434.181,
+          "p95_ms": 452.347
+        }
+      ]
+    },
+    {
+      "threads": 1,
+      "condition": "persistent/aggregate/reused",
+      "requests": 112,
+      "reconciled": 112,
+      "metrics": {
+        "caller_ms": {
+          "n": 112,
+          "median_ms": 94.745,
+          "p95_ms": 126.6
+        },
+        "engine_ms": {
+          "n": 112,
+          "median_ms": 59.0,
+          "p95_ms": 80.0
+        },
+        "queue_ms": {
+          "n": 112,
+          "median_ms": 6.0,
+          "p95_ms": 7.0
+        },
+        "lifecycle_ms": {
+          "n": 112,
+          "median_ms": 84.0,
+          "p95_ms": 111.0
+        },
+        "open_ms": null,
+        "previous_close_ms": null,
+        "submit_to_headers_ms": {
+          "n": 112,
+          "median_ms": 93.352,
+          "p95_ms": 124.8
+        },
+        "body_to_consumed_ms": {
+          "n": 112,
+          "median_ms": 0.088,
+          "p95_ms": 0.132
+        },
+        "unexplained_ms": {
+          "n": 112,
+          "median_ms": 1.343,
+          "p95_ms": 1.915
+        }
+      },
+      "caller_by_block": [
+        {
+          "n": 28,
+          "median_ms": 92.416,
+          "p95_ms": 100.401
+        },
+        {
+          "n": 28,
+          "median_ms": 96.268,
+          "p95_ms": 113.316
+        },
+        {
+          "n": 28,
+          "median_ms": 93.21,
+          "p95_ms": 111.153
+        },
+        {
+          "n": 28,
+          "median_ms": 106.562,
+          "p95_ms": 168.102
+        }
+      ]
+    },
+    {
+      "threads": 1,
+      "condition": "persistent/lookup/fresh",
+      "requests": 56,
+      "reconciled": 56,
+      "metrics": {
+        "caller_ms": {
+          "n": 56,
+          "median_ms": 366.961,
+          "p95_ms": 397.705
+        },
+        "engine_ms": {
+          "n": 56,
+          "median_ms": 3.0,
+          "p95_ms": 5.0
+        },
+        "queue_ms": {
+          "n": 56,
+          "median_ms": 6.0,
+          "p95_ms": 8.0
+        },
+        "lifecycle_ms": {
+          "n": 56,
+          "median_ms": 29.0,
+          "p95_ms": 35.0
+        },
+        "open_ms": {
+          "n": 56,
+          "median_ms": 44.868,
+          "p95_ms": 72.713
+        },
+        "previous_close_ms": {
+          "n": 56,
+          "median_ms": 282.254,
+          "p95_ms": 290.245
+        },
+        "submit_to_headers_ms": {
+          "n": 56,
+          "median_ms": 38.491,
+          "p95_ms": 45.77
+        },
+        "body_to_consumed_ms": {
+          "n": 56,
+          "median_ms": 0.101,
+          "p95_ms": 0.182
+        },
+        "unexplained_ms": {
+          "n": 56,
+          "median_ms": 2.325,
+          "p95_ms": 3.092
+        }
+      },
+      "caller_by_block": [
+        {
+          "n": 14,
+          "median_ms": 363.994,
+          "p95_ms": 396.562
+        },
+        {
+          "n": 14,
+          "median_ms": 377.641,
+          "p95_ms": 406.791
+        },
+        {
+          "n": 14,
+          "median_ms": 359.527,
+          "p95_ms": 393.93
+        },
+        {
+          "n": 14,
+          "median_ms": 380.494,
+          "p95_ms": 404.46
+        }
+      ]
+    },
+    {
+      "threads": 1,
+      "condition": "persistent/lookup/reused",
+      "requests": 112,
+      "reconciled": 112,
+      "metrics": {
+        "caller_ms": {
+          "n": 112,
+          "median_ms": 40.416,
+          "p95_ms": 48.583
+        },
+        "engine_ms": {
+          "n": 112,
+          "median_ms": 3.0,
+          "p95_ms": 5.0
+        },
+        "queue_ms": {
+          "n": 112,
+          "median_ms": 6.0,
+          "p95_ms": 7.0
+        },
+        "lifecycle_ms": {
+          "n": 112,
+          "median_ms": 29.0,
+          "p95_ms": 33.0
+        },
+        "open_ms": null,
+        "previous_close_ms": null,
+        "submit_to_headers_ms": {
+          "n": 112,
+          "median_ms": 38.701,
+          "p95_ms": 46.793
+        },
+        "body_to_consumed_ms": {
+          "n": 112,
+          "median_ms": 0.107,
+          "p95_ms": 0.161
+        },
+        "unexplained_ms": {
+          "n": 112,
+          "median_ms": 1.454,
+          "p95_ms": 1.932
+        }
+      },
+      "caller_by_block": [
+        {
+          "n": 28,
+          "median_ms": 40.345,
+          "p95_ms": 46.511
+        },
+        {
+          "n": 28,
+          "median_ms": 39.101,
+          "p95_ms": 49.662
+        },
+        {
+          "n": 28,
+          "median_ms": 38.963,
+          "p95_ms": 47.372
+        },
+        {
+          "n": 28,
+          "median_ms": 41.073,
+          "p95_ms": 49.85
+        }
+      ]
+    },
+    {
+      "threads": 4,
+      "condition": "persistent/aggregate/fresh",
+      "requests": 56,
+      "reconciled": 56,
+      "metrics": {
+        "caller_ms": {
+          "n": 56,
+          "median_ms": 624.452,
+          "p95_ms": 855.855
+        },
+        "engine_ms": {
+          "n": 56,
+          "median_ms": 68.0,
+          "p95_ms": 82.0
+        },
+        "queue_ms": {
+          "n": 56,
+          "median_ms": 129.0,
+          "p95_ms": 276.0
+        },
+        "lifecycle_ms": {
+          "n": 56,
+          "median_ms": 225.5,
+          "p95_ms": 382.0
+        },
+        "open_ms": {
+          "n": 56,
+          "median_ms": 101.718,
+          "p95_ms": 150.807
+        },
+        "previous_close_ms": {
+          "n": 56,
+          "median_ms": 311.858,
+          "p95_ms": 451.772
+        },
+        "submit_to_headers_ms": {
+          "n": 56,
+          "median_ms": 243.048,
+          "p95_ms": 394.591
+        },
+        "body_to_consumed_ms": {
+          "n": 56,
+          "median_ms": 0.086,
+          "p95_ms": 0.118
+        },
+        "unexplained_ms": {
+          "n": 56,
+          "median_ms": 1.872,
+          "p95_ms": 2.475
+        }
+      },
+      "caller_by_block": [
+        {
+          "n": 14,
+          "median_ms": 585.541,
+          "p95_ms": 885.38
+        },
+        {
+          "n": 14,
+          "median_ms": 729.387,
+          "p95_ms": 1098.39
+        },
+        {
+          "n": 14,
+          "median_ms": 666.369,
+          "p95_ms": 811.047
+        },
+        {
+          "n": 14,
+          "median_ms": 580.847,
+          "p95_ms": 855.855
+        }
+      ]
+    },
+    {
+      "threads": 4,
+      "condition": "persistent/aggregate/reused",
+      "requests": 112,
+      "reconciled": 112,
+      "metrics": {
+        "caller_ms": {
+          "n": 112,
+          "median_ms": 282.335,
+          "p95_ms": 425.31
+        },
+        "engine_ms": {
+          "n": 112,
+          "median_ms": 70.0,
+          "p95_ms": 84.0
+        },
+        "queue_ms": {
+          "n": 112,
+          "median_ms": 177.5,
+          "p95_ms": 318.0
+        },
+        "lifecycle_ms": {
+          "n": 112,
+          "median_ms": 271.5,
+          "p95_ms": 412.0
+        },
+        "open_ms": null,
+        "previous_close_ms": null,
+        "submit_to_headers_ms": {
+          "n": 112,
+          "median_ms": 280.823,
+          "p95_ms": 425.109
+        },
+        "body_to_consumed_ms": {
+          "n": 112,
+          "median_ms": 0.086,
+          "p95_ms": 0.12
+        },
+        "unexplained_ms": {
+          "n": 112,
+          "median_ms": 1.315,
+          "p95_ms": 1.728
+        }
+      },
+      "caller_by_block": [
+        {
+          "n": 28,
+          "median_ms": 296.135,
+          "p95_ms": 385.342
+        },
+        {
+          "n": 28,
+          "median_ms": 267.23,
+          "p95_ms": 440.36
+        },
+        {
+          "n": 28,
+          "median_ms": 207.675,
+          "p95_ms": 352.037
+        },
+        {
+          "n": 28,
+          "median_ms": 321.196,
+          "p95_ms": 442.373
+        }
+      ]
+    },
+    {
+      "threads": 4,
+      "condition": "persistent/lookup/fresh",
+      "requests": 56,
+      "reconciled": 56,
+      "metrics": {
+        "caller_ms": {
+          "n": 56,
+          "median_ms": 388.199,
+          "p95_ms": 654.553
+        },
+        "engine_ms": {
+          "n": 56,
+          "median_ms": 3.0,
+          "p95_ms": 4.0
+        },
+        "queue_ms": {
+          "n": 56,
+          "median_ms": 31.5,
+          "p95_ms": 155.0
+        },
+        "lifecycle_ms": {
+          "n": 56,
+          "median_ms": 53.0,
+          "p95_ms": 178.0
+        },
+        "open_ms": {
+          "n": 56,
+          "median_ms": 56.013,
+          "p95_ms": 81.252
+        },
+        "previous_close_ms": {
+          "n": 44,
+          "median_ms": 304.144,
+          "p95_ms": 473.72
+        },
+        "submit_to_headers_ms": {
+          "n": 56,
+          "median_ms": 71.433,
+          "p95_ms": 198.099
+        },
+        "body_to_consumed_ms": {
+          "n": 56,
+          "median_ms": 0.093,
+          "p95_ms": 0.129
+        },
+        "unexplained_ms": {
+          "n": 56,
+          "median_ms": 1.685,
+          "p95_ms": 2.496
+        }
+      },
+      "caller_by_block": [
+        {
+          "n": 14,
+          "median_ms": 450.421,
+          "p95_ms": 719.585
+        },
+        {
+          "n": 14,
+          "median_ms": 360.822,
+          "p95_ms": 572.846
+        },
+        {
+          "n": 14,
+          "median_ms": 426.169,
+          "p95_ms": 651.335
+        },
+        {
+          "n": 14,
+          "median_ms": 381.164,
+          "p95_ms": 703.656
+        }
+      ]
+    },
+    {
+      "threads": 4,
+      "condition": "persistent/lookup/reused",
+      "requests": 112,
+      "reconciled": 112,
+      "metrics": {
+        "caller_ms": {
+          "n": 112,
+          "median_ms": 91.658,
+          "p95_ms": 234.511
+        },
+        "engine_ms": {
+          "n": 112,
+          "median_ms": 3.0,
+          "p95_ms": 4.0
+        },
+        "queue_ms": {
+          "n": 112,
+          "median_ms": 58.0,
+          "p95_ms": 202.0
+        },
+        "lifecycle_ms": {
+          "n": 112,
+          "median_ms": 81.0,
+          "p95_ms": 224.0
+        },
+        "open_ms": null,
+        "previous_close_ms": null,
+        "submit_to_headers_ms": {
+          "n": 112,
+          "median_ms": 89.954,
+          "p95_ms": 233.27
+        },
+        "body_to_consumed_ms": {
+          "n": 112,
+          "median_ms": 0.088,
+          "p95_ms": 0.121
+        },
+        "unexplained_ms": {
+          "n": 112,
+          "median_ms": 1.292,
+          "p95_ms": 1.797
+        }
+      },
+      "caller_by_block": [
+        {
+          "n": 28,
+          "median_ms": 101.75,
+          "p95_ms": 234.511
+        },
+        {
+          "n": 28,
+          "median_ms": 90.236,
+          "p95_ms": 281.159
+        },
+        {
+          "n": 28,
+          "median_ms": 113.941,
+          "p95_ms": 198.722
+        },
+        {
+          "n": 28,
+          "median_ms": 87.133,
+          "p95_ms": 309.069
+        }
+      ]
+    }
+  ],
+  "worker_boot_id": "44b85e38-b529-4651-a15e-9b10538d28af"
+}
