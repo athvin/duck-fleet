@@ -1,0 +1,344 @@
+{
+  "measurement": "Second matched-arrival native trial using idle_close_paced.py, fresh local databases and worker processes",
+  "control": "0f645737d94f110b0f7933d448921a922b697e71",
+  "candidate": "9e8d14e92af2a327efd195ac2d4d43675809c051",
+  "dbt": "c84c9b050207e539d8b1d037ac2734112c4264b4",
+  "arms": {
+    "control": {
+      "worker_boot_id": "c81b2c3f-9f0d-43cf-afd7-da4a98375285",
+      "verified_reads": 336,
+      "threads": {
+        "1": {
+          "wall_ms": {
+            "n": 4,
+            "median_ms": 27232.17,
+            "p95_ms": 27620.932
+          },
+          "send_lag": {
+            "n": 168,
+            "median_ms": 7.099,
+            "p95_ms": 10.021
+          },
+          "sends_over_50ms_late": 0,
+          "blocks_sent_out_of_order": 0,
+          "unreconciled": 0,
+          "first": {
+            "adjusted_ms": {
+              "n": 56,
+              "median_ms": 389.573,
+              "p95_ms": 418.55
+            },
+            "scheduled_to_result_ms": {
+              "n": 56,
+              "median_ms": 51.377,
+              "p95_ms": 62.471
+            },
+            "arrival_lag_ms": {
+              "n": 56,
+              "median_ms": 7.325,
+              "p95_ms": 9.906
+            },
+            "unadjusted_ms": {
+              "n": 56,
+              "median_ms": 599.884,
+              "p95_ms": 913.472
+            },
+            "queue_ms": {
+              "n": 56,
+              "median_ms": 7.0,
+              "p95_ms": 9
+            },
+            "block_adjusted_p95_ms": [
+              405.66,
+              416.106,
+              423.808,
+              418.55
+            ]
+          },
+          "reused": {
+            "adjusted_ms": {
+              "n": 112,
+              "median_ms": 46.137,
+              "p95_ms": 63.827
+            },
+            "scheduled_to_result_ms": {
+              "n": 112,
+              "median_ms": 51.6,
+              "p95_ms": 70.869
+            },
+            "arrival_lag_ms": {
+              "n": 112,
+              "median_ms": 6.821,
+              "p95_ms": 10.021
+            },
+            "unadjusted_ms": {
+              "n": 112,
+              "median_ms": 599.881,
+              "p95_ms": 614.575
+            },
+            "queue_ms": {
+              "n": 112,
+              "median_ms": 7.0,
+              "p95_ms": 8
+            },
+            "block_adjusted_p95_ms": [
+              55.087,
+              52.332,
+              66.578,
+              57.139
+            ]
+          }
+        },
+        "4": {
+          "wall_ms": {
+            "n": 4,
+            "median_ms": 13479.804,
+            "p95_ms": 13591.523
+          },
+          "send_lag": {
+            "n": 168,
+            "median_ms": 6.51,
+            "p95_ms": 10.022
+          },
+          "sends_over_50ms_late": 0,
+          "blocks_sent_out_of_order": 0,
+          "unreconciled": 0,
+          "first": {
+            "adjusted_ms": {
+              "n": 56,
+              "median_ms": 373.784,
+              "p95_ms": 405.357
+            },
+            "scheduled_to_result_ms": {
+              "n": 56,
+              "median_ms": 50.86,
+              "p95_ms": 59.453
+            },
+            "arrival_lag_ms": {
+              "n": 56,
+              "median_ms": 6.559,
+              "p95_ms": 10.022
+            },
+            "unadjusted_ms": {
+              "n": 56,
+              "median_ms": 1002.413,
+              "p95_ms": 1392.546
+            },
+            "queue_ms": {
+              "n": 56,
+              "median_ms": 6.0,
+              "p95_ms": 8
+            },
+            "block_adjusted_p95_ms": [
+              635.699,
+              410.275,
+              405.357,
+              400.091
+            ]
+          },
+          "reused": {
+            "adjusted_ms": {
+              "n": 112,
+              "median_ms": 45.679,
+              "p95_ms": 54.524
+            },
+            "scheduled_to_result_ms": {
+              "n": 112,
+              "median_ms": 51.084,
+              "p95_ms": 58.806
+            },
+            "arrival_lag_ms": {
+              "n": 112,
+              "median_ms": 6.485,
+              "p95_ms": 10.03
+            },
+            "unadjusted_ms": {
+              "n": 112,
+              "median_ms": 997.81,
+              "p95_ms": 1011.471
+            },
+            "queue_ms": {
+              "n": 112,
+              "median_ms": 6.0,
+              "p95_ms": 7
+            },
+            "block_adjusted_p95_ms": [
+              52.612,
+              54.462,
+              56.786,
+              54.524
+            ]
+          }
+        }
+      }
+    },
+    "candidate": {
+      "worker_boot_id": "d25b1607-2975-4a77-89e4-e41ddabe83cf",
+      "verified_reads": 336,
+      "threads": {
+        "1": {
+          "wall_ms": {
+            "n": 4,
+            "median_ms": 26717.44,
+            "p95_ms": 26829.839
+          },
+          "send_lag": {
+            "n": 168,
+            "median_ms": 5.152,
+            "p95_ms": 10.02
+          },
+          "sends_over_50ms_late": 0,
+          "blocks_sent_out_of_order": 0,
+          "unreconciled": 0,
+          "first": {
+            "adjusted_ms": {
+              "n": 56,
+              "median_ms": 128.617,
+              "p95_ms": 145.978
+            },
+            "scheduled_to_result_ms": {
+              "n": 56,
+              "median_ms": 50.586,
+              "p95_ms": 60.544
+            },
+            "arrival_lag_ms": {
+              "n": 56,
+              "median_ms": 4.419,
+              "p95_ms": 10.02
+            },
+            "unadjusted_ms": {
+              "n": 56,
+              "median_ms": 598.851,
+              "p95_ms": 648.724
+            },
+            "queue_ms": {
+              "n": 56,
+              "median_ms": 7.0,
+              "p95_ms": 8
+            },
+            "block_adjusted_p95_ms": [
+              142.517,
+              137.512,
+              165.485,
+              189.846
+            ]
+          },
+          "reused": {
+            "adjusted_ms": {
+              "n": 112,
+              "median_ms": 46.789,
+              "p95_ms": 60.784
+            },
+            "scheduled_to_result_ms": {
+              "n": 112,
+              "median_ms": 50.929,
+              "p95_ms": 66.087
+            },
+            "arrival_lag_ms": {
+              "n": 112,
+              "median_ms": 5.253,
+              "p95_ms": 10.02
+            },
+            "unadjusted_ms": {
+              "n": 112,
+              "median_ms": 600.13,
+              "p95_ms": 613.397
+            },
+            "queue_ms": {
+              "n": 112,
+              "median_ms": 6.0,
+              "p95_ms": 8
+            },
+            "block_adjusted_p95_ms": [
+              51.505,
+              53.815,
+              62.348,
+              64.642
+            ]
+          }
+        },
+        "4": {
+          "wall_ms": {
+            "n": 4,
+            "median_ms": 12602.207,
+            "p95_ms": 12732.53
+          },
+          "send_lag": {
+            "n": 168,
+            "median_ms": 4.867,
+            "p95_ms": 9.883
+          },
+          "sends_over_50ms_late": 0,
+          "blocks_sent_out_of_order": 0,
+          "unreconciled": 0,
+          "first": {
+            "adjusted_ms": {
+              "n": 56,
+              "median_ms": 135.542,
+              "p95_ms": 225.857
+            },
+            "scheduled_to_result_ms": {
+              "n": 56,
+              "median_ms": 50.019,
+              "p95_ms": 61.426
+            },
+            "arrival_lag_ms": {
+              "n": 56,
+              "median_ms": 4.518,
+              "p95_ms": 9.685
+            },
+            "unadjusted_ms": {
+              "n": 56,
+              "median_ms": 998.032,
+              "p95_ms": 1411.856
+            },
+            "queue_ms": {
+              "n": 56,
+              "median_ms": 6.0,
+              "p95_ms": 8
+            },
+            "block_adjusted_p95_ms": [
+              259.465,
+              159.037,
+              220.372,
+              225.857
+            ]
+          },
+          "reused": {
+            "adjusted_ms": {
+              "n": 112,
+              "median_ms": 47.652,
+              "p95_ms": 59.033
+            },
+            "scheduled_to_result_ms": {
+              "n": 112,
+              "median_ms": 51.884,
+              "p95_ms": 63.265
+            },
+            "arrival_lag_ms": {
+              "n": 112,
+              "median_ms": 5.005,
+              "p95_ms": 9.883
+            },
+            "unadjusted_ms": {
+              "n": 112,
+              "median_ms": 999.36,
+              "p95_ms": 1012.672
+            },
+            "queue_ms": {
+              "n": 112,
+              "median_ms": 6.0,
+              "p95_ms": 8
+            },
+            "block_adjusted_p95_ms": [
+              52.21,
+              53.526,
+              56.797,
+              61.468
+            ]
+          }
+        }
+      }
+    }
+  }
+}

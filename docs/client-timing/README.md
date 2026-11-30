@@ -158,3 +158,29 @@ The median full invocation took 16.85 s at one thread and 8.99 s at four.
 The timed dbt processes occupied 1.13 and 0.60 minutes on the local host across
 their four invocations. These are observation windows on a shared development
 machine. The comparison preserves separate model transactions. [Per-block results](dbt-short-read-native.json)
+
+### Match dbt SELECT arrivals across worker revisions
+
+Start the two disposable local gateways described in the idle-close comparison workflow. Set
+`DUCKFLEET_CONTROL_URL` and `DUCKFLEET_CANDIDATE_URL` to their loopback HTTP addresses and
+supply their shared fixture bootstrap secret through `DUCKFLEET_TOKEN`. Place the experimental
+dbt binary from the recorded revision on `PATH`. Each gateway gets its own expiring analyst.
+Run the driver using Python with PyArrow 25.0.1.
+
+```sh
+python3 docs/client-timing/idle_close_paced.py /tmp/duckfleet-paced-comparison
+```
+
+Four paired blocks alternate revision order and thread order. Each dbt invocation runs fourteen
+models with three verified lookups each. The loopback forwarder schedules model SELECTs every
+600 ms at one thread and every 250 ms at four. It forwards session opens, closes and metadata
+requests immediately. Each measured request retains its caller bracket, slot, actual send time
+and intentional hold. The summary reports unadjusted caller time, caller time less that hold,
+and the time from the scheduled send to the caller's result. A p95 send lag above 50 ms makes
+the matched-rate interpretation inconclusive for that cell.
+
+The [first native comparison](idle-close-paced-native.json) and
+[repeat](idle-close-paced-native-repeat.json) both recorded 336 verified reads per revision.
+They agreed on faster first reads. The pooled p95 for subsequent four-thread reads changed
+from 61 to 56 ms in the first comparison and from 55 to 59 ms in the repeat. The repeat crossed
+the study's 5% regression threshold.
