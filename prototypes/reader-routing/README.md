@@ -30,3 +30,20 @@ the transaction exposed the new snapshot on the first reader as well.
 These are engine and object-origin measurements. A comparison of DuckFleet
 routing policies requires observing actual new session destinations, queue
 interference under load, host allocation and storage pricing.
+
+## Observe DuckFleet session placement
+
+The `Disposable reader-cache observations` workflow starts a private Compose
+project with a writer and two equivalent read-only workers in the same reader
+pool. It keeps a session open to exercise the gateway's normal least-loaded
+selection and checks the worker and session IDs in query history. It observes
+a transaction across a writer commit, a new session on a warm worker and a
+new session after restarting the idle second reader. The loopback TLS proxy
+provides GET counts and response body bytes for the fixture's data files.
+The artifact contains query timings and snapshot checks for every completed
+scan. A terminal `complete` state also confirms session and schema cleanup.
+
+On a host with Docker Compose, jq, OpenSSL and PyArrow, run the same trial
+with `bash prototypes/reader-routing/run_gateway.sh "$PWD/reader-cache.json"`.
+It creates its own Compose project, volumes, expiring viewer credential and
+generated schema. The reader gateway binds to loopback port 18982 by default.

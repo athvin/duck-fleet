@@ -1,0 +1,27 @@
+name: Disposable reader-cache observations
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/reader-cache.yml'
+      - 'prototypes/reader-routing/compose.yml'
+      - 'prototypes/reader-routing/gateway_probe.py'
+      - 'prototypes/reader-routing/run_gateway.sh'
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check snapshots and origin traffic through two readers
+        run: bash prototypes/reader-routing/run_gateway.sh "$RUNNER_TEMP/reader-cache.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: two-reader-cache
+          path: ${{ runner.temp }}/reader-cache.json
+          if-no-files-found: warn
