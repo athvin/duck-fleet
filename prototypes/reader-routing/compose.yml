@@ -1,0 +1,15 @@
+services:
+  worker-small-reader-b:
+    extends:
+      file: compose.yaml
+      service: worker-small-reader
+    environment:
+      DUCKFLEET_WORKER_ID: small-reader-b
+  server-readers:
+    environment:
+      DUCKFLEET_POOLS_FILE: /etc/duckfleet/trial-pools.json
+    volumes:
+      - ${DUCKFLEET_TRIAL_POOLS:?set the trial pools file}:/etc/duckfleet/trial-pools.json:ro
+    depends_on:
+      worker-small-reader-b:
+        condition: service_healthy
