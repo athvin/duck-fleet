@@ -1,0 +1,429 @@
+{
+  "measurement": "Disposable local arm64 gateways, four paired blocks, 14 dbt models per build and three independently verified queries per model",
+  "source": {
+    "control": "0f645737d94f110b0f7933d448921a922b697e71",
+    "candidate": "9e8d14e92af2a327efd195ac2d4d43675809c051",
+    "dbt": "c84c9b050207e539d8b1d037ac2734112c4264b4"
+  },
+  "rate_ms": {
+    "one_thread": 600,
+    "four_threads": 250
+  },
+  "distribution": [
+    "count",
+    "median",
+    "nearest_rank_p95"
+  ],
+  "arms": {
+    "control": {
+      "1": {
+        "wall_s": [
+          4,
+          27.177,
+          27.551
+        ],
+        "all_arrival_lag_ms": [
+          168,
+          7.53,
+          10.024
+        ],
+        "arrival_misses": 0,
+        "reordered": 0,
+        "unreconciled": 0,
+        "first": {
+          "adjusted_ms": [
+            56,
+            388.936,
+            426.685
+          ],
+          "scheduled_to_result_ms": [
+            56,
+            52.515,
+            64.913
+          ],
+          "arrival_lag_ms": [
+            56,
+            7.711,
+            10.021
+          ],
+          "lifecycle_ms": [
+            56,
+            31.0,
+            38.0
+          ],
+          "queue_wait_ms": [
+            56,
+            6.0,
+            8.0
+          ],
+          "engine_elapsed_ms": [
+            56,
+            3.0,
+            6.0
+          ],
+          "unadjusted_ms": [
+            56,
+            597.351,
+            910.431
+          ],
+          "paired_adjusted_p95": [
+            409.676,
+            426.899,
+            428.094,
+            404.04
+          ]
+        },
+        "later": {
+          "adjusted_ms": [
+            112,
+            47.577,
+            63.944
+          ],
+          "scheduled_to_result_ms": [
+            112,
+            52.704,
+            66.541
+          ],
+          "arrival_lag_ms": [
+            112,
+            7.271,
+            10.038
+          ],
+          "lifecycle_ms": [
+            112,
+            32.0,
+            42.0
+          ],
+          "queue_wait_ms": [
+            112,
+            7.0,
+            8.0
+          ],
+          "engine_elapsed_ms": [
+            112,
+            3.0,
+            6.0
+          ],
+          "unadjusted_ms": [
+            112,
+            601.683,
+            613.524
+          ],
+          "paired_adjusted_p95": [
+            55.818,
+            64.858,
+            62.879,
+            53.999
+          ]
+        }
+      },
+      "4": {
+        "wall_s": [
+          4,
+          13.446,
+          13.837
+        ],
+        "all_arrival_lag_ms": [
+          168,
+          5.824,
+          10.019
+        ],
+        "arrival_misses": 0,
+        "reordered": 0,
+        "unreconciled": 0,
+        "first": {
+          "adjusted_ms": [
+            56,
+            183.614,
+            403.842
+          ],
+          "scheduled_to_result_ms": [
+            56,
+            50.966,
+            59.272
+          ],
+          "arrival_lag_ms": [
+            56,
+            6.198,
+            10.022
+          ],
+          "lifecycle_ms": [
+            56,
+            31.0,
+            36.0
+          ],
+          "queue_wait_ms": [
+            56,
+            6.0,
+            7.0
+          ],
+          "engine_elapsed_ms": [
+            56,
+            3.0,
+            5.0
+          ],
+          "unadjusted_ms": [
+            56,
+            997.654,
+            1390.603
+          ],
+          "paired_adjusted_p95": [
+            394.978,
+            389.409,
+            418.772,
+            654.301
+          ]
+        },
+        "later": {
+          "adjusted_ms": [
+            112,
+            46.15,
+            61.046
+          ],
+          "scheduled_to_result_ms": [
+            112,
+            50.946,
+            63.786
+          ],
+          "arrival_lag_ms": [
+            112,
+            5.805,
+            9.857
+          ],
+          "lifecycle_ms": [
+            112,
+            31.0,
+            38.0
+          ],
+          "queue_wait_ms": [
+            112,
+            6.0,
+            7.0
+          ],
+          "engine_elapsed_ms": [
+            112,
+            3.0,
+            6.0
+          ],
+          "unadjusted_ms": [
+            112,
+            996.333,
+            1015.445
+          ],
+          "paired_adjusted_p95": [
+            50.938,
+            48.886,
+            61.603,
+            67.867
+          ]
+        }
+      },
+      "worker": "16b49b3e-2751-42ad-99b9-7f64bd6a11da"
+    },
+    "candidate": {
+      "1": {
+        "wall_s": [
+          4,
+          26.661,
+          27.749
+        ],
+        "all_arrival_lag_ms": [
+          168,
+          5.425,
+          10.025
+        ],
+        "arrival_misses": 0,
+        "reordered": 0,
+        "unreconciled": 0,
+        "first": {
+          "adjusted_ms": [
+            56,
+            125.147,
+            147.288
+          ],
+          "scheduled_to_result_ms": [
+            56,
+            51.722,
+            60.758
+          ],
+          "arrival_lag_ms": [
+            56,
+            6.171,
+            10.051
+          ],
+          "lifecycle_ms": [
+            56,
+            31.0,
+            38.0
+          ],
+          "queue_wait_ms": [
+            56,
+            6.5,
+            8.0
+          ],
+          "engine_elapsed_ms": [
+            56,
+            3.0,
+            5.0
+          ],
+          "unadjusted_ms": [
+            56,
+            601.296,
+            646.906
+          ],
+          "paired_adjusted_p95": [
+            147.288,
+            140.93,
+            266.952,
+            146.667
+          ]
+        },
+        "later": {
+          "adjusted_ms": [
+            112,
+            46.83,
+            55.225
+          ],
+          "scheduled_to_result_ms": [
+            112,
+            51.098,
+            61.21
+          ],
+          "arrival_lag_ms": [
+            112,
+            5.393,
+            9.859
+          ],
+          "lifecycle_ms": [
+            112,
+            31.0,
+            37.0
+          ],
+          "queue_wait_ms": [
+            112,
+            6.0,
+            8.0
+          ],
+          "engine_elapsed_ms": [
+            112,
+            3.0,
+            5.0
+          ],
+          "unadjusted_ms": [
+            112,
+            598.031,
+            608.738
+          ],
+          "paired_adjusted_p95": [
+            54.986,
+            47.395,
+            59.802,
+            53.662
+          ]
+        }
+      },
+      "4": {
+        "wall_s": [
+          4,
+          12.325,
+          12.489
+        ],
+        "all_arrival_lag_ms": [
+          168,
+          6.57,
+          9.732
+        ],
+        "arrival_misses": 0,
+        "reordered": 0,
+        "unreconciled": 0,
+        "first": {
+          "adjusted_ms": [
+            56,
+            128.227,
+            194.322
+          ],
+          "scheduled_to_result_ms": [
+            56,
+            51.221,
+            64.119
+          ],
+          "arrival_lag_ms": [
+            56,
+            6.087,
+            10.019
+          ],
+          "lifecycle_ms": [
+            56,
+            31.5,
+            40.0
+          ],
+          "queue_wait_ms": [
+            56,
+            6.5,
+            8.0
+          ],
+          "engine_elapsed_ms": [
+            56,
+            3.0,
+            5.0
+          ],
+          "unadjusted_ms": [
+            56,
+            999.351,
+            1390.09
+          ],
+          "paired_adjusted_p95": [
+            157.7,
+            169.504,
+            241.33,
+            179.666
+          ]
+        },
+        "later": {
+          "adjusted_ms": [
+            112,
+            46.394,
+            56.154
+          ],
+          "scheduled_to_result_ms": [
+            112,
+            51.574,
+            62.855
+          ],
+          "arrival_lag_ms": [
+            112,
+            6.661,
+            9.732
+          ],
+          "lifecycle_ms": [
+            112,
+            31.0,
+            37.0
+          ],
+          "queue_wait_ms": [
+            112,
+            6.0,
+            8.0
+          ],
+          "engine_elapsed_ms": [
+            112,
+            3.0,
+            5.0
+          ],
+          "unadjusted_ms": [
+            112,
+            998.303,
+            1012.417
+          ],
+          "paired_adjusted_p95": [
+            51.811,
+            49.401,
+            57.392,
+            57.023
+          ]
+        }
+      },
+      "worker": "7ce4dc7f-1450-47d6-b904-adce5ad671d8"
+    }
+  }
+}

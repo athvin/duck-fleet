@@ -229,7 +229,8 @@ def collect(project, models, invocation, gateway, since, marks, wall, threads):
                        "consumed_to_end_ms": (wall_marks[end_key] - q["start_unix_us"] - q["total_us"]) / 1000}
             group = f"{mode}/{workload}/" + ("fresh" if pos == 0 else "reused")
             rec = {"cell": group, "position": pos + 1, "history": row, "transport": q,
-                   "caller_ms": caller_ms, "open_inside_caller_ms": overlap_us / 1000,
+                   "caller_ms": caller_ms, "caller_bracket_ns": [marks[begin_key], marks[end_key]],
+                   "open_inside_caller_ms": overlap_us / 1000,
                    "previous_session_close": close, "caller_minus_open_and_query_ms": gap_without_close,
                    "caller_minus_observed_ms": gap, "dbt_log_bracket": bracket, "reconciled": abs(gap) <= max(50, caller_ms * 0.05)}
             observed.append(rec)
