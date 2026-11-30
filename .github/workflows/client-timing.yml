@@ -10,7 +10,7 @@ on:
       dbt_artifact_run:
         description: Build of the pinned dbt transport experiment (dbt-transport only)
         type: string
-        default: '46430135497'
+        default: '46433697814'
       lookup_interval_ms:
         description: Milliseconds between starts in the matched lookup study
         type: choice
@@ -43,7 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN: ${{ inputs.dbt_artifact_run }}
-          SOURCE_SHA: 4528a12d12cb8bb26561afbe50293495a670e317
+          SOURCE_SHA: c84c9b050207e539d8b1d037ac2734112c4264b4
         run: |
           set -euo pipefail
           [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
