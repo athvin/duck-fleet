@@ -63,3 +63,20 @@ under the pool's idle and scale-down cooldowns. The gateway forwards the
 open after a worker is ready and the grant has been checked again. Before
 scale-down the worker checks its live sessions on the thread that owns their
 transactions, fences new opens and acknowledges the drain.
+
+## Interrupted wakes on disposable Kind
+
+The Disposable pool wake recovery workflow runs a one-slot gateway and a pool
+bounded at one worker, one CPU and 1 GiB. An unsatisfied node selector holds
+the worker pending. The client observes a second open hitting the session
+limit, drops a waiting connection, and waits for a separate open to reach
+its configured 30-second deadline. After each terminal outcome a caller on
+the ready pool must obtain the slot and return 42.
+
+The workflow then initiates a normal gateway rollout during another pending
+open. It records the original caller's outcome and both gateway pod UIDs.
+Once a fresh client can reach the replacement gateway, the test admits the
+pending worker to the node, checks its UID, verifies the accepted query and
+waits for the pool to return to zero. The artifact includes the observed
+session events, statement IDs and replica transitions. Run this study with
+the `Disposable pool wake recovery` workflow on GitHub Actions.

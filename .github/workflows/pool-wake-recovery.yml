@@ -1,0 +1,50 @@
+name: Disposable pool wake recovery
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/pool-wake-recovery.yml'
+      - 'docs/pool-sleep/recovery*'
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      DUCKFLEET_KIND_CLUSTER: duckfleet-pool-wake
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci/install-rust.sh
+      - run: bash scripts/ci/install-infra-tools.sh
+      - run: bash scripts/ci/install-kind.sh
+      - run: make test-k8s
+        env:
+          DUCKFLEET_K8S_PART: pool-wake-setup
+          DUCKFLEET_KEEP_CLUSTER: 'true'
+      - name: Exercise waiting callers across a gateway replacement
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/wake-venv"
+          python="$RUNNER_TEMP/wake-venv/bin/python"
+          "$python" -m pip install pyarrow==25.0.1
+          ctx="kind-$DUCKFLEET_KIND_CLUSTER"
+          evidence=artifacts/kind/pool-wake-recovery
+          mkdir -p "$evidence"
+          bash scripts/ci/kind-with-gateway.sh "$ctx" duckfleet-dev "$RUNNER_TEMP" \
+            "$python" docs/pool-sleep/recovery.py before "$evidence"
+          kubectl --context "$ctx" -n duckfleet-dev rollout status deployment/server --timeout=180s
+          bash scripts/ci/kind-with-gateway.sh "$ctx" duckfleet-dev "$RUNNER_TEMP" \
+            "$python" docs/pool-sleep/recovery.py after "$evidence"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pool-wake-recovery
+          path: artifacts/kind/pool-wake-recovery/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Remove the disposable cluster
+        if: always()
+        run: kind delete cluster --name "$DUCKFLEET_KIND_CLUSTER"

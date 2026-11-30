@@ -150,7 +150,12 @@ api_address=$(kubectl --context "$CONTEXT" -n default get endpoints kubernetes \
 api_port=$(kubectl --context "$CONTEXT" -n default get endpoints kubernetes \
   -o jsonpath='{.subsets[0].ports[0].port}')
 printf 'API server endpoint: %s:%s\n' "$api_address" "$api_port"
-render --no-hooks \
+part=${DUCKFLEET_K8S_PART:-all}
+setup_values=(--no-hooks)
+if [[ "$part" == pool-wake-setup ]]; then
+  setup_values+=(--values docs/pool-sleep/recovery-values.yaml)
+fi
+render "${setup_values[@]}" \
   --set isolatedCompute.enabled=true \
   --set "isolatedCompute.apiServerCidrs[0]=$api_address/32" \
   --set "isolatedCompute.apiServerPorts[0]=$api_port" \
@@ -167,9 +172,8 @@ bash scripts/ops.sh aws-wait-rollout --context "$CONTEXT" --namespace "$NS" --pr
 echo 'PASS: a fresh release migrated platform before compute became ready'
 
 # The timing workflow keeps this disposable cluster for its external client.
-part=${DUCKFLEET_K8S_PART:-all}
 case "$part" in
-  setup) exit 0 ;;
+  setup | pool-wake-setup) exit 0 ;;
   all | main | scale) ;;
   *) echo "unknown DUCKFLEET_K8S_PART: $part" >&2; exit 2 ;;
 esac

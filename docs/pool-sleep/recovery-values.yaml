@@ -1,0 +1,14 @@
+# Values for the disposable Kind recovery study.
+gatewayMaxSessions: 1
+persistentPools:
+  small: {cpu: 1, memory: 1Gi, disk: 2Gi, workers: 1}
+  interactive: {cpu: 1, memory: 1Gi, disk: 2Gi, workers: 1}
+autoscaling:
+  interactive:
+    min_workers: 0
+    max_workers: 1
+    max_cpu: 1
+    max_memory_bytes: 1073741824
+    idle_seconds: 20
+    scale_down_cooldown_seconds: 20
+    wake_timeout_seconds: 30
