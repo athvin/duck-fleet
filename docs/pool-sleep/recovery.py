@@ -114,8 +114,10 @@ def gateway_uid():
 
 
 def prove_slot(client, pool, principal, *, check_duplicate=False):
+    started = time.monotonic()
     pending_open(client, pool)
     status, opened = outcome(client)
+    open_ms = round((time.monotonic() - started) * 1000)
     require(200 <= status < 300,
             f"open on {pool} returned HTTP {status}: {opened.get('failure_kind')} / {opened.get('error')}")
     session = opened["session_id"]
@@ -129,7 +131,7 @@ def prove_slot(client, pool, principal, *, check_duplicate=False):
         accepted.append({"query_id": body["request_id"], "session_id": session, "status": "succeeded"})
         return body, result
 
-    proof = {"worker_id": opened["placement"]["worker_id"], "session_id": session}
+    proof = {"worker_id": opened["placement"]["worker_id"], "session_id": session, "open_ms": open_ms}
     try:
         if check_duplicate:
             execute("CREATE TEMP TABLE wake_once (answer INTEGER)")

@@ -54,7 +54,9 @@ pool's CPU and memory limits. A positive floor retains its existing behavior.
 The gateway applies the same grant checks and session limit to a cold open as
 to a warm one. It requests one replica of the first worker deployment when
 all of that pool's deployments have zero desired replicas. A Kubernetes
-resource-version check coordinates simultaneous gateways.
+resource-version check coordinates simultaneous gateways. If Kubernetes
+already wants one replica, a caller can use the remaining wake interval for
+gateway discovery to see it. This includes a gateway that has just restarted.
 
 `wake_timeout_seconds` bounds readiness waiting from 1 to 300 seconds and
 defaults to 60. A canceled or expired waiter releases its gateway permit.
