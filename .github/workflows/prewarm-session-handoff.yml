@@ -13,6 +13,7 @@ on:
       - 'prototypes/prewarm/dispatch_gate.py'
       - 'prototypes/prewarm/restart_gate.py'
       - 'prototypes/prewarm/fenced_dispatch.py'
+      - 'prototypes/prewarm/priority_transactions.py'
       - 'prototypes/prewarm/dbt_blocked.py'
       - 'prototypes/prewarm/dbt_handoff.py'
       - 'prototypes/prewarm/dbt_partial.py'
@@ -146,6 +147,7 @@ jobs:
             | select(.standing_images | any(.imageID|length>0))' > artifacts/kind/handoff/pilot-smoke-images.json
           observe_gate /repo/prototypes/prewarm/pilot_gate_checks.py
           PGOPTIONS='-c search_path=pilot_trial,pg_catalog' observe_gate /repo/prototypes/prewarm/pilot_smoke.py /evidence
+          observe_gate /repo/prototypes/prewarm/priority_transactions.py /evidence
       - name: Run the registered matched blocks
         if: ${{ inputs.registered_pairs }}
         env:
