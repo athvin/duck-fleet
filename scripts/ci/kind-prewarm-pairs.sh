@@ -16,7 +16,7 @@ job_started=$(cat "$RUNNER_TEMP/prewarm-job-start")
 first=true
 while IFS=$'\t' read -r block policy; do
   [[ "$block" =~ ^([1-9]|10)$ && "$policy" =~ ^(jit|on-demand)$ ]]
-  if (( $(date +%s) - job_started >= 185 * 60 )); then
+  if (( $(date +%s) - job_started >= 130 * 60 )); then
     jq -n --arg policy "$policy" --argjson block "$block" \
       '{block:$block,policy:$policy,status:"unobserved",reason:"predeclared runner time limit"}' \
       > "$evidence/block-${block}-$policy-exit.json"

@@ -70,7 +70,7 @@ def freeze(directory, dbt):
         "workloads": workloads,
         "seed": 20261130,
         "stratum_weight": 0.2,
-        "job_limit_minutes": 215,
+        "job_limit_minutes": 155,
         "total_study_runner_ceiling_minutes": 300,
         "aws_spend_ceiling_usd": 0,
         "host_class": "fixed ubuntu-24.04 GitHub-hosted runner",

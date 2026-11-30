@@ -28,7 +28,7 @@ permissions:
 jobs:
   observe:
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.registered_pairs && 215 || 65 }}
+    timeout-minutes: ${{ inputs.registered_pairs && 155 || 65 }}
     services:
       postgres:
         image: postgres:17.6-bookworm
