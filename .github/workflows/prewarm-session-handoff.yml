@@ -9,6 +9,7 @@ on:
       - 'prototypes/prewarm/restart_gate.py'
       - 'prototypes/prewarm/fenced_dispatch.py'
       - 'prototypes/prewarm/dbt_blocked.py'
+      - 'prototypes/prewarm/dbt_handoff.py'
       - 'prototypes/prewarm/claim_store.py'
 permissions:
   contents: read
@@ -68,7 +69,7 @@ jobs:
       - name: Hold session dispatch after the real worker passes its health probe
         env:
           PGHOST: 127.0.0.1
-          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
           PGDATABASE: physical_dispatch
         run: |
           set -euo pipefail
@@ -119,6 +120,7 @@ jobs:
           "${kube[@]}" rollout status deployment/server --timeout=180s
           observe_gate /repo/prototypes/prewarm/fenced_dispatch.py /evidence
           observe_gate /repo/prototypes/prewarm/dbt_blocked.py /evidence
+          observe_gate /repo/prototypes/prewarm/dbt_handoff.py /evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
