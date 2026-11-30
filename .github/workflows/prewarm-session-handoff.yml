@@ -84,7 +84,6 @@ jobs:
                 uv run --quiet --no-project --with pyarrow==25.0.1 --with 'psycopg[binary]==3.3.4' --with kubernetes==33.1.0 "$@"
           }
           observe_gate /repo/prototypes/prewarm/dispatch_gate.py /evidence
-          observe_gate /repo/prototypes/prewarm/fenced_dispatch.py /evidence
           observe_gate /repo/prototypes/prewarm/restart_gate.py prepare /evidence /control &
           pending=$!
           for ((i=0; i<420; i++)); do
@@ -97,6 +96,10 @@ jobs:
           "${kube[@]}" rollout status deployment/server --timeout=120s
           wait "$pending"
           observe_gate /repo/prototypes/prewarm/restart_gate.py verify /evidence /control
+          # Keep ordinary startup open past the actual 90-second speculative lease.
+          "${kube[@]}" set env deployment/server DUCKFLEET_ISOLATED_READY_SECONDS=150
+          "${kube[@]}" rollout status deployment/server --timeout=180s
+          observe_gate /repo/prototypes/prewarm/fenced_dispatch.py /evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
