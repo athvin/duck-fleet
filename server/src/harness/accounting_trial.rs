@@ -1,5 +1,5 @@
 //! Repeat the sixteen-model fan-out from issues 243–245 in a private fixture schema.
-use super::{ARTIFACTS, Ctx, dbt, request_json, sql};
+use super::{ARTIFACTS, Client, Ctx, dbt, expect_status, request_json, sql};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, SecondsFormat, Utc};
 use reqwest::Method;
@@ -40,7 +40,14 @@ const STATEMENT_KINDS: &str = "SELECT model_id, statement_type, is_housekeeping,
     AND selected_mode='isolated' GROUP BY model_id, statement_type, is_housekeeping ORDER BY model_id, statement_type";
 const WORKLOAD_USAGE: &str = "SELECT meter_name, unit, COUNT(*) AS events, SUM(quantity) AS quantity_total,
     SUM(amount_micro_usd) AS amount_total FROM duckfleet_system.usage WHERE observed_at >= $1 AND observed_at < $2
-    AND invocation_id=$3 AND tags ->> 'suite' = 'fan-accounting' GROUP BY meter_name, unit ORDER BY meter_name, unit";
+    AND tags ->> 'fan_trial' = $3 AND tags ->> 'suite' = 'fan-accounting' GROUP BY meter_name, unit ORDER BY meter_name, unit";
+const REFUSAL_HISTORY: &str =
+    "SELECT state, failure_kind, requested_cpu, started_at, ready_at, ended_at, session_id
+    FROM duckfleet_system.compute_history WHERE requested_at >= $1 AND requested_at < $2
+    AND tags ->> 'fan_trial' = $3 AND tags ->> 'control' = 'above-ceiling'";
+const REFUSAL_USAGE: &str = "SELECT meter_name, COUNT(*) AS events FROM duckfleet_system.usage
+    WHERE observed_at >= $1 AND observed_at < $2
+    AND tags ->> 'fan_trial' = $3 AND tags ->> 'control' = 'above-ceiling' GROUP BY meter_name";
 
 pub(super) async fn run(ctx: &Ctx) -> Result<()> {
     let schema = format!("fan_trial_{}", uuid::Uuid::new_v4().simple());
@@ -72,7 +79,9 @@ pub(super) async fn run(ctx: &Ctx) -> Result<()> {
 async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     std::fs::write(
         project.join("dbt_project.yml"),
-        "name: duckfleet_probe\nversion: '0.1.0'\nconfig-version: 2\nprofile: duckfleet\nquery-comment: null\nmodels:\n  duckfleet_probe:\n    +materialized: table\n    +meta: {platform: {cpu: 3, memory: 4Gi, disk: 2Gi, tags: {suite: fan-accounting}}}\n",
+        format!(
+            "name: duckfleet_probe\nversion: '0.1.0'\nconfig-version: 2\nprofile: duckfleet\nquery-comment: null\nmodels:\n  duckfleet_probe:\n    +materialized: table\n    +meta:\n      platform:\n        cpu: 3\n        memory: 4Gi\n        disk: 2Gi\n        tags: {{suite: fan-accounting, fan_trial: {schema}}}\n"
+        ),
     )?;
     let profiles = std::fs::read_to_string("profiles.yml")
         .context("reading the mounted dbt fixture profile")?
@@ -140,23 +149,9 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
         (Utc::now() + chrono::Duration::hours(1)).to_rfc3339_opts(SecondsFormat::Micros, true),
         inv
     ]);
-    let query = |statement: &'static str| {
-        let client = client.clone();
-        let bounds = bounds.clone();
-        async move {
-            let value = request_json(
-                &client,
-                Method::POST,
-                "/v1/system/query",
-                Some(&json!({"sql":statement,"parameters":bounds})),
-            )
-            .await?;
-            value["rows"]
-                .as_array()
-                .cloned()
-                .context("system query rows")
-        }
-    };
+    let query = |statement: &'static str| system_rows(&client, statement, &bounds);
+    let mut tag_bounds = bounds.clone();
+    tag_bounds[2] = json!(schema);
     let deadline = Instant::now() + Duration::from_secs(150);
     let (history, usage) = loop {
         let history = query(POD_HISTORY).await?;
@@ -194,12 +189,6 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
             "pod observations changed within session {session}"
         );
     }
-    let integer = |value: &Value| -> Result<i64> {
-        Ok(value
-            .as_str()
-            .context("expected a system SQL integer")?
-            .parse()?)
-    };
     let timings: BTreeMap<_, _> = entries
         .iter()
         .filter_map(|e| Some((e["unique_id"].as_str()?, e)))
@@ -218,8 +207,16 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     for row in query(STATEMENT_KINDS).await? {
         kinds.entry(row[0].as_str().context("statement class model")?.to_owned()).or_default().push(json!({"statement_type": row[1], "is_housekeeping": row[2], "statements": integer(&row[3])?}));
     }
+    let control = match std::env::var("DUCKFLEET_FAN_NODE_MAX_CPU") {
+        Ok(text) => {
+            let ceiling: u16 = text.parse().context("fan-out node CPU ceiling")?;
+            Some(above_ceiling_control(&client, schema, ceiling, &tag_bounds).await?)
+        }
+        Err(std::env::VarError::NotPresent) => None,
+        Err(error) => return Err(error.into()),
+    };
     let mut workload = Vec::new();
-    for row in query(WORKLOAD_USAGE).await? {
+    for row in system_rows(&client, WORKLOAD_USAGE, &tag_bounds).await? {
         workload.push(json!({"meter":row[0],"unit":row[1],"events":integer(&row[2])?,"quantity":integer(&row[3])?,"amount_micro_usd":integer(&row[4])?}));
     }
     ensure!(
@@ -354,14 +351,90 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     }
     println!(
         "FAN_ACCOUNTING {}",
-        json!({"invocation_id":inv,"models":evidence,"usage_by_workload_tag":{"suite":"fan-accounting","meters":workload},"unstarted_attempts_by_state_and_reason":unstarted,"result_mismatches":0,"caller_ms":caller_ms})
+        json!({"invocation_id":inv,"models":evidence,"usage_by_workload_tag":{"suite":"fan-accounting","fan_trial":schema,"meters":workload},"refusal_control":control,"unstarted_attempts_by_state_and_reason":unstarted,"result_mismatches":0,"caller_ms":caller_ms})
     );
     Ok(())
 }
 
+fn integer(value: &Value) -> Result<i64> {
+    Ok(value
+        .as_str()
+        .context("expected a system SQL integer")?
+        .parse()?)
+}
+
+async fn system_rows(client: &Client, statement: &str, parameters: &Value) -> Result<Vec<Value>> {
+    let value = request_json(
+        client,
+        Method::POST,
+        "/v1/system/query",
+        Some(&json!({"sql":statement,"parameters":parameters})),
+    )
+    .await?;
+    value["rows"]
+        .as_array()
+        .cloned()
+        .context("system query rows")
+}
+
+async fn above_ceiling_control(
+    client: &Client,
+    trial: &str,
+    ceiling: u16,
+    bounds: &Value,
+) -> Result<Value> {
+    ensure!(
+        ceiling > 0,
+        "the refusal control needs a configured node ceiling"
+    );
+    let cpu = ceiling
+        .checked_add(1)
+        .context("no representable CPU request above the ceiling")?;
+    let payload = json!({"compute":{"cpu":cpu,"memory":"1Gi","disk":"2Gi"},
+        "context":{"connection_name":"fan accounting refusal control"},
+        "tags":{"suite":"fan-accounting","fan_trial":trial,"control":"above-ceiling"}});
+    let error = expect_status(
+        request_json(client, Method::POST, "/v1/sessions", Some(&payload)).await,
+        503,
+    )?;
+    ensure!(
+        error.failure_kind.as_deref() == Some("not_placeable") && error.retry_safe,
+        "unexpected refusal for a request above the node ceiling: {error}"
+    );
+    let history = system_rows(client, REFUSAL_HISTORY, bounds).await?;
+    let [row] = history.as_slice() else {
+        anyhow::bail!(
+            "expected one above-ceiling request, found {}",
+            history.len()
+        )
+    };
+    ensure!(
+        row[0] == "failed"
+            && row[1] == "not_placeable"
+            && integer(&row[2])? == i64::from(cpu)
+            && row[3].is_null()
+            && row[4].is_null()
+            && !row[5].is_null()
+            && row[6].is_null(),
+        "expected a terminal refusal before any pod was scheduled: {row}"
+    );
+    let usage = system_rows(client, REFUSAL_USAGE, bounds).await?;
+    ensure!(
+        usage.is_empty(),
+        "a refused request accrued usage: {usage:?}"
+    );
+    Ok(
+        json!({"requested_cpu":cpu,"node_cpu_ceiling":ceiling,"state":row[0],"failure_kind":row[1],
+        "scheduled_at":row[3],"ready_at":row[4],"ended_at":row[5],"session_id":row[6],"meters":usage}),
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{MODEL_VERDICTS, POD_HISTORY, STATEMENT_KINDS, STATEMENT_TIMES, WORKLOAD_USAGE};
+    use super::{
+        MODEL_VERDICTS, POD_HISTORY, REFUSAL_HISTORY, REFUSAL_USAGE, STATEMENT_KINDS,
+        STATEMENT_TIMES, WORKLOAD_USAGE,
+    };
     use serde_json::json;
 
     #[test]
@@ -377,6 +450,8 @@ mod tests {
             MODEL_VERDICTS,
             STATEMENT_KINDS,
             WORKLOAD_USAGE,
+            REFUSAL_HISTORY,
+            REFUSAL_USAGE,
         ] {
             crate::system_sql::compile(sql, &parameters, None)
                 .unwrap_or_else(|err| panic!("{sql}: {err:?}"));
