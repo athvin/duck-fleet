@@ -67,3 +67,29 @@ runs each unit test before its model. Capture the resolved execution gates and
 the dispatch following the dbt thread-pool wait before using these runs for
 policy selection. The statically parsed manifest and `run_results.json` alone
 cannot supply those two observations.
+
+## Inspect a measured dbt schedule
+
+Run the standalone DuckFleet dbt fork with `--otel-file-name schedule.jsonl
+--show taskgraph taskdispatch`. Save `manifest.json` and `run_results.json`
+from that invocation before another dbt command replaces them. The worker-side
+dispatch diagnostic is available from [dbt PR 23](https://github.com/athvin/dbt/pull/23).
+
+```sh
+python3 prototypes/prewarm/observations.py logs/schedule.jsonl \
+  --manifest target/manifest.json --results target/run_results.json
+```
+
+The output shows each selected node, the execution gates resolved through its
+render tasks, the actual dispatch time and the end of its run span. Times are
+milliseconds since dbt announced the graph. The supplied run results provide
+the verdict, including failed unit tests. A unit test can finish its run span
+successfully and still fail its assertion. Identical observations are counted
+once. Use `--trace` to select an invocation if several share an event file.
+
+Supplying the manifest also records the resource fields declared by selected
+nodes. An isolated SQL model with its own resource declaration can be a warm
+candidate. Persistent pools and shared groups have separate placement rules.
+Actual worker shape, pod startup and the capacity available at decision time
+require deployment observations. On cancellation, pass only artifacts written
+by that invocation. `incomplete` identifies missing outcomes and timing.
