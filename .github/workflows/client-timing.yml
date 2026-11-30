@@ -5,8 +5,12 @@ on:
       study:
         description: Timing comparison to run on the disposable cluster
         type: choice
-        options: [matrix, matched-lookups]
+        options: [matrix, matched-lookups, dbt-transport]
         default: matrix
+      dbt_artifact_run:
+        description: Build of the pinned dbt transport experiment (dbt-transport only)
+        type: string
+        default: '46425293864'
       lookup_interval_ms:
         description: Milliseconds between starts in the matched lookup study
         type: choice
@@ -16,12 +20,14 @@ on:
     paths:
       - '.github/workflows/client-timing.yml'
       - 'docs/client-timing/kind_matrix.py'
+      - 'docs/client-timing/dbt_matrix.py'
       - 'docs/client-timing/direct.py'
       - 'docs/client-timing/report.py'
       - 'scripts/ci/kind-with-gateway.sh'
       - 'scripts/test-k8s.sh'
 permissions:
   contents: read
+  actions: read
 jobs:
   measure:
     runs-on: ubuntu-24.04
@@ -30,6 +36,29 @@ jobs:
       DUCKFLEET_KIND_CLUSTER: duckfleet-timing
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify the dbt experiment binary
+        if: inputs.study == 'dbt-transport'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.dbt_artifact_run }}
+          SOURCE_SHA: 5be86fd08a705309aa53e99bea060eb6d537bd8e
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          dir="$RUNNER_TEMP/dbt-timing-bin"
+          mkdir -p "$dir" artifacts/kind/client-timing
+          gh api "repos/athvin/dbt/actions/runs/$BUILD_RUN" | jq -ec --arg sha "$SOURCE_SHA" '
+            select(.head_repository.full_name == "athvin/dbt" and .head_sha == $sha and
+                   .path == ".github/workflows/duckfleet-release.yml" and .event == "workflow_dispatch") |
+            {head_sha, html_url, event, path}' > artifacts/kind/client-timing/dbt-build.json
+          gh run download "$BUILD_RUN" --repo athvin/dbt --name dbt-linux-x86_64 --dir "$dir"
+          cd "$dir"
+          sha256sum --check dbt-linux-x86_64.tar.gz.sha256
+          tar -xOzf dbt-linux-x86_64.tar.gz dbt > dbt
+          chmod 755 dbt
+          ./dbt --version
       - run: bash scripts/ci/install-rust.sh
       - run: bash scripts/ci/install-infra-tools.sh
       - run: bash scripts/ci/install-kind.sh
@@ -37,15 +66,20 @@ jobs:
         env:
           DUCKFLEET_K8S_PART: setup
           DUCKFLEET_KEEP_CLUSTER: 'true'
-      - name: Measure the direct Arrow client
+      - name: Measure the selected client
         env:
           TIMING_STUDY: ${{ inputs.study || 'matrix' }}
           LOOKUP_INTERVAL_MS: ${{ inputs.lookup_interval_ms || '4000' }}
         run: |
           mkdir -p artifacts/kind/client-timing
+          client_mount=()
+          if [[ "$TIMING_STUDY" == dbt-transport ]]; then
+            client_mount=(-e HOME=/tmp -v "$RUNNER_TEMP/dbt-timing-bin/dbt:/usr/local/bin/dbt:ro")
+          fi
           bash scripts/ci/kind-with-gateway.sh "kind-$DUCKFLEET_KIND_CLUSTER" duckfleet-dev "$RUNNER_TEMP" \
             docker run --rm --network host --user "$(id -u):$(id -g)" \
               -e DUCKFLEET_URL -e DUCKFLEET_TOKEN -e UV_CACHE_DIR=/tmp/uv-cache \
+              "${client_mount[@]}" \
               -v "$PWD/docs/client-timing:/trial:ro" -v "$PWD/artifacts/kind/client-timing:/evidence" \
               ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
               uv run --quiet --no-project --with pyarrow==25.0.1 /trial/kind_matrix.py /evidence \
