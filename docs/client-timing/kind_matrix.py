@@ -69,7 +69,7 @@ def matched_lookups(directory, analyst, interval_ms):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--study", choices=("matrix", "matched-lookups"), default="matrix")
+    parser.add_argument("--study", choices=("matrix", "matched-lookups", "dbt-transport"), default="matrix")
     parser.add_argument("--lookup-interval-ms", type=int, default=4000)
     options = parser.parse_args()
     if options.study == "matched-lookups" and options.lookup_interval_ms <= 0:
@@ -84,7 +84,7 @@ def main():
         try:
             shape = {"cpu": 1, "memory_bytes": 1073741824, "disk_bytes": 2147483648}
             grants = [{"mode": "persistent", "pool": "small", **shape}]
-            if options.study == "matrix":
+            if options.study in ("matrix", "dbt-transport"):
                 grants.append({"mode": "isolated", "pool": None, **shape})
             policy = {"roles": ["analyst"], "permissions": [], "disabled": False, "compute": grants}
             with operator.request("PUT", f"/v1/principals/{principal}/policy", policy) as response:
@@ -92,6 +92,9 @@ def main():
             operator.http.close()
             if options.study == "matrix":
                 measure(directory, credential["token"])
+            elif options.study == "dbt-transport":
+                import dbt_matrix
+                dbt_matrix.measure(directory, credential["token"])
             else:
                 matched_lookups(directory, credential["token"], options.lookup_interval_ms)
         finally:

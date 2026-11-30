@@ -101,3 +101,29 @@ Score each submission with
 Record both scores, the reviewer count, client and deployment. The proposed
 instrumented gate is at least nine correct diagnoses out of ten. This packet
 exercises the direct HTTP/Arrow client on the deployment where it is generated.
+
+### dbt transport timing
+
+Dispatch the **Disposable client timing** workflow with study `dbt-transport`.
+The workflow verifies a Linux dbt build from the pinned experimental fork
+revision, then uses an expiring analyst credential in the disposable cluster.
+If the default artifact expires, supply a new build run from that same revision.
+
+Each invocation runs two lookup and two aggregation models on each of the small
+persistent pool and isolated workers. Each model checks three single-row results
+in one session. The first read includes any lazy setup inside the macro call.
+The other two reuse the session. The two invocations use one and four dbt
+threads. The artifact records the dbt process wall time, summed model spans,
+summed in-worker execution time, and summed query intervals separately. Concurrent spans can overlap.
+
+Each request includes the parent process's monotonic stopwatch around dbt log
+markers, client-local cumulative times to headers, first body, first decoded
+batch and consumption, and the exact gateway request and session IDs. The
+reconciliation check compares the stopwatch with query time plus any session
+open inside the bracket and any synchronous close of the previous session on
+the same handoff. The per-model open time is counted once. The incoming model
+ID ties each handoff to the worker that incurred it. Times from
+dbt's log events help locate gaps before and after the transport operations.
+The execute envelope, worker dispatch and first HTTP open attempt are recorded
+separately. The isolated pod request and dbt first open attempt use different process
+clocks on the same Kind host.
