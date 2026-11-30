@@ -16,6 +16,11 @@ const SOURCE: &str = "SELECT i AS event_id,
     CASE (hash(i*13)%4+4)%4 WHEN 0 THEN 'web' WHEN 1 THEN 'mobile' WHEN 2 THEN 'store' ELSE 'partner' END AS channel
     FROM range(30000000) t(i)";
 
+const POD_HISTORY: &str = "SELECT model_id, pod_name, requested_at, started_at, ready_at, ended_at,
+    requested_cpu, requested_memory_bytes, requested_disk_bytes, session_id, state,
+    instance_type, node_newly_added FROM duckfleet_system.compute_history
+    WHERE requested_at >= $1 AND requested_at < $2 AND invocation_id=$3
+    AND started_at IS NOT NULL ORDER BY model_id";
 const STATEMENT_TIMES: &str = "SELECT model_id, session_id, COUNT(*) AS statements,
            MAX(session_capacity_wait_ms) AS capacity_ms, MAX(session_pod_startup_ms) AS startup_ms,
            MAX(session_pod_ready_wait_ms) AS pod_wait_ms, SUM(engine_elapsed_ms) AS engine_ms,
@@ -154,7 +159,7 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     };
     let deadline = Instant::now() + Duration::from_secs(150);
     let (history, usage) = loop {
-        let history=query("SELECT model_id,pod_name,requested_at,started_at,ready_at,ended_at,requested_cpu,requested_memory_bytes,requested_disk_bytes,session_id,state FROM duckfleet_system.compute_history WHERE requested_at >= $1 AND requested_at < $2 AND invocation_id=$3 AND started_at IS NOT NULL ORDER BY model_id").await?;
+        let history = query(POD_HISTORY).await?;
         let usage=query("SELECT model_id,worker_id,quantity,unit,resource_units,amount_micro_usd,rate_micro_usd_per_unit_hour,rate_card_version FROM duckfleet_system.usage WHERE observed_at >= $1 AND observed_at < $2 AND invocation_id=$3 AND meter_name='isolated_reserved' ORDER BY model_id").await?;
         if history.len() == MODEL_COUNT
             && usage.len() == MODEL_COUNT
@@ -291,6 +296,7 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
         ensure!(
             statements[0] == row[0]
                 && count > 0
+                && statements[8] == row[12]
                 && (pod_wait - wait).abs() <= 1
                 && (capacity + startup - pod_wait).abs() <= 1,
             "statement and pod observations disagree for {model}"
@@ -340,7 +346,7 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
             "delta_ms":quantity-reserved, "amount_micro_usd":meter[5],
             "rate_micro_usd_per_unit_hour":meter[6], "rate_card_version":meter[7],
             "statements":count, "history_capacity_wait_ms":capacity, "history_startup_ms":startup,
-            "history_pod_wait_ms":pod_wait, "history_node_newly_added":statements[8],
+            "history_pod_wait_ms":pod_wait, "history_node_newly_added":row[12], "instance_type":row[11],
             "history_engine_ms":engine, "history_lifecycle_ms":lifecycle,
             "residual_after_engine_ms":wall_ms-pod_wait-engine,
             "residual_after_lifecycle_ms":wall_ms-pod_wait-lifecycle
@@ -355,7 +361,7 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MODEL_VERDICTS, STATEMENT_KINDS, STATEMENT_TIMES, WORKLOAD_USAGE};
+    use super::{MODEL_VERDICTS, POD_HISTORY, STATEMENT_KINDS, STATEMENT_TIMES, WORKLOAD_USAGE};
     use serde_json::json;
 
     #[test]
@@ -366,6 +372,7 @@ mod tests {
             json!("64af8948-a6ec-4560-a610-289a3b5bd87b"),
         ];
         for sql in [
+            POD_HISTORY,
             STATEMENT_TIMES,
             MODEL_VERDICTS,
             STATEMENT_KINDS,
