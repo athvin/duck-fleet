@@ -189,12 +189,6 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
             "pod observations changed within session {session}"
         );
     }
-    let integer = |value: &Value| -> Result<i64> {
-        Ok(value
-            .as_str()
-            .context("expected a system SQL integer")?
-            .parse()?)
-    };
     let timings: BTreeMap<_, _> = entries
         .iter()
         .filter_map(|e| Some((e["unique_id"].as_str()?, e)))
@@ -362,6 +356,13 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
     Ok(())
 }
 
+fn integer(value: &Value) -> Result<i64> {
+    Ok(value
+        .as_str()
+        .context("expected a system SQL integer")?
+        .parse()?)
+}
+
 async fn system_rows(client: &Client, statement: &str, parameters: &Value) -> Result<Vec<Value>> {
     let value = request_json(
         client,
@@ -410,7 +411,7 @@ async fn above_ceiling_control(
     ensure!(
         row[0] == "failed"
             && row[1] == "not_placeable"
-            && row[2] == cpu.to_string()
+            && integer(&row[2])? == i64::from(cpu)
             && row[3].is_null()
             && row[4].is_null()
             && !row[5].is_null()
