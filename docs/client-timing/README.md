@@ -127,3 +127,34 @@ dbt's log events help locate gaps before and after the transport operations.
 The execute envelope, worker dispatch and first HTTP open attempt are recorded
 separately. The isolated pod request and dbt first open attempt use different process
 clocks on the same Kind host.
+
+### Short reads inside dbt models
+
+Run `dbt_short_reads.py OUTPUT_DIRECTORY` with the experimental dbt binary
+on `PATH` and an analyst's `DUCKFLEET_URL` and `DUCKFLEET_TOKEN`. Use a
+disposable gateway with one persistent small worker, a writable trial schema
+and visibility into the analyst's own history. The script creates a unique
+schema per invocation and removes it after the checks. The output directory
+must be new. To regenerate the summary from eight saved invocations, pass
+`--summarize-only`.
+
+Each of four paired blocks runs one and four dbt threads in alternating order.
+Fourteen models execute a lookup. Fourteen other models sum a repeating integer
+sequence over 40 million rows. Each model checks three results on its own
+session. The first call can close the preceding session on a reused dbt thread
+and open the new one. The two later calls reuse the model's session.
+
+| Native gateway, caller median / p95 in ms | First read (56) | Later read (112) |
+| --- | ---: | ---: |
+| One thread, lookup | 367 / 398 | 40 / 49 |
+| Four threads, lookup | 388 / 655 | 92 / 235 |
+| One thread, aggregate | 423 / 563 | 95 / 127 |
+| Four threads, aggregate | 624 / 856 | 282 / 425 |
+
+All 672 requests on one worker generation reconciled to the independent
+stopwatch. On one thread the median close before a fresh lookup was 282 ms.
+At four threads the median queue time for a reused lookup rose from 6 to 58 ms.
+The median full invocation took 16.85 s at one thread and 8.99 s at four.
+The timed dbt processes occupied 1.13 and 0.60 minutes on the local host across
+their four invocations. These are observation windows on a shared development
+machine. The comparison preserves separate model transactions. [Per-block results](dbt-short-read-native.json)
