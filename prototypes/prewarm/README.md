@@ -117,3 +117,28 @@ The workflow downloads the pinned fork revision from an artifact-only run of
 `duckfleet-release.yml`. If the artifact expires, supply another build of that
 revision. When upgrading the diagnostic, update the build and source pins
 together. The workflow verifies the source and archive checksum before use.
+
+### Replay a completed capture
+
+Download the `kind-dbt-dispatch-observations` artifact to a directory and run
+both node-ID tie orders against the same actual dispatches.
+
+```sh
+python3 prototypes/prewarm/measured_trace.py capture > trace.json
+python3 prototypes/prewarm/replay.py trace.json > policies.jsonl
+python3 prototypes/prewarm/measured_trace.py capture --reverse > reverse.json
+python3 prototypes/prewarm/replay.py reverse.json > reverse-policies.jsonl
+```
+
+The frozen evaluation uses two speculative CPUs and a 90-second lease. Each
+held-out build has one earlier training build of the same workload, graph,
+thread count and known capacity. The forecast assumes node-ID order when
+several tasks can run. Reversing the order shows sensitivity to that
+assumption. Eligibility uses declared resources and the node readiness check
+performed before the trial. Actual pod lifetimes score the held-out policies.
+
+The residual is estimated time waiting for worker startup on the recorded
+dispatch schedule. Each isolated start event also includes the observed time
+from dbt dispatch to the gateway's pod request in milliseconds. Adding that
+interval to observed requested-to-ready time yields actual dispatch-to-ready
+latency. Forecasts about build duration or paid host time require a live trial.
