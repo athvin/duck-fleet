@@ -1,6 +1,12 @@
 name: Disposable client timing
 on:
   workflow_dispatch:
+    inputs:
+      study:
+        description: Timing comparison to run on the disposable cluster
+        type: choice
+        options: [matrix, matched-lookups]
+        default: matrix
   pull_request:
     paths:
       - '.github/workflows/client-timing.yml'
@@ -27,6 +33,8 @@ jobs:
           DUCKFLEET_K8S_PART: setup
           DUCKFLEET_KEEP_CLUSTER: 'true'
       - name: Measure the direct Arrow client
+        env:
+          TIMING_STUDY: ${{ inputs.study || 'matrix' }}
         run: |
           mkdir -p artifacts/kind/client-timing
           bash scripts/ci/kind-with-gateway.sh "kind-$DUCKFLEET_KIND_CLUSTER" duckfleet-dev "$RUNNER_TEMP" \
@@ -34,7 +42,7 @@ jobs:
               -e DUCKFLEET_URL -e DUCKFLEET_TOKEN -e UV_CACHE_DIR=/tmp/uv-cache \
               -v "$PWD/docs/client-timing:/trial:ro" -v "$PWD/artifacts/kind/client-timing:/evidence" \
               ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
-              uv run --quiet --no-project --with pyarrow==25.0.1 /trial/kind_matrix.py /evidence
+              uv run --quiet --no-project --with pyarrow==25.0.1 /trial/kind_matrix.py /evidence --study "$TIMING_STUDY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

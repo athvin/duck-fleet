@@ -18,38 +18,61 @@ COMPUTE = {
 }
 
 
-def measure(directory, analyst):
+def measure_run(path, analyst, mode, workload, sessions, callers, requests, interval_ms=0):
     direct = Path(__file__).with_name("direct.py")
+    subprocess.run(
+        [sys.executable, str(direct), "--requests", str(requests), "--callers", str(callers),
+         "--workload", workload, "--sessions", sessions, "--compute", json.dumps(COMPUTE[mode]),
+         "--interval-ms", str(interval_ms), "--trace", "--output", str(path)],
+        env={**os.environ, "DUCKFLEET_TOKEN": analyst}, check=True,
+    )
+    run = json.loads(path.read_text())
+    workers = [row.get("worker_id") for row in run["requests"]]
+    if len(workers) != callers * requests or any(
+        not worker or worker.startswith("duckfleet-session-") != (mode == "isolated") for worker in workers
+    ):
+        raise ValueError(f"{path.stem}: query history did not confirm the requested placement")
+    return run
+
+
+def measure(directory, analyst):
     summary = []
     for mode, workload, sessions, callers in itertools.product(
         COMPUTE, ("lookup", "aggregate"), ("fresh", "reused"), (1, 2)
     ):
-        stem = f"{mode}-{workload}-{sessions}-{callers}"
-        path = directory / f"{stem}.json"
-        subprocess.run(
-            [sys.executable, str(direct), "--requests", "3", "--callers", str(callers),
-             "--workload", workload, "--sessions", sessions, "--compute", json.dumps(COMPUTE[mode]),
-             "--trace", "--output", str(path)],
-            env={**os.environ, "DUCKFLEET_TOKEN": analyst}, check=True,
-        )
-        run = json.loads(path.read_text())
-        rows = run["requests"]
-        workers = [row.get("worker_id") for row in rows]
-        if any(not worker or worker.startswith("duckfleet-session-") != (mode == "isolated")
-               for worker in workers):
-            raise ValueError(f"{stem}: query history did not confirm the requested placement")
-        report = summarize([run])
+        path = directory / f"{mode}-{workload}-{sessions}-{callers}.json"
+        run = measure_run(path, analyst, mode, workload, sessions, callers, 3)
         summary.append({"mode": mode, "workload": workload, "sessions": sessions, "callers": callers,
-                        "all_requests": report,
+                        "all_requests": summarize([run]),
                         "after_open": summarize([run], reused_only=True) if sessions == "reused" else None})
         (directory / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+
+
+def matched_lookups(directory, analyst):
+    # Balance which arm runs first. The caller follows the same arrival schedule in both arms.
+    runs = {"fresh": [], "reused": []}
+    measure_run(directory / "warm-up.json", analyst, "persistent", "lookup", "reused", 1, 4)
+    worker_ids = set()
+    for block, order in enumerate((('fresh', 'reused'), ('reused', 'fresh'),
+                                   ('reused', 'fresh'), ('fresh', 'reused'))):
+        for sessions in order:
+            path = directory / f"block-{block}-{sessions}.json"
+            run = measure_run(path, analyst, "persistent", "lookup", sessions, 1, 16, 4000)
+            worker_ids.update(row["worker_id"] for row in run["requests"])
+            if len(worker_ids) != 1:
+                raise ValueError("matched lookup blocks must use the same persistent worker")
+            runs[sessions].append(run)
+    summary = {arm: summarize(blocks) for arm, blocks in runs.items()}
+    (directory / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--study", choices=("matrix", "matched-lookups"), default="matrix")
+    options = parser.parse_args()
     principal = "timing-kind-" + uuid.uuid4().hex[:12]
-    directory = parser.parse_args().directory / principal
+    directory = options.directory / principal
     directory.mkdir(parents=True, exist_ok=False)
     operator = Gateway(os.environ["DUCKFLEET_URL"], os.environ.pop("DUCKFLEET_TOKEN"))
     try:
@@ -57,13 +80,15 @@ def main():
             credential = json.load(response)
         try:
             shape = {"cpu": 1, "memory_bytes": 1073741824, "disk_bytes": 2147483648}
-            policy = {"roles": ["analyst"], "permissions": [], "disabled": False,
-                      "compute": [{"mode": "persistent", "pool": "small", **shape},
-                                  {"mode": "isolated", "pool": None, **shape}]}
+            grants = [{"mode": "persistent", "pool": "small", **shape}]
+            if options.study == "matrix":
+                grants.append({"mode": "isolated", "pool": None, **shape})
+            policy = {"roles": ["analyst"], "permissions": [], "disabled": False, "compute": grants}
             with operator.request("PUT", f"/v1/principals/{principal}/policy", policy) as response:
                 response.read()
             operator.http.close()
-            measure(directory, credential["token"])
+            trial = measure if options.study == "matrix" else matched_lookups
+            trial(directory, credential["token"])
         finally:
             with operator.request("DELETE", "/v1/credentials/" + credential["credential_id"]) as response:
                 response.read()
