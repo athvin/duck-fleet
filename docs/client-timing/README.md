@@ -47,6 +47,15 @@ The setup and consumption controls each used 15 fresh-session lookups with an in
 
 Kubernetes, dbt and blinded reviewer scores are still outstanding for the cross-client experiment.
 
+The **Disposable client timing** workflow runs a direct-client trial in a
+disposable Kind cluster. It measures lookups and aggregations on
+persistent and isolated workers, with one and two callers opening fresh or
+reused sessions. Each caller makes three checked requests per combination.
+The workflow artifact contains the raw request records and
+`summary.json` under the run's directory, including the reused-session measurements after
+the opening request. The client connects through the runner's loopback
+port-forward, so these times include that forwarding path.
+
 ## Blinded diagnosis
 
 On a disposable single-worker small pool, run
