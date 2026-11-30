@@ -39,6 +39,11 @@ const MODEL_VERDICTS: &str =
 const STATEMENT_KINDS: &str = "SELECT model_id, statement_type, is_housekeeping, COUNT(*) AS statements
     FROM duckfleet_system.query_history WHERE accepted_at >= $1 AND accepted_at < $2 AND invocation_id=$3
     AND selected_mode='isolated' GROUP BY model_id, statement_type, is_housekeeping ORDER BY model_id, statement_type";
+const NON_ISOLATED_STATEMENTS: &str = "SELECT request_id, session_id, model_id, worker_id,
+    selected_mode, statement_type, is_housekeeping, accepted_at, finished_at
+    FROM duckfleet_system.query_history WHERE accepted_at >= $1 AND accepted_at < $2
+    AND invocation_id=$3 AND (selected_mode <> 'isolated' OR selected_mode IS NULL)
+    ORDER BY accepted_at, request_id";
 const WORKLOAD_USAGE: &str = "SELECT meter_name, unit, COUNT(*) AS events, SUM(quantity) AS quantity_total,
     SUM(amount_micro_usd) AS amount_total FROM duckfleet_system.usage WHERE observed_at >= $1 AND observed_at < $2
     AND tags ->> 'fan_trial' = $3 AND tags ->> 'suite' = 'fan-accounting' GROUP BY meter_name, unit ORDER BY meter_name, unit";
@@ -366,9 +371,23 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
             "residual_after_lifecycle_ms":wall_ms-pod_wait-lifecycle
         }));
     }
+    // A metadata session may serve several models. Keep its timeline once at
+    // invocation scope so overlaps can be checked without charging every model.
+    let non_isolated: Vec<_> = query(NON_ISOLATED_STATEMENTS)
+        .await?
+        .iter()
+        .map(|row| {
+            json!({
+                "request_id":row[0], "session_id":row[1], "model_id":row[2],
+                "worker_id":row[3], "selected_mode":row[4], "statement_type":row[5],
+                "is_housekeeping":row[6], "accepted_at":row[7], "finished_at":row[8],
+            })
+        })
+        .collect();
     println!(
         "FAN_ACCOUNTING {}",
-        json!({"invocation_id":inv,"models":evidence,"usage_by_workload_tag":{"suite":"fan-accounting","fan_trial":schema,"meters":workload},"refusal_control":control,"unstarted_attempts_by_state_and_reason":unstarted,"result_mismatches":0,"caller_ms":caller_ms})
+        json!({"invocation_id":inv,"models":evidence,"non_isolated_statements":non_isolated,
+            "usage_by_workload_tag":{"suite":"fan-accounting","fan_trial":schema,"meters":workload},"refusal_control":control,"unstarted_attempts_by_state_and_reason":unstarted,"result_mismatches":0,"caller_ms":caller_ms})
     );
     Ok(())
 }
@@ -449,8 +468,8 @@ async fn above_ceiling_control(
 #[cfg(test)]
 mod tests {
     use super::{
-        MODEL_VERDICTS, POD_HISTORY, REFUSAL_HISTORY, REFUSAL_USAGE, STATEMENT_KINDS,
-        STATEMENT_TIMES, WORKLOAD_USAGE,
+        MODEL_VERDICTS, NON_ISOLATED_STATEMENTS, POD_HISTORY, REFUSAL_HISTORY, REFUSAL_USAGE,
+        STATEMENT_KINDS, STATEMENT_TIMES, WORKLOAD_USAGE,
     };
     use serde_json::json;
 
@@ -466,6 +485,7 @@ mod tests {
             STATEMENT_TIMES,
             MODEL_VERDICTS,
             STATEMENT_KINDS,
+            NON_ISOLATED_STATEMENTS,
             WORKLOAD_USAGE,
             REFUSAL_HISTORY,
             REFUSAL_USAGE,
