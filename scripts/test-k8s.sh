@@ -219,6 +219,8 @@ scale_stage() {
     # Both dbt and its package verification run in the released Linux image.
     # Only the hosted runner uses Docker host networking for this loopback port.
     bash scripts/ci/kind-package-tests.sh "$CONTEXT" "$NS" "$work"
+    "${KUBE[@]}" wait --for=delete pod -l duckfleet-compute=isolated --timeout=180s
+    echo 'PASS: all isolated package workers were released' | tee -a artifacts/kind/dbt-package-placement.log
   fi
 }
 if [[ "$part" == scale ]]; then
