@@ -140,6 +140,7 @@ jobs:
           observe_gate /repo/prototypes/prewarm/dbt_blocked.py /evidence
           observe_gate /repo/prototypes/prewarm/dbt_handoff.py /evidence
           observe_gate /repo/prototypes/prewarm/dbt_partial.py /evidence
+          observe_gate /repo/prototypes/prewarm/priority_transactions.py /evidence
           revision=$(git rev-parse HEAD)
           "${kube[@]}" get pods -o json | jq -ec --arg revision "$revision" '
             {revision:$revision,observed_at:(now|todate),standing_images:
@@ -147,7 +148,6 @@ jobs:
             | select(.standing_images | any(.imageID|length>0))' > artifacts/kind/handoff/pilot-smoke-images.json
           observe_gate /repo/prototypes/prewarm/pilot_gate_checks.py
           PGOPTIONS='-c search_path=pilot_trial,pg_catalog' observe_gate /repo/prototypes/prewarm/pilot_smoke.py /evidence
-          observe_gate /repo/prototypes/prewarm/priority_transactions.py /evidence
       - name: Run the registered matched blocks
         if: ${{ inputs.registered_pairs }}
         env:
@@ -157,7 +157,11 @@ jobs:
         run: bash scripts/ci/kind-prewarm-pairs.sh
       - name: Summarize observed and missing pilot arms
         if: ${{ always() && inputs.registered_pairs && hashFiles('artifacts/kind/paired/frozen-pilot.json') != '' }}
-        run: python3 prototypes/prewarm/pilot_report.py artifacts/kind/paired
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache \
+            -v "$PWD/prototypes/prewarm:/trial:ro" -v "$PWD/artifacts/kind/paired:/evidence" \
+            ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
+            uv run --offline --no-project /trial/pilot_report.py /evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

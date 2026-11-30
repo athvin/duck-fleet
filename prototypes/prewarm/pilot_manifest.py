@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import subprocess
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -15,22 +14,7 @@ TRAINING_SHA = "08b066fabd023939cc45351768d9f3b88d8d1c3ada8cf81ca76e96aeabf6e90e
 DBT_SHA = "692670f2167ee7fd2e9d1a537de6a728e4329442"
 
 
-def output(*args):
-    return subprocess.check_output(args, text=True).strip()
-
-
-def images():
-    return {
-        image: output("docker", "image", "inspect", "--format", "{{.Id}}", image)
-        for image in (
-            "duckfleet-worker:local",
-            "duckfleet-dbt:local",
-            "duckfleet-s3:local",
-        )
-    }
-
-
-def freeze(directory, dbt):
+def freeze(directory, dbt, host):
     run = os.environ["GITHUB_RUN_ID"]
     attempt = os.environ["GITHUB_RUN_ATTEMPT"]
     source = (
@@ -54,17 +38,17 @@ def freeze(directory, dbt):
         }
     with dbt.open("rb") as binary:
         binary_sha = hashlib.file_digest(binary, "sha256").hexdigest()
-    pins = images()
+    pins = host["images"]
     if any(len(d) != 71 or not d.startswith("sha256:") for d in pins.values()):
         raise ValueError("missing image identity")
     manifest = {
         "run": run,
         "attempt": attempt,
-        "candidate": output("git", "rev-parse", "HEAD"),
-        "server_tree": output("git", "rev-parse", "HEAD:server"),
+        "candidate": host["candidate"],
+        "server_tree": host["server_tree"],
         "dbt_revision": DBT_SHA,
         "dbt_binary_sha256": binary_sha,
-        "kind_version": output("kind", "version"),
+        "kind_version": host["kind_version"],
         "training_sha256": TRAINING_SHA,
         "images": pins,
         "workloads": workloads,
@@ -105,11 +89,5 @@ def freeze(directory, dbt):
 
 
 if __name__ == "__main__":
-    target = Path(sys.argv[2])
-    if sys.argv[1] == "freeze":
-        print(freeze(target, Path(sys.argv[3])))
-    elif sys.argv[1] == "verify":
-        if images() != json.loads((target / "frozen-pilot.json").read_text())["images"]:
-            raise ValueError("worker, dbt or store image changed between arms")
-    else:
-        raise ValueError("expected freeze or verify")
+    directory, dbt, source = map(Path, sys.argv[1:])
+    print(freeze(directory, dbt, json.loads(source.read_text())))
