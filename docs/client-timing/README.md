@@ -1,0 +1,48 @@
+# Measure DuckFleet request latency
+
+Use `direct.py` with a DuckFleet analyst token and an HTTP or HTTPS endpoint. The probe verifies the Arrow result of a parameterized lookup or an aggregation. Each request carries a UUID that also identifies its server history row. The local stopwatch starts before session setup and stops after it verifies the end of the Arrow stream. Session close and the subsequent history reads have separate accounting.
+
+The client needs Python and PyArrow. The recorded run used PyArrow 25.0.1. From the repository root, with `DUCKFLEET_URL` and `DUCKFLEET_TOKEN` set, run
+
+```sh
+python3 docs/client-timing/direct.py --sessions reused --requests 50 --callers 4 --workload lookup --trace --output run.json
+python3 docs/client-timing/report.py --reused-only run.json
+```
+
+Use `--sessions fresh` to open a session per request and `--workload aggregate` for the 10-million-integer sum. `--compute '{"mode":"persistent","pool":"small"}'` selects a named pool. A permitted isolated compute request can use the same option. To measure the overhead of client timestamps, run matched traced and untraced arms with `--history` on both. This retrieves the server detail after the workload in both arms. Alternate the arm order between runs. Pass multiple JSON files from the same scenario to the reporter to pool their individual observations.
+
+## Read a report
+
+The four non-overlapping client intervals cover setup, submission until the first payload byte, the first byte until the first usable Arrow record batch, and consumption through the end of the stream. A reused session has zero opening cost. The reported phase medians and p95s are computed separately so their sums can differ from wall-time percentiles. Client durations use a monotonic clock. Server durations use pairs of timestamps from the server.
+
+The submission interval includes the server queue, preparation and execution. The server spans and engine profile help explain it and must be kept separate from the four client intervals. The difference between first-byte latency and the recorded server span includes network and unobserved handoff time. Overlapping server execution and delivery can produce a negative difference. The raw rows retain that value. Across concurrent callers, aggregate request work can exceed wall time.
+
+A report retains partial requests and their last observed client phase. Missing server timestamps are counted separately from client errors. A canceled or disconnected HTTP request can have a different terminal server outcome. Use the shared request ID to examine both observations.
+
+## Single-host measurements
+
+These measurements used a native DuckFleet gateway and persistent small worker at revision `20de8cf`, PostgreSQL and a local DuckLake catalog on an eight-core Apple M2. The client used loopback. Four paired blocks alternated ordering, using 20 requests per caller in a reused session. The table excludes the opening request of each session for the warm comparisons. The host was also running a separate ingest benchmark.
+
+| Warm lookup | Requests per arm | Baseline p50 / p95 | Traced p50 / p95 |
+| --- | ---: | ---: | ---: |
+| One caller | 76 | 16.38 / 17.34 ms | 16.30 / 18.03 ms |
+| Four callers | 304 | 39.17 / 43.08 ms | 39.26 / 52.53 ms |
+
+All 380 traced warm lookups had complete client and server observations and reconciled within the experiment tolerance. In the four-caller traced runs the pooled selected request work was 12.57 s over 4.54 s of run wall time, including the extra opening requests and closes. The 9.45 ms increase in four-caller p95 exceeded the 5 ms investigation threshold. In all four traced blocks, the request at the client p95 spent 25–42 ms in the server queue. The original untraced arm collected client elapsed time only.
+
+A second run collected server history in both arms after each block. Across 1,120 warm reads per arm at four callers, client p95 was 147.64 ms for baseline and 530.86 ms for tracing. Server p95 was 131.73 ms and 499.32 ms respectively. Since the two arms ran at different times and the server spans moved with the client measurements, we repeated the comparison in shared time windows.
+
+In each of eight shared windows, two callers collected phase timestamps and two collected baseline times. Their assignments reversed in the next window. Each arm contributed 560 warm reads. The host also had compiler processes consuming CPU. Client p95 was 800.81 ms for baseline and 805.13 ms for tracing. The 4.32 ms difference was below the predefined investigation threshold. Median client time was 600.97 ms and 600.58 ms respectively. All 560 traced rows reconciled. These measurements isolate the comparison on this loaded host. They leave deployment-wide overhead open.
+
+Run `python3 docs/client-timing/overhead.py --output paired` for the shared-window comparison, then pass `paired/*-baseline.json` and `paired/*-traced.json` to separate invocations of `report.py --reused-only`. Both arms share the same run wall time. [Full per-phase measurements](single-host.json)
+
+| Separate traced workload | Callers | Requests | Client p95 |
+| --- | ---: | ---: | ---: |
+| Fresh-session lookup | 1 | 25 | 37.98 ms |
+| Fresh-session lookup | 4 | 100 | 84.68 ms |
+| Reused-session aggregation, including first request | 1 | 25 | 27.02 ms |
+| Reused-session aggregation, including first requests | 4 | 100 | 103.58 ms |
+
+The setup and consumption controls each used 15 fresh-session lookups with an injected 150 ms pause. Setup p95 was 177.67 ms for the setup control. Consumption p95 was 155.07 ms for the consumption control. Use `--setup-delay-ms 150` or `--consume-delay-ms 150` with `--trace` to repeat them. A separate read held the worker until another request reached the engine queue. Releasing the holder allowed the submitted read to finish with 564.13 ms of recorded queue time. Canceling a queued read returned a partial client report and a canceled server outcome. Closing the client socket while a second read was queued returned a partial client report and a refused server outcome. Both clients last observed submission. Run `python3 docs/client-timing/queue_cases.py --output cases.jsonl` on a disposable single-worker small pool to repeat the three cases.
+
+Kubernetes, dbt and blinded reviewer scores are still outstanding for the cross-client experiment.
