@@ -1,0 +1,48 @@
+name: Disposable isolated session handoff
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/prewarm-session-handoff.yml'
+      - 'prototypes/prewarm/session_handoff.py'
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      DUCKFLEET_KIND_CLUSTER: duckfleet-handoff
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci/install-rust.sh
+      - run: bash scripts/ci/install-infra-tools.sh
+      - run: bash scripts/ci/install-kind.sh
+      - run: make test-k8s
+        env:
+          DUCKFLEET_K8S_PART: setup
+          DUCKFLEET_KEEP_CLUSTER: 'true'
+      - name: Observe late parent commits and ambiguous write responses
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/kind/handoff
+          bash scripts/ci/kind-with-gateway.sh "kind-$DUCKFLEET_KIND_CLUSTER" duckfleet-dev "$RUNNER_TEMP" \
+            docker run --rm --network host --user "$(id -u):$(id -g)" \
+              -e DUCKFLEET_URL -e DUCKFLEET_TOKEN -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache \
+              -v "$PWD/prototypes/prewarm:/repo/prototypes/prewarm:ro" \
+              -v "$PWD/docs/client-timing:/repo/docs/client-timing:ro" \
+              -v "$PWD/artifacts/kind/handoff:/evidence" \
+              ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
+              uv run --quiet --no-project --with pyarrow==25.0.1 /repo/prototypes/prewarm/session_handoff.py /evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: isolated-session-handoff
+          path: artifacts/kind/handoff/*.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove the disposable cluster
+        if: always()
+        run: kind delete cluster --name "$DUCKFLEET_KIND_CLUSTER"
