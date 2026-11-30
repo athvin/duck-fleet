@@ -32,6 +32,20 @@ replica count must stay zero. With simultaneous authorized callers one worker
 starts, each successful caller gets its own session, and each accepted
 statement has one durable result.
 
+The main Kind job runs the same two callers against the interactive pool
+twice. It first waits for a ready worker with a one-worker floor. It then
+enables idle suspension and waits for the pool to scale to zero. Each caller
+opens a session, immediately submits its query and checks the result. The
+`duckfleet-pool-floor.log` and `duckfleet-pool-wake.log` artifacts contain
+`POOL_TRIAL_STARTED` with the planned caller count and `POOL_FIRST_RESULTS`
+with each checksum outcome and each successful caller's elapsed milliseconds,
+session, request and worker ID. The pair elapsed time measures how long both
+callers took. A failed job can leave a start record without results.
+
+These short-idle observations use a shared Kind node. The overnight cohort
+requires an eight-hour idle interval and provider observations through
+scale-down for the host-cost comparison.
+
 ## Enabling idle suspension in the development trial
 
 The chart accepts `autoscaling.<pool>.min_workers: 0` for a named persistent

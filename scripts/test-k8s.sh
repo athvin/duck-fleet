@@ -190,8 +190,11 @@ harness() { # harness <job-name> <command> [timeout] [extra kind-harness-job arg
       --artifacts-claim duckfleet-harness-artifacts "$@" \
     > "$work/$name.yaml"
   "${KUBE[@]}" apply -f "$work/$name.yaml"
-  bash scripts/ops.sh kind-await-job --context "$CONTEXT" --namespace "$NS" \
-    --job "$name" --timeout "$timeout"
+  if ! bash scripts/ops.sh kind-await-job --context "$CONTEXT" --namespace "$NS" \
+    --job "$name" --timeout "$timeout"; then
+    "${KUBE[@]}" logs "job/$name" -c dbt > "artifacts/kind/$name.log" || true
+    return 1
+  fi
   "${KUBE[@]}" logs "job/$name" -c dbt > "artifacts/kind/$name.log"
   # Completed test pods still consume count/pods quota. Preserve their logs and
   # shared PVC artifacts, then remove this exact successful fixture before the
@@ -573,6 +576,9 @@ for _ in $(seq 1 180); do
 done
 [[ "$scaled_down" == true ]] || { echo 'autoscaling did not drain the idle standby worker' >&2; exit 1; }
 harness duckfleet-autoscaling-idle 'duckfleet-server --autoscaling-idle' 300
+# Compare the same two callers while the policy retains one ready worker.
+"${KUBE[@]}" wait deployment/worker-pool-interactive-0 --for=jsonpath='{.status.readyReplicas}'=1 --timeout=180s
+harness duckfleet-pool-floor 'duckfleet-server --pool-floor' 300
 # Start with one warm worker and observe the controller drain the last replica.
 sed 's/"min_workers":1/"min_workers":0/' "$work/release-autoscaling.yaml" > "$work/release-sleep.yaml"
 grep -q '"min_workers":0' "$work/release-sleep.yaml"
