@@ -4,8 +4,10 @@ from contextlib import ExitStack
 from datetime import datetime
 import os
 import time
+import uuid
 
 from gateway_probe import Gateway, READERS, control, object_paths, query, request, session, traffic, wait_for_counts
+from queue_cases import wait_state
 
 
 OLD = (800000, 399850660889)
@@ -60,6 +62,19 @@ def compare_arm(operator, reader, writer, schema, block, policy, report):
     return f'{schema}.{tables["sales"]}', labels['sales']
 
 
+def hold_for_placement(client, sid, qid):
+    # The worker-status harness uses the same streaming aggregate. Bound its
+    # execution even if the observer exits before its explicit cancellation.
+    body = {'request_id': qid, 'sql': 'select sum(range % 7) from range(1000000000000)',
+            'timeout_seconds': 20}
+    try:
+        with client.request('POST', f'/v1/sessions/{sid}/queries', body) as response:
+            response.read()
+    except RuntimeError:
+        # The observer verifies this exact request's terminal status after cancellation.
+        pass
+
+
 def busy_and_restart(operator, reader, reader_token, table, label):
     a, b = READERS
     busy = Gateway(os.environ['DUCKFLEET_READERS_URL'], reader_token)
@@ -70,25 +85,29 @@ def busy_and_restart(operator, reader, reader_token, table, label):
                 wait_for_counts(operator, {a: 1, b: 0})
                 busy_sid = stack.enter_context(session(busy, 'small-reader', label))
             wait_for_counts(operator, {a: 0, b: 1})
+            busy_query = str(uuid.uuid4())
             with ThreadPoolExecutor(max_workers=1) as executor:
-                work = executor.submit(query, busy, busy_sid,
-                                       f'SELECT bit_xor(hash(t.id, r.i)) AS n FROM {table} AS t CROSS JOIN range(600) r(i)')
-                deadline = time.monotonic() + 30
-                while time.monotonic() < deadline:
-                    workers = request(operator, 'GET', '/v1/workers')['workers']
-                    if any(w.get('worker_id') == b and w.get('active_queries', 0) > 0 for w in workers):
-                        break
-                    if work.done():
-                        work.result()
-                        raise ValueError('busy query ended before active pressure was observed')
-                    time.sleep(.1)
-                else:
-                    raise ValueError('no active query was observed on the preferred reader')
-                with session(reader, 'small-reader', label) as other:
-                    _, bypass = aggregate(reader, other, table, NEW, a)
-                busy_query, result = work.result()
-                if len(result) != 1 or result[0]['n'] is None:
-                    raise ValueError('busy scan did not complete')
+                work = executor.submit(hold_for_placement, busy, busy_sid, busy_query)
+                try:
+                    wait_state(reader, busy_query, 'executing')
+                    deadline = time.monotonic() + 10
+                    while time.monotonic() < deadline:
+                        workers = request(operator, 'GET', '/v1/workers')['workers']
+                        if any(w.get('worker_id') == b and w.get('active_queries', 0) > 0 for w in workers):
+                            break
+                        if work.done():
+                            raise ValueError('holder ended before reader published active pressure')
+                        time.sleep(.1)
+                    else:
+                        raise ValueError('no active query was observed on the preferred reader')
+                    with session(reader, 'small-reader', label) as other:
+                        _, bypass = aggregate(reader, other, table, NEW, a)
+                finally:
+                    request(reader, 'POST', '/v1/requests/' + busy_query + '/cancel')
+                work.result()
+                final = wait_state(reader, busy_query, 'terminal')
+                if final['status'] != 'canceled':
+                    raise ValueError('holder ended before the fallback finished')
         # Record B as the last successful destination again before restarting it.
         with session(reader, 'small-reader'):
             wait_for_counts(operator, {a: 1, b: 0})
@@ -99,7 +118,7 @@ def busy_and_restart(operator, reader, reader_token, table, label):
         new = wait_for_counts(operator, {a: 0, b: 0}, old[b])
         with session(reader, 'small-reader', label) as sid:
             _, restarted = aggregate(reader, sid, table, NEW, a)
-        return {'busy_query': busy_query, 'busy_worker': b, 'when_busy': bypass,
+        return {'busy_query': busy_query, 'busy_worker': b, 'busy_terminal_status': final['status'], 'when_busy': bypass,
                 'before_restart': old, 'after_restart': new, 'after_restart_open': restarted}
     finally:
         busy.http.close()
