@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/prewarm-session-handoff.yml'
       - 'prototypes/prewarm/session_handoff.py'
+      - 'prototypes/prewarm/dispatch_gate.py'
 permissions:
   contents: read
 jobs:
@@ -36,6 +37,30 @@ jobs:
               -v "$PWD/artifacts/kind/handoff:/evidence" \
               ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
               uv run --quiet --no-project --with pyarrow==25.0.1 /repo/prototypes/prewarm/session_handoff.py /evidence
+      - name: Hold session dispatch after the real worker passes its health probe
+        run: |
+          set -euo pipefail
+          ctx="kind-$DUCKFLEET_KIND_CLUSTER"
+          kind get kubeconfig --name "$DUCKFLEET_KIND_CLUSTER" > "$RUNNER_TEMP/handoff-kubeconfig"
+          chmod 600 "$RUNNER_TEMP/handoff-kubeconfig"
+          kube=(kubectl --context "$ctx" --namespace duckfleet-dev)
+          "${kube[@]}" get configmap duckfleet-isolated-pod -o json |
+            jq -ec '.data["pod.json"] | fromjson | select((.spec.readinessGates // [] | length) == 0) |
+              .spec.readinessGates = [{conditionType: "trial.duckfleet.dev/Dispatched"}] |
+              {data: {"pod.json": tojson}}' > "$RUNNER_TEMP/gated-template-patch.json"
+          "${kube[@]}" patch configmap duckfleet-isolated-pod --type merge --patch-file "$RUNNER_TEMP/gated-template-patch.json"
+          "${kube[@]}" rollout restart deployment/server
+          "${kube[@]}" rollout status deployment/server --timeout=180s
+          bash scripts/ci/kind-with-gateway.sh "$ctx" duckfleet-dev "$RUNNER_TEMP" \
+            docker run --rm --network host --user "$(id -u):$(id -g)" \
+              -e DUCKFLEET_URL -e DUCKFLEET_TOKEN -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache \
+              -e KUBECONFIG=/kind/config -v "$RUNNER_TEMP/handoff-kubeconfig:/kind/config:ro" \
+              -v "$(command -v kubectl):/usr/local/bin/kubectl:ro" \
+              -v "$PWD/prototypes/prewarm:/repo/prototypes/prewarm:ro" \
+              -v "$PWD/docs/client-timing:/repo/docs/client-timing:ro" \
+              -v "$PWD/artifacts/kind/handoff:/evidence" \
+              ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
+              uv run --quiet --no-project --with pyarrow==25.0.1 /repo/prototypes/prewarm/dispatch_gate.py /evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
