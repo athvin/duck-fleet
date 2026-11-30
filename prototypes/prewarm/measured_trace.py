@@ -72,7 +72,9 @@ def trace_run(case, capacity, reverse):
 
 
 def convert(directory, reverse=False):
-    plan = read(directory, 'plan.json')
+    # A combined capture also records pilot qualification builds. Those workloads
+    # have their own references and are outside the registered replay cohorts.
+    plan = [row for row in read(directory, 'plan.json') if row[0] != 'qualification']
     expected = [[cohort, project, threads] for cohort in ('training', 'evaluation')
                 for project in ('retail', 'packages') for threads in (1, 4)]
     if plan != expected:
