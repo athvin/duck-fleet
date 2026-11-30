@@ -6,6 +6,9 @@ on:
       - '.github/workflows/reader-cache.yml'
       - 'prototypes/reader-routing/compose.yml'
       - 'prototypes/reader-routing/gateway_probe.py'
+      - 'prototypes/reader-routing/hint_pairs.py'
+      - 'server/src/reader_hints.rs'
+      - 'server/src/gateway.rs'
       - 'prototypes/reader-routing/run_gateway.sh'
 permissions:
   contents: read
@@ -18,6 +21,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Check snapshots and origin traffic through two readers
+        env:
+          DUCKFLEET_TRIAL_READER_HINTS: 'true'
         run: bash prototypes/reader-routing/run_gateway.sh "$RUNNER_TEMP/reader-cache.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

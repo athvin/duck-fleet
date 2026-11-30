@@ -40,6 +40,8 @@ use uuid::Uuid;
 mod import_api;
 #[path = "gateway_jobs.rs"]
 mod job_api;
+#[path = "reader_hints.rs"]
+mod reader_hints;
 
 #[derive(Clone)]
 enum Cleanup {
@@ -81,6 +83,7 @@ struct Route {
 #[derive(Clone, Debug)]
 pub(crate) struct WorkerInfo {
     endpoint: String,
+    reader_boot: Option<Uuid>,
     cpu: u16,
     memory_bytes: u64,
     disk_bytes: Option<u64>,
@@ -608,6 +611,7 @@ pub(crate) struct Gateway {
     dispatcher_owner: Uuid,
     max_sessions: usize,
     fleet: Arc<Mutex<Option<Fleet>>>,
+    reader_hints: Option<Arc<Mutex<reader_hints::Cache>>>,
     /// Last successful observations remain available for diagnosis, never routing.
     observations: Arc<Mutex<HashMap<String, Value>>>,
     /// Held for the duration of one `discover`, so concurrent cache misses collapse
@@ -991,6 +995,10 @@ impl Gateway {
                     let cpu = value["cpu"].as_u64().and_then(|n| u16::try_from(n).ok());
                     if let (Some(cpu), Some(memory_bytes)) = (cpu, value["memory_bytes"].as_u64()) {
                         workers.push(WorkerInfo {
+                            reader_boot: value["worker_boot_id"]
+                                .as_str()
+                                .filter(|_| value["authority"] == "reader")
+                                .and_then(|boot| boot.parse().ok()),
                             endpoint: endpoint.clone(),
                             cpu,
                             memory_bytes,
@@ -1063,10 +1071,20 @@ impl Gateway {
         registry: &PoolRegistry,
         placement: &Placement,
     ) -> Result<Vec<String>, ApiError> {
+        self.endpoints_with_preference(registry, placement, None)
+            .await
+    }
+
+    async fn endpoints_with_preference(
+        &self,
+        registry: &PoolRegistry,
+        placement: &Placement,
+        preferred: Option<&reader_hints::Destination>,
+    ) -> Result<Vec<String>, ApiError> {
         let name = placement.pool.as_deref().ok_or_else(ApiError::internal)?;
         let pool = registry.pools.get(name).ok_or_else(ApiError::internal)?;
         let fleet = self.fleet_snapshot(registry).await;
-        let candidates = ranked_endpoints(
+        let mut candidates = ranked_endpoints(
             &fleet.workers,
             placement.resources,
             name,
@@ -1074,6 +1092,9 @@ impl Gateway {
             pool.max_sessions_per_worker,
             registry.legacy,
         );
+        if let Some(preferred) = preferred {
+            preferred.prefer(&mut candidates, &fleet.workers);
+        }
         if !candidates.is_empty() {
             return Ok(candidates);
         }
@@ -1186,14 +1207,13 @@ impl Gateway {
     /// would leak the first.
     async fn open_persistent(
         &self,
-        registry: &PoolRegistry,
+        candidates: Vec<String>,
         placement: &Placement,
         body: Vec<u8>,
         identity: &Identity,
         operation: &TrustedOperation,
         open_span: Uuid,
     ) -> Result<OpenOutcome, ApiError> {
-        let candidates = self.endpoints_for(registry, placement).await?;
         let total = candidates.len();
         for (position, endpoint) in candidates.into_iter().enumerate() {
             let last = position + 1 == total;
@@ -2200,6 +2220,16 @@ impl Gateway {
         // The principal rides the internal hop as a header the worker records at open:
         // trusted because the hop requires the internal token, and set here rather than
         // taken from the body so a caller cannot name someone else.
+        let hint = self.reader_hints.as_ref().and_then(|cache| {
+            reader_hints::Key::from_open(
+                &access.actor,
+                &placement,
+                &operation,
+                &registry.revision,
+                &request.context,
+            )
+            .map(|key| (cache, key))
+        });
         let body = serde_json::to_vec(&ForwardedSessionRequest {
             version: 1,
             request,
@@ -2214,8 +2244,17 @@ impl Gateway {
             Mode::Persistent => {
                 self.wake_for_open(&registry, &placement, identity, &operation, &disconnected)
                     .await?;
+                let preferred = match &hint {
+                    Some((cache, key)) => cache.lock().await.lookup(key, Instant::now()),
+                    None => None,
+                };
+                let candidates = self
+                    .endpoints_with_preference(&registry, &placement, preferred.as_ref())
+                    .await?;
                 match self
-                    .open_persistent(&registry, &placement, body, identity, &operation, open_span)
+                    .open_persistent(
+                        candidates, &placement, body, identity, &operation, open_span,
+                    )
                     .await?
                 {
                     OpenOutcome::Opened { endpoint, upstream } => (endpoint, None, upstream),
@@ -2402,6 +2441,20 @@ impl Gateway {
                 _permit: permit,
             },
         );
+        if let Some((cache, key)) = hint
+            && let Some(boot) = info["placement"]["worker_boot_id"]
+                .as_str()
+                .and_then(|s| s.parse().ok())
+        {
+            cache.lock().await.remember(
+                key,
+                reader_hints::Destination {
+                    endpoint: endpoint.clone(),
+                    boot,
+                },
+                Instant::now(),
+            );
+        }
         Ok(SessionOutcome::Opened { endpoint, id, info })
     }
 }
@@ -3735,6 +3788,8 @@ pub(crate) async fn serve() -> anyhow::Result<()> {
         result_slots: Arc::new(Semaphore::new(2)),
         dispatcher_owner: Uuid::new_v4(),
         max_sessions,
+        reader_hints: (std::env::var("DUCKFLEET_TRIAL_READER_HINTS").as_deref() == Ok("true"))
+            .then(|| Arc::new(Mutex::new(reader_hints::Cache::default()))),
         fleet: Arc::new(Mutex::new(None)),
         observations: Arc::new(Mutex::new(HashMap::new())),
         discovering: Arc::new(Mutex::new(())),
@@ -4159,6 +4214,7 @@ mod tests {
             result_slots: Arc::new(Semaphore::new(2)),
             dispatcher_owner: Uuid::new_v4(),
             max_sessions: 64,
+            reader_hints: None,
             fleet: Arc::new(Mutex::new(None)),
             observations: Arc::new(Mutex::new(HashMap::new())),
             discovering: Arc::new(Mutex::new(())),
@@ -5008,7 +5064,9 @@ mod tests {
         for _ in 0..4 {
             match app
                 .open_persistent(
-                    &app.registry(),
+                    app.endpoints_for(&app.registry(), &placement(Resources::default()))
+                        .await
+                        .unwrap(),
                     &placement(Resources::default()),
                     b"{}".to_vec(),
                     &Identity::bootstrap(),
@@ -5208,6 +5266,7 @@ mod tests {
     fn routing_uses_execution_pressure_before_sessions_and_excludes_unready_workers() {
         let small = Resources::default();
         let make = |endpoint: &str| WorkerInfo {
+            reader_boot: None,
             endpoint: endpoint.into(),
             cpu: small.cpu,
             memory_bytes: small.memory_bytes,

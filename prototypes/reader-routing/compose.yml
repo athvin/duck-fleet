@@ -12,6 +12,7 @@ services:
     depends_on: *initialized-catalog
   server-readers:
     environment:
+      DUCKFLEET_TRIAL_READER_HINTS: ${DUCKFLEET_TRIAL_READER_HINTS:-false}
       DUCKFLEET_POOLS_FILE: /etc/duckfleet/trial-pools.json
     volumes:
       - ${DUCKFLEET_TRIAL_POOLS:?set the trial pools file}:/etc/duckfleet/trial-pools.json:ro

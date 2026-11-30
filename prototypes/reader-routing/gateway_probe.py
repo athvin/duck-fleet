@@ -38,9 +38,11 @@ def query(client, session, sql):
 
 
 @contextmanager
-def session(client, pool):
-    opened = request(client, 'POST', '/v1/sessions', {'compute': {'pool': pool},
-                                                       'context': {'connection_name': 'reader-cache-trial'}})
+def session(client, pool, workload=None):
+    context = {'connection_name': 'reader-cache-trial'}
+    if workload is not None:
+        context['reader_workload'] = workload
+    opened = request(client, 'POST', '/v1/sessions', {'compute': {'pool': pool}, 'context': context})
     sid = opened['session_id']
     try:
         expected = 'reader' if pool == 'small-reader' else 'writer'
@@ -72,8 +74,8 @@ def traffic(paths):
     return result
 
 
-def object_paths(writer, sid, schema):
-    _, files = query(writer, sid, f"SELECT data_file FROM ducklake_list_files('lake', 'sales', schema => '{schema}')")
+def object_paths(writer, sid, schema, table="sales"):
+    _, files = query(writer, sid, f"SELECT data_file FROM ducklake_list_files('lake', '{table}', schema => '{schema}')")
     paths = set()
     for row in files:
         uri = urlsplit(row['data_file'])
@@ -177,6 +179,10 @@ def exercise(output):
             wait_for_counts(operator, {a: 0, b: 0})
             if proof['scans'][0]['gets'] < 1 or proof['scans'][0]['bytes'] < 1:
                 raise ValueError('the origin did not observe the initial file scan')
+            if os.environ.get('DUCKFLEET_TRIAL_READER_HINTS') == 'true':
+                from hint_pairs import run_pairs
+                run_pairs(operator, reader, key['token'], writer, schema, proof,
+                          lambda: output.write_text(json.dumps(proof, indent=2) + '\n'))
         proof['state'] = 'complete'
         output.write_text(json.dumps(proof, indent=2) + '\n')
     finally:
