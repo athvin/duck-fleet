@@ -170,6 +170,18 @@ def collect(project, models, invocation, gateway, since, marks, wall, threads):
         op = opens[session]
         if not op["complete"] or op["node"] != node or op["invocation"] != invocation or session in measured_sessions:
             raise ValueError(f"{node}: missing independent session open")
+        attempts = op["attempt_intervals"]
+        if len(attempts) != op["attempts"] or not attempts:
+            raise ValueError(f"{node}: incomplete session-open attempt list")
+        previous_us = op["first_attempt_us"]
+        for i, attempt in enumerate(attempts):
+            if not previous_us <= attempt["begin_us"] <= attempt["end_us"] <= op["total_us"]:
+                raise ValueError(f"{node}: reversed or overlapping session-open attempts")
+            if attempt["will_retry"] != (i + 1 < len(attempts)):
+                raise ValueError(f"{node}: retry decision disagrees with the following attempt")
+            previous_us = attempt["end_us"]
+        if attempts[-1]["outcome"] != "response_headers" or not 200 <= attempts[-1]["http_status"] < 300:
+            raise ValueError(f"{node}: successful session has no successful final HTTP response")
         start_us, end_us = spans[node]
         dispatch_us = worker_events[node]["task_dispatch"]
         complete_us = worker_events[node]["task_worker_complete"]
