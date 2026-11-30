@@ -68,6 +68,12 @@ gh workflow run eks-demo.yml --repo athvin/duck-fleet-demo-dbt --ref main -f tri
 gh workflow run eks-demo.yml --repo athvin/duck-fleet-demo-dbt --ref main -f trial=contract
 ```
 
+The same demo workflow accepts `trial=scale-1`, `scale-10`, `scale-100`
+and `fanout`. Use a runner whose egress is approved for the endpoint.
+Private verification through the AWS workflow needs a Kubernetes port-forward.
+The standard er-dev deploy identity lacks this permission. A private trial
+checks the effective identity before provisioning resources or publishing images.
+
 The default run publishes `verification.json`. The contract run publishes
 `verified-contract.json` with the fresh and stale source observations and the
 serving model's rejected type. The namespace operator retains the existing

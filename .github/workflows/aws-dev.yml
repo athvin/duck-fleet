@@ -42,6 +42,7 @@ env:
   DUCKFLEET_CLUSTER: ${{ vars.DUCKFLEET_CLUSTER }}
   AWS_REGION: us-east-2
   KUBE_CONTEXT: duckfleet-ci-dev
+  DUCKFLEET_DEMO_TRIAL: ${{ inputs.demo_trial || 'none' }}
   TF_IN_AUTOMATION: 'true'
 jobs:
   prepare:
@@ -112,7 +113,6 @@ jobs:
       contents: read
       id-token: write
     env:
-      DUCKFLEET_DEMO_TRIAL: ${{ inputs.demo_trial || 'none' }}
       DUCKFLEET_FAN_ACCOUNTING: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_fan_accounting }}
       DUCKFLEET_UPGRADE_LEGACY_DATABASE: ${{ github.event_name == 'workflow_dispatch' && inputs.upgrade_legacy_database }}
     outputs:
