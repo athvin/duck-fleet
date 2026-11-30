@@ -48,7 +48,7 @@ def measure(directory, analyst):
         (directory / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
 
-def matched_lookups(directory, analyst):
+def matched_lookups(directory, analyst, interval_ms):
     # Balance which arm runs first. The caller follows the same arrival schedule in both arms.
     runs = {"fresh": [], "reused": []}
     measure_run(directory / "warm-up.json", analyst, "persistent", "lookup", "reused", 1, 4)
@@ -57,7 +57,7 @@ def matched_lookups(directory, analyst):
                                    ('reused', 'fresh'), ('fresh', 'reused'))):
         for sessions in order:
             path = directory / f"block-{block}-{sessions}.json"
-            run = measure_run(path, analyst, "persistent", "lookup", sessions, 1, 16, 4000)
+            run = measure_run(path, analyst, "persistent", "lookup", sessions, 1, 16, interval_ms)
             worker_ids.update(row["worker_id"] for row in run["requests"])
             if len(worker_ids) != 1:
                 raise ValueError("matched lookup blocks must use the same persistent worker")
@@ -70,7 +70,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--study", choices=("matrix", "matched-lookups"), default="matrix")
+    parser.add_argument("--lookup-interval-ms", type=int, default=4000)
     options = parser.parse_args()
+    if options.study == "matched-lookups" and options.lookup_interval_ms <= 0:
+        parser.error("the matched lookup study requires a positive arrival interval")
     principal = "timing-kind-" + uuid.uuid4().hex[:12]
     directory = options.directory / principal
     directory.mkdir(parents=True, exist_ok=False)
@@ -87,8 +90,10 @@ def main():
             with operator.request("PUT", f"/v1/principals/{principal}/policy", policy) as response:
                 response.read()
             operator.http.close()
-            trial = measure if options.study == "matrix" else matched_lookups
-            trial(directory, credential["token"])
+            if options.study == "matrix":
+                measure(directory, credential["token"])
+            else:
+                matched_lookups(directory, credential["token"], options.lookup_interval_ms)
         finally:
             with operator.request("DELETE", "/v1/credentials/" + credential["credential_id"]) as response:
                 response.read()

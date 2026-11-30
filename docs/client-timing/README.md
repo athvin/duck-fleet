@@ -31,7 +31,7 @@ the next request as soon as the preceding request and any close finish.
 Choose `matched-lookups` when dispatching the disposable client timing
 workflow for a persistent-worker comparison. Each session policy runs first in two of
 the four paired blocks. Each arm sends 16 single-caller lookups per
-block at four-second intervals. The artifact retains all 128 requests,
+block at the selected four- or eight-second interval. The artifact retains all 128 requests,
 their scheduled arrival lag and the identity of the worker that served them.
 
 ## Single-host measurements
