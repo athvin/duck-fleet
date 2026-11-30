@@ -1,4 +1,5 @@
 //! Repeat the sixteen-model fan-out from issues 243–245 in a private fixture schema.
+mod dbt_wait;
 use super::{ARTIFACTS, Ctx, dbt, request_json, sql};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -108,6 +109,8 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
             dir,
             "--threads",
             "16",
+            "--otel-file-name",
+            "fan-timing.jsonl",
         ],
         0,
     )?;
@@ -119,6 +122,9 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
         .as_str()
         .context("dbt invocation")?;
     let entries = results["results"].as_array().context("dbt results")?;
+    let trace = std::fs::File::open(format!("{ARTIFACTS}/fan-accounting/logs/fan-timing.jsonl"))
+        .context("opening dbt telemetry for the private fan-out")?;
+    let waits = dbt_wait::read(std::io::BufReader::new(trace), inv)?;
     ensure!(
         entries.len() == MODEL_COUNT && entries.iter().all(|r| r["status"] == "success"),
         "the fan-out did not build all sixteen models"
@@ -309,6 +315,16 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
         let begin = timestamp(&timing["started_at"])?;
         let end = timestamp(&timing["completed_at"])?;
         let request = timestamp(&row[2])?;
+        let pool_wait = waits
+            .get(model)
+            .context("fan-out model missing from dbt telemetry")?
+            .report(
+                begin.timestamp_nanos_opt().context("dbt execution start")?,
+                end.timestamp_nanos_opt().context("dbt execution end")?,
+                request
+                    .timestamp_nanos_opt()
+                    .context("gateway request timestamp")?,
+            )?;
         let ready = timestamp(&row[4])?;
         let first = timestamp(&statements[9])?;
         let last = timestamp(&statements[10])?;
@@ -318,6 +334,7 @@ async fn models(ctx: &Ctx, schema: &str, project: &Path) -> Result<()> {
             "first_statement_at":statements[9], "last_statement_at":statements[10],
             "dbt_wall_ms":envelope, "dbt_excluded_idle_ms":envelope-wall_ms,
             "dbt_start_to_pod_request_ms":(request-begin).num_milliseconds(),
+            "dbt_thread_pool_wait":pool_wait,
             "pod_ready_to_first_statement_ms":(first-ready).num_milliseconds(),
             "between_statements_ms":(last-first).num_milliseconds()-lifecycle,
             "last_statement_to_dbt_end_ms":(end-last).num_milliseconds()
