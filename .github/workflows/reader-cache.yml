@@ -1,12 +1,19 @@
 name: Disposable reader-cache observations
 on:
   workflow_dispatch:
+    inputs:
+      study:
+        description: Choose the reader trial
+        type: choice
+        options: [placement, interference, both]
+        default: placement
   pull_request:
     paths:
       - '.github/workflows/reader-cache.yml'
       - 'prototypes/reader-routing/compose.yml'
       - 'prototypes/reader-routing/gateway_probe.py'
       - 'prototypes/reader-routing/hint_pairs.py'
+      - 'prototypes/reader-routing/interference.py'
       - 'server/src/reader_hints.rs'
       - 'server/src/gateway.rs'
       - 'prototypes/reader-routing/run_gateway.sh'
@@ -23,6 +30,7 @@ jobs:
       - name: Check snapshots and origin traffic through two readers
         env:
           DUCKFLEET_TRIAL_READER_HINTS: 'true'
+          DUCKFLEET_READER_STUDY: ${{ inputs.study || 'both' }}
         run: bash prototypes/reader-routing/run_gateway.sh "$RUNNER_TEMP/reader-cache.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
