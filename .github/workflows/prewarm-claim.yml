@@ -1,0 +1,62 @@
+name: Disposable warm reservation races
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/prewarm-claim.yml'
+      - 'prototypes/prewarm/claim_*.py'
+permissions:
+  contents: read
+jobs:
+  race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.6-bookworm
+        env:
+          POSTGRES_DB: claim_trial
+          POSTGRES_PASSWORD: postgres-fixture
+        ports: ['5432/tcp']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 2s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGDATABASE: claim_trial
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci/install-kind.sh
+      - name: Create the disposable fixtures
+        env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGPASSWORD: postgres-fixture
+        run: |
+          set -euo pipefail
+          psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE trial LOGIN PASSWORD 'trial-fixture'" \
+            -c 'GRANT CREATE ON DATABASE claim_trial TO trial'
+          export KUBECONFIG="$RUNNER_TEMP/claim-kubeconfig"
+          kind create cluster --name duckfleet-claim-trial --kubeconfig "$KUBECONFIG" --wait 90s
+          kubectl --context kind-duckfleet-claim-trial create namespace prewarm-claim-trial
+          python3 -m venv "$RUNNER_TEMP/claim-tools"
+          "$RUNNER_TEMP/claim-tools/bin/pip" install --quiet 'psycopg[binary]==3.3.4' 'kubernetes==33.1.0'
+      - name: Resolve races and observe pod removal
+        env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: trial
+          PGPASSWORD: trial-fixture
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$RUNNER_TEMP/claim-kubeconfig"
+          mkdir -p artifacts/prewarm
+          "$RUNNER_TEMP/claim-tools/bin/python" prototypes/prewarm/claim_trial.py \
+            --kind-context kind-duckfleet-claim-trial --output artifacts/prewarm/claim-races.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: prewarm-claim-races
+          path: artifacts/prewarm/claim-races.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove the disposable cluster
+        if: always()
+        run: kind delete cluster --name duckfleet-claim-trial
