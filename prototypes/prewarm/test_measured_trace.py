@@ -63,3 +63,15 @@ class MeasuredTraceTest(unittest.TestCase):
         self.assertEqual(3, len(converted['evaluation']))
         self.assertEqual(['evaluation-retail-1'], [r['id'] for r in converted['rejected']])
         self.assertIn('thread or dependency gate', converted['rejected'][0]['reason'])
+
+    def test_thread_release_admits_a_sibling_and_preserves_dependency_gates(self):
+        nodes = self.case['schedule']['nodes']
+        nodes['root']['worker_complete_ms'] = 80
+        nodes['sibling'] = {'parents': [], 'warm_candidate': False, 'requested': {},
+                            'dispatch_ms': 85, 'worker_complete_ms': 95,
+                            'run_span_end_ms': 105, 'verdict': 'pass'}
+        converted = trace_run(self.case, self.capacity, False)
+        self.assertEqual(2, sum(e['event'] == 'worker_complete' for e in converted['events']))
+        nodes['sibling']['parents'] = ['root']
+        with self.assertRaisesRegex(ValueError, 'thread or dependency'):
+            trace_run(self.case, self.capacity, False)

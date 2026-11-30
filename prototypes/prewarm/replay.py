@@ -37,11 +37,12 @@ def training_samples(runs):
     return durations, startups
 
 
-def dispatch_forecast(now, nodes, threads, running, finished, skipped, durations):
+def dispatch_forecast(now, nodes, threads, running, finished, skipped, durations, released=()):
     """List-schedule the remaining selected graph with historical node durations."""
     done = set(finished)
     predicted = {}
     active = []
+    occupied = set(running).difference(released)
     # A running node that has outlasted every observation has no known finish.
     for node, since in running.items():
         if node in durations:
@@ -54,11 +55,12 @@ def dispatch_forecast(now, nodes, threads, running, finished, skipped, durations
     at = now
     while pending or active:
         for node in pending.copy():
-            if len(active) >= threads:
+            if len(occupied) >= threads:
                 break
             if done.issuperset(nodes[node]["parents"]):
                 predicted[node] = at
                 pending.remove(node)
+                occupied.add(node)
                 duration = statistics.median(durations[node]) if node in durations else math.inf
                 heapq.heappush(active, (at + duration, node))
         if not active or not math.isfinite(active[0][0]):
@@ -66,6 +68,7 @@ def dispatch_forecast(now, nodes, threads, running, finished, skipped, durations
         at = active[0][0]
         while active and active[0][0] == at:
             _, node = heapq.heappop(active)
+            occupied.discard(node)
             done.add(node)
     return predicted
 
@@ -74,6 +77,7 @@ def replay(run, training, policy, cpu_cap, lease):
     nodes = run["nodes"]
     durations, startups = training
     running, finished, skipped = {}, set(), set()
+    released = set()
     rows = {n: {"node": n, "shape": spec["shape"]} for n, spec in nodes.items() if "shape" in spec}
     pending = set(rows)
     warm = {}
@@ -131,8 +135,11 @@ def replay(run, training, policy, cpu_cap, lease):
                     ready = began + event["startup"]
                     row.update(dispatch=now, worker_start=began, ready=ready, startup=event["startup"],
                                wait=max(0, ready - now), idle=max(0, now - ready))
+            elif kind == "worker_complete":
+                released.add(node)
             elif kind == "finish":
                 del running[node]
+                released.discard(node)
                 if event.get("outcome", "success") == "success":
                     finished.add(node)
                 else:
@@ -160,7 +167,7 @@ def replay(run, training, policy, cpu_cap, lease):
             candidates = {n for n in pending if not nodes[n]["parents"] or
                           (running.keys() | finished).intersection(nodes[n]["parents"])}
         elif policy == "just_in_time":
-            forecast = dispatch_forecast(now, nodes, run["threads"], running, finished, skipped, durations)
+            forecast = dispatch_forecast(now, nodes, run["threads"], running, finished, skipped, durations, released)
             candidates = set()
             for node in pending:
                 samples = startups.get(nodes[node]["shape"])
@@ -212,6 +219,7 @@ def validate(run):
         if "shape" in spec and (not spec["shape"] or not 0 < spec["cpu"] < math.inf):
             raise ValueError(f"{node}: missing isolated shape or positive CPU")
     running, done, skipped = set(), set(), set()
+    occupied = set()
     previous = 0
     for event in run["events"]:
         node, at, kind = event["node"], event["at"], event["event"]
@@ -219,12 +227,16 @@ def validate(run):
             raise ValueError("unknown node or out-of-order timestamp")
         previous = at
         if kind == "start" and node not in running | done | skipped:
-            if len(running) >= threads or not done.issuperset(nodes[node]["parents"]):
+            if len(occupied) >= threads or not done.issuperset(nodes[node]["parents"]):
                 raise ScheduleConflict(f"{node}: dispatch violates thread or dependency gate")
             running.add(node)
+            occupied.add(node)
             if "shape" in nodes[node] and not (0 <= event["startup"] < math.inf):
                 raise ValueError(f"{node}: missing observed startup")
+        elif kind == "worker_complete" and node in occupied:
+            occupied.remove(node)
         elif kind == "finish" and node in running:
+            occupied.discard(node)
             running.remove(node)
             if event.get("outcome", "success") == "success":
                 done.add(node)

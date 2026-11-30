@@ -81,7 +81,8 @@ python3 prototypes/prewarm/observations.py logs/schedule.jsonl \
 ```
 
 The output shows each selected node, the execution gates resolved through its
-render tasks, the actual dispatch time and the end of its run span. Times are
+render tasks, the actual dispatch time, the blocking worker's completion when available,
+and the end of its run span. Times are
 milliseconds since dbt announced the graph. The supplied run results provide
 the verdict, including failed unit tests. A unit test can finish its run span
 successfully and still fail its assertion. Identical observations are counted
@@ -138,7 +139,12 @@ assumption. If observed thread or dependency intervals conflict, the converter
 records the invocation ID and reason under `rejected`. No timestamps are
 shifted. The replay only scores eligible held-out invocations and matches
 them against eligible training runs. Eligibility uses declared resources and the node readiness check
-performed before the trial. Actual pod lifetimes score the held-out policies.
+performed before the trial. Actual pod lifetimes score the held-out policies. The current capture requires
+a worker completion for every successful dispatch. A worker completion frees
+its thread for another task. The later run end and dbt verdict govern admission
+of dependents. Until the worker completion arrives, the forecast conservatively
+reserves that thread through the historical dispatch-to-run-end duration.
+Earlier captures retain their original span-only validation and exclusions.
 
 The residual is estimated time waiting for worker startup on the recorded
 dispatch schedule. Each isolated start event also includes the observed time

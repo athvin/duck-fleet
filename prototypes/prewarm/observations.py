@@ -60,7 +60,7 @@ def observe(records, *, trace=None, results=None, manifest=None):
         raise ValueError('expected one distinct plan for the invocation')
     announced, content = plans.pop()
     gates = execution_gates(json.loads(content)['tasks'])
-    nodes = {node: {'parents': parents, 'dispatch_ms': None, 'run_span_end_ms': None, 'verdict': None}
+    nodes = {node: {'parents': parents, 'dispatch_ms': None, 'worker_complete_ms': None, 'run_span_end_ms': None, 'verdict': None}
              for node, parents in gates.items()}
     for row in records:
         if row.get('trace_id') != trace:
@@ -68,6 +68,8 @@ def observe(records, *, trace=None, results=None, manifest=None):
         attrs = row.get('attributes') or {}
         if attrs.get('result_type') == 'task_dispatch':
             node, key, at = attrs['content'], 'dispatch_ms', int(row['time_unix_nano'])
+        elif attrs.get('result_type') == 'task_worker_complete':
+            node, key, at = attrs['content'], 'worker_complete_ms', int(row['time_unix_nano'])
         elif (row.get('record_type') == 'SpanEnd' and row.get('event_type', '').endswith('.NodeEvaluated')
               and attrs.get('phase') == 'EXECUTION_PHASE_RUN'):
             node, key, at = attrs['unique_id'], 'run_span_end_ms', int(row['end_time_unix_nano'])
@@ -98,6 +100,9 @@ def observe(records, *, trace=None, results=None, manifest=None):
         start, end, verdict = (observation[key] for key in ('dispatch_ms', 'run_span_end_ms', 'verdict'))
         if start is not None and end is not None and end < start:
             raise ValueError(f'{node}: execution span ended before dispatch')
+        completed = observation['worker_complete_ms']
+        if completed is not None and (start is None or completed < start or (end is not None and completed > end)):
+            raise ValueError(f'{node}: worker completion outside its dispatched run')
         gaps = []
         if verdict is None:
             gaps.append('final verdict unavailable')

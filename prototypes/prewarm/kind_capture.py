@@ -128,7 +128,8 @@ def run_case(directory, cohort, name, threads, token):
             output.update(schedule=measured, build_seconds=build_seconds)
             evidence.write_text(json.dumps(output, indent=2) + '\n')
             candidates = {node for node, state in measured['nodes'].items() if state['warm_candidate']}
-            if (measured['incomplete'] or {n.rsplit('.', 1)[-1] for n in candidates} != set(OUTPUTS[name]) or
+            if (measured['incomplete'] or any(n['worker_complete_ms'] is None for n in measured['nodes'].values()) or
+                {n.rsplit('.', 1)[-1] for n in candidates} != set(OUTPUTS[name]) or
                 any(n['verdict'] not in ('success', 'pass') for n in measured['nodes'].values())):
                 raise ValueError(f'{name}: selected graph, dispatch or dbt verdict did not match the fixture')
             invocation = results['metadata']['invocation_id']
