@@ -23,11 +23,11 @@ on:
         default: false
         type: boolean
       demo_trial:
-        description: Run a measured dbt demo with a temporary er-dev analyst
+        description: Run a measured dbt demo in the private er-dev harness
         required: false
         default: none
         type: choice
-        options: [none, scale-1, scale-10, scale-100, fanout, https-default]
+        options: [none, scale-1, scale-10, scale-100, fanout]
       upgrade_legacy_database:
         description: Stop compute and run the one-time bundled PostgreSQL role/ownership upgrade
         required: false
@@ -139,6 +139,15 @@ jobs:
         run: echo 'deployment_started=true' >> "$GITHUB_OUTPUT"
       - run: bash scripts/aws/deploy.sh
       - run: bash scripts/aws/test.sh
+      - name: Upload verified fixture evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: duckfleet-aws-evidence
+          path: |
+            artifacts/aws/evidence.json
+            artifacts/aws/fan-accounting.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Check out the measured demo revision
         if: env.DUCKFLEET_DEMO_TRIAL != 'none'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -150,15 +159,6 @@ jobs:
       - name: Measure the selected demo on er-dev
         if: env.DUCKFLEET_DEMO_TRIAL != 'none'
         run: bash scripts/aws/demo-trial.sh
-      - name: Upload verified fixture evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: duckfleet-aws-evidence
-          path: |
-            artifacts/aws/evidence.json
-            artifacts/aws/fan-accounting.json
-          if-no-files-found: error
-          retention-days: 14
       - name: Upload the measured demo results
         if: always() && env.DUCKFLEET_DEMO_TRIAL != 'none'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
