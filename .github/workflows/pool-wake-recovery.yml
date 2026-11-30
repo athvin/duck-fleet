@@ -27,17 +27,24 @@ jobs:
       - name: Exercise waiting callers across a gateway replacement
         run: |
           set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/wake-venv"
-          python="$RUNNER_TEMP/wake-venv/bin/python"
-          "$python" -m pip install pyarrow==25.0.1
           ctx="kind-$DUCKFLEET_KIND_CLUSTER"
           evidence=artifacts/kind/pool-wake-recovery
           mkdir -p "$evidence"
-          bash scripts/ci/kind-with-gateway.sh "$ctx" duckfleet-dev "$RUNNER_TEMP" \
-            "$python" docs/pool-sleep/recovery.py before "$evidence"
+          kind get kubeconfig --name "$DUCKFLEET_KIND_CLUSTER" > "$RUNNER_TEMP/wake-kubeconfig"
+          chmod 600 "$RUNNER_TEMP/wake-kubeconfig"
+          observe() {
+            bash scripts/ci/kind-with-gateway.sh "$ctx" duckfleet-dev "$RUNNER_TEMP" \
+              docker run --rm --network host --user "$(id -u):$(id -g)" \
+                -e DUCKFLEET_URL -e DUCKFLEET_TOKEN -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache \
+                -e KUBECONFIG=/kind/config -v "$RUNNER_TEMP/wake-kubeconfig:/kind/config:ro" \
+                -v "$(command -v kubectl):/usr/local/bin/kubectl:ro" \
+                -v "$PWD/docs:/repo/docs:ro" -v "$PWD/$evidence:/evidence" \
+                ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
+                uv run --quiet --no-project --with pyarrow==25.0.1 /repo/docs/pool-sleep/recovery.py "$1" /evidence
+          }
+          observe before
           kubectl --context "$ctx" -n duckfleet-dev rollout status deployment/server --timeout=180s
-          bash scripts/ci/kind-with-gateway.sh "$ctx" duckfleet-dev "$RUNNER_TEMP" \
-            "$python" docs/pool-sleep/recovery.py after "$evidence"
+          observe after
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
