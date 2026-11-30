@@ -1,0 +1,272 @@
+{
+  "dbt_build": {
+    "head_sha": "692670f2167ee7fd2e9d1a537de6a728e4329442",
+    "html_url": "https://github.com/athvin/dbt/actions/runs/46412069080",
+    "event": "workflow_dispatch",
+    "path": ".github/workflows/duckfleet-release.yml"
+  },
+  "node_before_training": {
+    "observed_at": "2026-11-30T16:05:51Z",
+    "created_at": "2026-11-30T16:02:21Z",
+    "ready": true
+  },
+  "histories": [
+    {
+      "project": "orders",
+      "threads": 1,
+      "project_sha256": "bfb04e100d60e1c2cf68fb2722d1046270f3db4466b0401e64bb95ee0718282a",
+      "source_file": "qualification-orders-1.json",
+      "source_sha256": "5d3687a4ef41ef32b92a176596bb2ce7cbb2ba97622b42fe5ddcfd6516c1ce12",
+      "invocation": "01a22d4002617443b66956a6ce27fec1",
+      "announced_at": "2026-11-30T16:18:19.486401+00:00",
+      "capacity": "single Kind node ready before trial",
+      "unstarted_refusals": 0,
+      "nodes": {
+        "model.evaluation_orders.orders_daily": {
+          "parents": [
+            "model.evaluation_orders.orders_input"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_orders.orders_input": {
+          "parents": []
+        },
+        "model.evaluation_orders.orders_result": {
+          "parents": [
+            "model.evaluation_orders.orders_daily"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        }
+      },
+      "duration_seconds": {
+        "model.evaluation_orders.orders_daily": 10.960704112,
+        "model.evaluation_orders.orders_input": 5.746707449,
+        "model.evaluation_orders.orders_result": 13.704362004
+      },
+      "startup_seconds": {
+        "1 CPU / 2 GiB memory / 2 GiB disk": [
+          5.966917,
+          5.985809
+        ]
+      }
+    },
+    {
+      "project": "sensors",
+      "threads": 1,
+      "project_sha256": "4c7333093eb275c2bfc2769b92f66985ace164e5d4e48f829c84e961edef8297",
+      "source_file": "qualification-sensors-1.json",
+      "source_sha256": "973961e898d0e402d6ce3e0bba312aa88a4fc4bb3afc690d2ad0f620a5e65a30",
+      "invocation": "01a22d40b39c7379941ddf685a093aab",
+      "announced_at": "2026-11-30T16:19:04.857271+00:00",
+      "capacity": "single Kind node ready before trial",
+      "unstarted_refusals": 0,
+      "nodes": {
+        "model.evaluation_sensors.branch_0": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_1": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_2": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_3": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_4": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_5": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_6": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_7": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.sensor_events": {
+          "parents": []
+        },
+        "model.evaluation_sensors.sensors_result": {
+          "parents": [
+            "model.evaluation_sensors.branch_0",
+            "model.evaluation_sensors.branch_1",
+            "model.evaluation_sensors.branch_2",
+            "model.evaluation_sensors.branch_3",
+            "model.evaluation_sensors.branch_4",
+            "model.evaluation_sensors.branch_5",
+            "model.evaluation_sensors.branch_6",
+            "model.evaluation_sensors.branch_7"
+          ]
+        }
+      },
+      "duration_seconds": {
+        "model.evaluation_sensors.branch_0": 13.538194934000003,
+        "model.evaluation_sensors.branch_1": 13.783106058000001,
+        "model.evaluation_sensors.branch_2": 13.198696041000005,
+        "model.evaluation_sensors.branch_3": 14.124099426,
+        "model.evaluation_sensors.branch_4": 10.386278865000001,
+        "model.evaluation_sensors.branch_5": 13.989347869,
+        "model.evaluation_sensors.branch_6": 14.503167024000007,
+        "model.evaluation_sensors.branch_7": 13.707281396999996,
+        "model.evaluation_sensors.sensor_events": 5.917811244,
+        "model.evaluation_sensors.sensors_result": 7.482422495999998
+      },
+      "startup_seconds": {
+        "1 CPU / 2 GiB memory / 2 GiB disk": [
+          5.275861,
+          5.366285,
+          5.466644,
+          5.684996,
+          5.688437,
+          5.881805,
+          6.076587,
+          6.088161
+        ]
+      }
+    },
+    {
+      "project": "sensors",
+      "threads": 4,
+      "project_sha256": "4c7333093eb275c2bfc2769b92f66985ace164e5d4e48f829c84e961edef8297",
+      "source_file": "qualification-sensors-4.json",
+      "source_sha256": "bfe82a5cb9ce710e563b3a725b53b2c0b7b6e8d61f2a5bfc13566e7aed5ecb7d",
+      "invocation": "01a22d42b5b97556b971a708c155eafe",
+      "announced_at": "2026-11-30T16:21:16.473616+00:00",
+      "capacity": "single Kind node ready before trial",
+      "unstarted_refusals": 21,
+      "nodes": {
+        "model.evaluation_sensors.branch_0": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_1": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_2": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_3": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_4": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_5": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_6": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.branch_7": {
+          "parents": [
+            "model.evaluation_sensors.sensor_events"
+          ],
+          "shape": "1 CPU / 2 GiB memory / 2 GiB disk",
+          "cpu": 1
+        },
+        "model.evaluation_sensors.sensor_events": {
+          "parents": []
+        },
+        "model.evaluation_sensors.sensors_result": {
+          "parents": [
+            "model.evaluation_sensors.branch_0",
+            "model.evaluation_sensors.branch_1",
+            "model.evaluation_sensors.branch_2",
+            "model.evaluation_sensors.branch_3",
+            "model.evaluation_sensors.branch_4",
+            "model.evaluation_sensors.branch_5",
+            "model.evaluation_sensors.branch_6",
+            "model.evaluation_sensors.branch_7"
+          ]
+        }
+      },
+      "duration_seconds": {
+        "model.evaluation_sensors.branch_0": 22.598834984000007,
+        "model.evaluation_sensors.branch_1": 37.942242223,
+        "model.evaluation_sensors.branch_2": 87.288166754,
+        "model.evaluation_sensors.branch_3": 15.919989798,
+        "model.evaluation_sensors.branch_4": 67.688293415,
+        "model.evaluation_sensors.branch_5": 22.200143457,
+        "model.evaluation_sensors.branch_6": 15.617972965,
+        "model.evaluation_sensors.branch_7": 23.722849888999995,
+        "model.evaluation_sensors.sensor_events": 5.411524432,
+        "model.evaluation_sensors.sensors_result": 7.928974427000014
+      },
+      "startup_seconds": {
+        "1 CPU / 2 GiB memory / 2 GiB disk": [
+          6.103499,
+          6.175817,
+          6.577303,
+          6.584186,
+          7.084597,
+          7.18088,
+          8.381334,
+          8.481039
+        ]
+      }
+    }
+  ]
+}

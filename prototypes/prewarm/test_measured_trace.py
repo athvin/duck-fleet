@@ -59,6 +59,8 @@ class MeasuredTraceTest(unittest.TestCase):
         files['evaluation-retail-1.json']['schedule']['nodes']['leaf']['dispatch_ms'] = 99
         with patch('measured_trace.read', side_effect=lambda _, name: files[name]):
             converted = convert(None)
+            files['plan.json'] = plan + [['qualification', 'orders', 1], ['qualification', 'sensors', 4]]
+            self.assertEqual(converted, convert(None))
         self.assertEqual(4, len(converted['training']))
         self.assertEqual(3, len(converted['evaluation']))
         self.assertEqual(['evaluation-retail-1'], [r['id'] for r in converted['rejected']])

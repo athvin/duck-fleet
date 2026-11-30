@@ -119,6 +119,28 @@ The workflow downloads the pinned fork revision from an artifact-only run of
 revision. When upgrading the diagnostic, update the build and source pins
 together. The workflow verifies the source and archive checksum before use.
 
+### Qualify the independent pilot projects
+
+Choose `evaluation-fixtures` when dispatching the workflow to build the orders
+chain at one thread and the eight-branch sensor project at one and four threads.
+Each build uses a fresh schema and ordinary on-demand placement. The
+`qualification-*.json` records include the project source hash, selected tasks,
+dispatches, terminal allocations, sessions and checked output rows. The orders
+check covers all 31 groups from 20,000 input rows, including each running total.
+The sensor check covers all eight groups from 65,536 rows. Both compare counts,
+sums and weighted checksums against a separate Python calculation. Collect
+paired on-demand and prepared builds separately for the full-build comparison.
+
+The first three qualification builds supply the [frozen pilot training inputs](observations/pilot-training-46456992112.json).
+To reproduce them, download the [qualification capture](https://github.com/athvin/duck-fleet/actions/runs/46456992112/artifacts/15399225948)
+and run `python3 prototypes/prewarm/pilot_training.py capture`. The helper checks
+the results and dispatch order and records the source hashes. Median successful
+startup was 5.976 s for the orders chain, 5.687 s for serial sensor branches
+and 6.834 s for four-thread sensor branches. The four-thread run also recorded
+21 failed allocations that never reached a scheduled worker or a user session.
+The existing-host estimates apply only to a matching project, selected graph
+and thread count. A different capacity class needs its own training observations.
+
 ### Replay a completed capture
 
 Download the `kind-dbt-dispatch-observations` artifact to a directory and run
