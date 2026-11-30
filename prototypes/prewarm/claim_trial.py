@@ -141,6 +141,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--kind-context", help="repeat one race in the disposable Kubernetes fixture")
+    parser.add_argument("--budget", action="store_true", help="exercise bounded concurrent admissions")
     args = parser.parse_args()
     schema = sql.Identifier("warm_trial_" + uuid4().hex)
     with psycopg.connect(autocommit=True) as owner:
@@ -152,10 +153,16 @@ def main():
                     db.execute(sql.SQL("SET LOCAL search_path TO {}, pg_catalog").format(schema))
                     yield db
             result = trial(connect)
+            if args.budget:
+                from claim_budget_trial import trial as budget_trial
+                result["budget"] = budget_trial(connect)
             if args.kind_context:
                 from claim_kind import trial as kind_trial
                 result["kubernetes"] = [kind_trial(connect, args.kind_context, mode)
                                         for mode in ("claim-first", "withdraw-first", "race")]
+                if args.budget:
+                    from claim_priority import trial as priority_trial
+                    result["priority"] = priority_trial(connect, args.kind_context)
             args.output.write_text(json.dumps(result, indent=2) + "\n")
             print(json.dumps(result))
         finally:
