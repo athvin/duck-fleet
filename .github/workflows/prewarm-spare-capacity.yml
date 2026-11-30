@@ -1,0 +1,54 @@
+name: Disposable spare-capacity placement
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/prewarm-spare-capacity.yml'
+      - 'prototypes/prewarm/spare_capacity.py'
+permissions:
+  contents: read
+jobs:
+  placement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci/install-kind.sh
+      - name: Start two fixed schedulable workers
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$RUNNER_TEMP/spare-kubeconfig"
+          kind create cluster --name duckfleet-spare-trial --wait 120s --kubeconfig "$KUBECONFIG" --config - <<'CONFIG'
+          kind: Cluster
+          apiVersion: kind.x-k8s.io/v1alpha4
+          nodes:
+            - role: control-plane
+            - role: worker
+            - role: worker
+          CONFIG
+          kubectl wait --for=condition=Ready node --all --timeout=90s
+          kubectl -n kube-system rollout status daemonset/kindnet --timeout=90s
+          kubectl -n kube-system rollout status daemonset/kube-proxy --timeout=90s
+          kubectl -n kube-system rollout status deployment/coredns --timeout=90s
+          kubectl create namespace prewarm-spare-trial
+      - name: Check spare-capacity decisions against the scheduler
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/prewarm
+          docker run --rm --network host --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache -e KUBECONFIG=/trial-kubeconfig \
+            -v "$RUNNER_TEMP/spare-kubeconfig:/trial-kubeconfig:ro" -v "$PWD/prototypes/prewarm:/trial:ro" \
+            -v "$PWD/artifacts/prewarm:/evidence" ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
+            uv run --quiet --no-project --with kubernetes==33.1.0 /trial/spare_capacity.py /evidence/spare-capacity.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: prewarm-spare-capacity
+          path: artifacts/prewarm/spare-capacity.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove the disposable cluster
+        if: always()
+        run: kind delete cluster --name duckfleet-spare-trial
