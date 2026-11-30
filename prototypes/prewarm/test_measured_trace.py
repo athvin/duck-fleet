@@ -1,6 +1,8 @@
+from copy import deepcopy
 import unittest
+from unittest.mock import patch
 
-from measured_trace import trace_run
+from measured_trace import convert, trace_run
 
 
 class MeasuredTraceTest(unittest.TestCase):
@@ -44,3 +46,20 @@ class MeasuredTraceTest(unittest.TestCase):
         self.case['schedule']['nodes']['leaf']['dispatch_ms'] = 99
         with self.assertRaisesRegex(ValueError, 'thread or dependency'):
             trace_run(self.case, self.capacity, False)
+
+    def test_incompatible_run_is_recorded_without_shifting_its_schedule(self):
+        plan = [[c, p, t] for c in ('training', 'evaluation')
+                for p in ('retail', 'packages') for t in (1, 4)]
+        files = {'plan.json': plan, 'dbt-build.json': {}, 'node-before-trial.json': self.capacity}
+        for cohort, project, threads in plan:
+            case = deepcopy(self.case)
+            case.update(cohort=cohort, project=project, threads=threads)
+            case['schedule']['invocation'] = f'{cohort}-{project}-{threads}'
+            files[f'{cohort}-{project}-{threads}.json'] = case
+        files['evaluation-retail-1.json']['schedule']['nodes']['leaf']['dispatch_ms'] = 99
+        with patch('measured_trace.read', side_effect=lambda _, name: files[name]):
+            converted = convert(None)
+        self.assertEqual(4, len(converted['training']))
+        self.assertEqual(3, len(converted['evaluation']))
+        self.assertEqual(['evaluation-retail-1'], [r['id'] for r in converted['rejected']])
+        self.assertIn('thread or dependency gate', converted['rejected'][0]['reason'])

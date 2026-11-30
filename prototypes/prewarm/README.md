@@ -134,7 +134,10 @@ The frozen evaluation uses two speculative CPUs and a 90-second lease. Each
 held-out build has one earlier training build of the same workload, graph,
 thread count and known capacity. The forecast assumes node-ID order when
 several tasks can run. Reversing the order shows sensitivity to that
-assumption. Eligibility uses declared resources and the node readiness check
+assumption. If observed thread or dependency intervals conflict, the converter
+records the invocation ID and reason under `rejected`. No timestamps are
+shifted. The replay only scores eligible held-out invocations and matches
+them against eligible training runs. Eligibility uses declared resources and the node readiness check
 performed before the trial. Actual pod lifetimes score the held-out policies.
 
 The residual is estimated time waiting for worker startup on the recorded

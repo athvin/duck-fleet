@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 
-from replay import validate
+from replay import ScheduleConflict, validate
 
 
 def read(directory, filename):
@@ -46,7 +46,9 @@ def trace_run(case, capacity, reverse):
             raise ValueError(f'{node}: unsupported dbt verdict {verdict}')
         start = {'at': measured['dispatch_ms'] / 1000, 'node': node, 'event': 'start'}
         if measured['warm_candidate']:
-            row = started.pop(node)
+            row = started.pop(node, None)
+            if row is None:
+                raise ValueError(f'{node}: missing started isolated worker')
             if (row['state'] != 'terminated' or not row['pod'] or not row['session'] or
                     tuple(int(row[k]) for k in ('cpu', 'memory_bytes', 'disk_bytes')) != (1, 2**31, 2**31)):
                 raise ValueError(f'{node}: measured pod differs from the declared isolated shape')
@@ -72,7 +74,7 @@ def convert(directory, reverse=False):
                 for project in ('retail', 'packages') for threads in (1, 4)]
     if plan != expected:
         raise ValueError('capture plan does not match the registered training and evaluation cohorts')
-    result = {'speculative_cpu': 2, 'lease_seconds': 90, 'training': [], 'evaluation': [],
+    result = {'speculative_cpu': 2, 'lease_seconds': 90, 'training': [], 'evaluation': [], 'rejected': [],
               'tie_order': 'reverse node ID' if reverse else 'node ID',
               'dbt_build': read(directory, 'dbt-build.json')}
     capacity = read(directory, 'node-before-trial.json')
@@ -80,7 +82,11 @@ def convert(directory, reverse=False):
         case = read(directory, f'{cohort}-{project}-{threads}.json')
         if [case['cohort'], case['project'], case['threads']] != [cohort, project, threads]:
             raise ValueError('case metadata disagrees with the capture plan')
-        result[cohort].append(trace_run(case, capacity, reverse))
+        try:
+            result[cohort].append(trace_run(case, capacity, reverse))
+        except ScheduleConflict as error:
+            result['rejected'].append({'cohort': cohort, 'project': project, 'threads': threads,
+                                       'id': case['schedule']['invocation'], 'reason': str(error)})
     return result
 
 
