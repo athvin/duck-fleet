@@ -114,8 +114,10 @@ def gateway_uid():
 
 
 def prove_slot(client, pool, principal, *, check_duplicate=False):
-    opened = request(client, "POST", "/v1/sessions", {"compute": {"pool": pool},
-                     "context": {"connection_name": "pool-wake-recovery"}})
+    pending_open(client, pool)
+    status, opened = outcome(client)
+    require(200 <= status < 300,
+            f"open on {pool} returned HTTP {status}: {opened.get('failure_kind')} / {opened.get('error')}")
     session = opened["session_id"]
     path = f"/v1/sessions/{session}/queries"
     accepted = []
@@ -256,6 +258,14 @@ def after(evidence, record, url, operator):
         drained = worker_state()
         require(drained["generation"] == fixture["baseline"]["generation"] + 2, "unexpected replica transitions")
         record("drained", drained)
+    except Exception as error:
+        record("recovery_error", str(error))
+        fleet = request(operator, "GET", "/v1/workers")
+        fields = ("endpoint", "worker_id", "pool", "state", "ready", "draining", "last_success_at",
+                  "cpu", "memory_bytes", "disk_bytes", "max_sessions", "open_sessions")
+        record("at_failure", {"worker": worker_state(), "spans": spans(principal), "statements": queries(principal),
+                              "fleet": [{k: worker.get(k) for k in fields} for worker in fleet["workers"]]})
+        raise
     finally:
         client.http.close()
         request(operator, "DELETE", "/v1/credentials/" + credential["credential_id"])
