@@ -113,6 +113,13 @@ SSE-S3, and expires objects after 30 days by default. Set `retention_days` in
 the reviewed plan for a different retention period. Application and CI roles
 receive no new log permissions.
 
+Platforms that already manage the boundary through Terraform CI can call
+`infra/terraform/exposure/resources` from their operator stack. Pass its AWS
+provider, the account and region it targets, and the exposed namespaces. Set
+`waf_enabled` to provision the regional ACL. Keep one state owner for these
+resources per account and region. The standalone operator root below uses the
+same module and preserves existing resource addresses through state moves.
+
 Use the boundary operator's normal identity. From the repository root, source
 `scripts/aws/target.env` and initialize the exposure module against its own
 state key. Review the plan, apply it, then run the existing public boundary

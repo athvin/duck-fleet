@@ -1,19 +1,3 @@
-variable "waf_enabled" {
-  type        = bool
-  default     = false
-  description = "Provision a regional web ACL for this account's DuckFleet ALB."
-}
-
-variable "waf_requests_per_five_minutes" {
-  type        = number
-  default     = 3000
-  description = "Approximate request ceiling over five minutes per originating IP."
-  validation {
-    condition     = var.waf_requests_per_five_minutes >= 10 && var.waf_requests_per_five_minutes <= 2000000000 && floor(var.waf_requests_per_five_minutes) == var.waf_requests_per_five_minutes
-    error_message = "Use a whole-number WAF request threshold from 10 to 2,000,000,000."
-  }
-}
-
 resource "aws_wafv2_web_acl" "gateway" {
   count = var.waf_enabled ? 1 : 0
   name  = "duckfleet-gateway"
