@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import time
 from urllib.parse import unquote, urlsplit
@@ -52,9 +51,18 @@ def session(client, pool):
         client.close(sid)
 
 
+def control(action):
+    directory = Path(os.environ['DUCKFLEET_READER_CONTROL'])
+    with (directory / 'request').open('w') as command:
+        print(action, file=command)
+    with (directory / 'reply').open() as reply:
+        if reply.readline().strip() != 'ok':
+            raise RuntimeError(f'disposable Compose {action} operation failed')
+    return directory
+
+
 def traffic(paths):
-    logs = subprocess.check_output(['docker', 'compose', 'logs', '--no-color', '--no-log-prefix', 'object-store-tls'],
-                                   cwd=ROOT, text=True)
+    logs = (control('traffic') / 'access.log').read_text()
     result = Counter()
     for method, target, size in ACCESS.findall(logs):
         if unquote(urlsplit(target).path) in paths:
@@ -93,7 +101,7 @@ def wait_for_counts(operator, counts, previous_boot=None):
 
 
 def exercise(output):
-    operator = Gateway('http://127.0.0.1:' + os.environ['DUCKFLEET_READERS_PORT'], os.environ['DUCKFLEET_TOKEN'])
+    operator = Gateway(os.environ['DUCKFLEET_READERS_URL'], os.environ['DUCKFLEET_TOKEN'])
     principal = 'reader-traffic-' + uuid.uuid4().hex[:16]
     schema = 'reader_traffic_' + uuid.uuid4().hex
     table = schema + '.sales'
@@ -108,7 +116,7 @@ def exercise(output):
             policy = {'roles': ['viewer'], 'permissions': [], 'disabled': False, 'compute': [GRANT]}
             with operator.request('PUT', '/v1/principals/' + principal + '/policy', policy) as response:
                 response.read()
-            reader = Gateway('http://127.0.0.1:' + os.environ['DUCKFLEET_READERS_PORT'], key['token'])
+            reader = Gateway(os.environ['DUCKFLEET_READERS_URL'], key['token'])
             cleanup.callback(reader.http.close)
             boots = wait_for_counts(operator, dict.fromkeys(READERS, 0))
             writer = cleanup.enter_context(session(operator, 'small'))
@@ -162,8 +170,7 @@ def exercise(output):
             with session(reader, 'small-reader') as hold:
                 scan(hold, 'new session sees current snapshot', a, new)
                 wait_for_counts(operator, {a: 1, b: 0})
-                subprocess.run(['docker', 'compose', 'restart', 'worker-small-reader-b'], cwd=ROOT, check=True,
-                               stdout=subprocess.DEVNULL)
+                control('restart')
                 proof['final_boot_ids'] = wait_for_counts(operator, {a: 1, b: 0}, boots[b])
                 with session(reader, 'small-reader') as restarted:
                     scan(restarted, 'new session on restarted second reader', b, new)
