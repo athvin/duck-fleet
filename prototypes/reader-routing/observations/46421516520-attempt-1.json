@@ -1,0 +1,632 @@
+{
+  "state": "complete",
+  "scans": [
+    {
+      "label": "cold first reader",
+      "worker": "small-reader",
+      "session": "1a6c187f-d20f-4c4c-ad48-03b0e6684f0f",
+      "query": "bae0eceb-8ea8-406a-8957-c99a972d08e3",
+      "rows": 800000,
+      "sum": 399850660889,
+      "gets": 8,
+      "heads": 0,
+      "bytes": 3974304,
+      "query_ms": 300.19943199999943,
+      "queue_ms": 5.685
+    },
+    {
+      "label": "new session on warm reader",
+      "worker": "small-reader",
+      "session": "85188d8a-810b-49b1-96e9-3ba41b44a709",
+      "query": "c7404749-f7bc-4d43-adc1-5fa961e20b40",
+      "rows": 800000,
+      "sum": 399850660889,
+      "gets": 0,
+      "heads": 0,
+      "bytes": 0,
+      "query_ms": 143.65765000002284,
+      "queue_ms": 5.0200000000000005
+    },
+    {
+      "label": "pin original snapshot",
+      "worker": "small-reader",
+      "session": "85188d8a-810b-49b1-96e9-3ba41b44a709",
+      "query": "95f382b9-e39e-4c9d-954b-2b9d5dd78223",
+      "rows": 800000,
+      "sum": 399850660889,
+      "gets": 0,
+      "heads": 0,
+      "bytes": 0,
+      "query_ms": 257.7060430000415,
+      "queue_ms": 5.884
+    },
+    {
+      "label": "cold second reader",
+      "worker": "small-reader-b",
+      "session": "0b0a1e02-6e13-457d-9545-b4fdf48e0715",
+      "query": "5036b81a-8a74-4049-a41b-e3396f4f06da",
+      "rows": 800000,
+      "sum": 399850660889,
+      "gets": 8,
+      "heads": 0,
+      "bytes": 3974304,
+      "query_ms": 303.52813999996897,
+      "queue_ms": 5.558
+    },
+    {
+      "label": "pinned snapshot after commit",
+      "worker": "small-reader",
+      "session": "85188d8a-810b-49b1-96e9-3ba41b44a709",
+      "query": "9c9e3961-5b0c-42a8-8df4-431327247c87",
+      "rows": 800000,
+      "sum": 399850660889,
+      "gets": 0,
+      "heads": 0,
+      "bytes": 0,
+      "query_ms": 205.41530299999522,
+      "queue_ms": 5.6080000000000005
+    },
+    {
+      "label": "second reader sees commit",
+      "worker": "small-reader-b",
+      "session": "05a0333d-b8b5-49af-9603-0177259f3b59",
+      "query": "397dc4da-f843-4619-aa8c-692df12ac732",
+      "rows": 900000,
+      "sum": 449831323874,
+      "gets": 1,
+      "heads": 0,
+      "bytes": 893729,
+      "query_ms": 248.61714899998333,
+      "queue_ms": 4.71
+    },
+    {
+      "label": "first reader sees commit",
+      "worker": "small-reader",
+      "session": "85188d8a-810b-49b1-96e9-3ba41b44a709",
+      "query": "1236f3da-79d3-43c2-812b-31f94974427e",
+      "rows": 900000,
+      "sum": 449831323874,
+      "gets": 1,
+      "heads": 0,
+      "bytes": 893729,
+      "query_ms": 252.1426550000001,
+      "queue_ms": 5.257000000000001
+    },
+    {
+      "label": "new session sees current snapshot",
+      "worker": "small-reader",
+      "session": "5378d87d-7051-4477-98d7-67bc7362427b",
+      "query": "88e938db-9d16-430a-bf50-f5f6991ce78e",
+      "rows": 900000,
+      "sum": 449831323874,
+      "gets": 0,
+      "heads": 0,
+      "bytes": 0,
+      "query_ms": 293.9219299999536,
+      "queue_ms": 4.842
+    },
+    {
+      "label": "new session on restarted second reader",
+      "worker": "small-reader-b",
+      "session": "6216ba38-b07c-44a2-a74f-3e612628e6ff",
+      "query": "7691c397-dc46-4cdb-afa9-e77fa439d586",
+      "rows": 900000,
+      "sum": 449831323874,
+      "gets": 9,
+      "heads": 0,
+      "bytes": 4868033,
+      "query_ms": 226.11285700003236,
+      "queue_ms": 7.184
+    }
+  ],
+  "initial_boot_ids": {
+    "small-reader": "f57aca2b-e5a8-497a-a06d-5b47dde283f1",
+    "small-reader-b": "ebf1a834-51c7-43d8-871d-1a94e6c7c9b2"
+  },
+  "final_boot_ids": {
+    "small-reader": "f57aca2b-e5a8-497a-a06d-5b47dde283f1",
+    "small-reader-b": "a8e5a85a-2663-40b4-abea-8a59aaae5822"
+  },
+  "hint_comparison": [
+    {
+      "block": 0,
+      "policy": "control",
+      "scans": [
+        {
+          "worker": "small-reader",
+          "session": "4f31200a-6668-4e97-ba15-1d3bc82bd28e",
+          "query": "7cdc322e-9ec3-4ec2-b4b7-2c39cce0968f",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 4.944,
+          "table": "sales",
+          "gets": 9,
+          "bytes": 4868033,
+          "open_ms": 1405.4678719999742,
+          "open_to_result_ms": 1575.3649839999753
+        },
+        {
+          "worker": "small-reader",
+          "session": "b33f5dd5-363d-40d7-91d3-07fc846636b7",
+          "query": "d028556a-b252-4dbf-b6e1-6d87eda9fb1e",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 4.719,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1501.2952069999983,
+          "open_to_result_ms": 1690.777836000052
+        },
+        {
+          "worker": "small-reader",
+          "session": "bcf816cf-77fb-4be1-9a02-4969dbddbbdc",
+          "query": "a05c153f-2f76-44cf-8932-691e7e20cece",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 4.934,
+          "table": "sales",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1603.982149999979,
+          "open_to_result_ms": 1855.4431769999837
+        },
+        {
+          "worker": "small-reader",
+          "session": "4876fecf-97c0-45c9-a717-e209aa118b5e",
+          "query": "e414135d-89a8-45cd-8909-762be250310f",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 4.891,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1503.041101000008,
+          "open_to_result_ms": 1697.9481340000007
+        }
+      ],
+      "observation_wall_seconds": 11.675681906000023
+    },
+    {
+      "block": 0,
+      "policy": "hint",
+      "scans": [
+        {
+          "worker": "small-reader-b",
+          "session": "4b33dbcc-c140-4ff4-abcc-2a41eb35a760",
+          "query": "7e2a2445-bc62-4d2a-9e7a-dd8e8608e0fe",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 5.993,
+          "table": "sales",
+          "gets": 1,
+          "bytes": 893729,
+          "open_ms": 1608.6315479999485,
+          "open_to_result_ms": 1840.1500339999757
+        },
+        {
+          "worker": "small-reader",
+          "session": "eb99ae89-d1fa-4ac9-aed7-3e6602de1810",
+          "query": "307273e1-dcdf-416d-b24a-af9b68f335c9",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 5.21,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1614.6369780000214,
+          "open_to_result_ms": 1802.8597210000044
+        },
+        {
+          "worker": "small-reader-b",
+          "session": "e4a8844a-8162-46d5-a65a-e02c5122f251",
+          "query": "fc91dd38-5521-49f1-8c14-5d53e5741b51",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 4.731,
+          "table": "sales",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1598.5953530000074,
+          "open_to_result_ms": 1835.4523869999753
+        },
+        {
+          "worker": "small-reader",
+          "session": "b50e063e-4bdf-4dbf-a755-4bb28271d0a6",
+          "query": "f42388a1-5d6b-4c37-9813-35f880728896",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 6.099,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1490.9154530000137,
+          "open_to_result_ms": 1878.90875100004
+        }
+      ],
+      "observation_wall_seconds": 12.213418231000048
+    },
+    {
+      "block": 1,
+      "policy": "hint",
+      "scans": [
+        {
+          "worker": "small-reader-b",
+          "session": "c5a752a8-112e-4cfb-bcac-3bac688bfaf6",
+          "query": "fe5fb674-2464-43d8-baf6-f14d23b8b416",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 4.681,
+          "table": "sales",
+          "gets": 1,
+          "bytes": 893729,
+          "open_ms": 1600.9378509999692,
+          "open_to_result_ms": 1763.0973579999818
+        },
+        {
+          "worker": "small-reader",
+          "session": "606b4e7c-4045-4a2d-ba88-f33b63c47125",
+          "query": "2871c05c-4371-4126-900e-2619b1bd8a73",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 4.946,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1410.9385159999874,
+          "open_to_result_ms": 1687.6252889999819
+        },
+        {
+          "worker": "small-reader-b",
+          "session": "8c08132b-0846-4b68-8548-31af5a8f0238",
+          "query": "faa9bbdf-6bb4-48d5-95e6-d874df76ef4b",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 4.941,
+          "table": "sales",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1287.3705480000126,
+          "open_to_result_ms": 1515.504232000012
+        },
+        {
+          "worker": "small-reader",
+          "session": "fc6f97ea-602c-48c7-bb41-0d3e0c8271f3",
+          "query": "88b9fea0-b05c-429c-b5d7-5f57e8b70335",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 4.886,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1426.2311710000404,
+          "open_to_result_ms": 1704.7591880000255
+        }
+      ],
+      "observation_wall_seconds": 11.36017214200001
+    },
+    {
+      "block": 1,
+      "policy": "control",
+      "scans": [
+        {
+          "worker": "small-reader",
+          "session": "12ae2afd-3a5c-44be-a818-8642ee58c014",
+          "query": "c6dd968e-6209-41c6-a9c6-553b58bdd663",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 4.969,
+          "table": "sales",
+          "gets": 9,
+          "bytes": 4868033,
+          "open_ms": 1500.5148740000323,
+          "open_to_result_ms": 1663.3227419999912
+        },
+        {
+          "worker": "small-reader",
+          "session": "2dcbac74-1c2a-4ad3-83d2-569a45331710",
+          "query": "d3e54514-ca31-4748-9aab-b3e039906c29",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 4.933,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1505.4117679999877,
+          "open_to_result_ms": 1744.606206999947
+        },
+        {
+          "worker": "small-reader",
+          "session": "25826b81-5f28-4ad7-96d7-56aeb33d3fec",
+          "query": "009dd298-253f-4e1c-b3ac-19aa8a27ca22",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 4.796,
+          "table": "sales",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1405.863786999987,
+          "open_to_result_ms": 1830.2055870000231
+        },
+        {
+          "worker": "small-reader",
+          "session": "3e8f5d68-b171-43a4-855a-f380adfb1a6e",
+          "query": "6e5b79ae-038a-4a98-8241-e660f6fa162f",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 4.6930000000000005,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1306.7627239999524,
+          "open_to_result_ms": 1744.3926909999732
+        }
+      ],
+      "observation_wall_seconds": 11.956404195999994
+    },
+    {
+      "block": 2,
+      "policy": "control",
+      "scans": [
+        {
+          "worker": "small-reader",
+          "session": "c3d2e7f3-a227-4b05-ad18-b0dc308479e1",
+          "query": "f066c531-2904-4541-b46f-ab5ac663d35b",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 5.044,
+          "table": "sales",
+          "gets": 9,
+          "bytes": 4868033,
+          "open_ms": 1415.4923610000196,
+          "open_to_result_ms": 1759.129607000034
+        },
+        {
+          "worker": "small-reader",
+          "session": "26a6c3ef-3b42-4b1e-a2b5-6310fe3151ec",
+          "query": "3f2dd0bf-5cf1-4a3f-bb16-b35b718e4f06",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 5.312,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1291.6745919999926,
+          "open_to_result_ms": 1623.9699950000386
+        },
+        {
+          "worker": "small-reader",
+          "session": "dcd9de12-6cdd-4161-8d58-83a62f54f550",
+          "query": "c7709eaf-3da0-472b-8a5b-9fa283cf5407",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 5.404,
+          "table": "sales",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1406.8875030000072,
+          "open_to_result_ms": 1648.7381979999896
+        },
+        {
+          "worker": "small-reader",
+          "session": "94edcec2-18b2-470e-81aa-bc58a716ab9b",
+          "query": "4dca53fd-abfe-41d8-a1b9-12606dfee020",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 4.827999999999999,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1305.2673400000003,
+          "open_to_result_ms": 1461.6577759999814
+        }
+      ],
+      "observation_wall_seconds": 11.552371804000018
+    },
+    {
+      "block": 2,
+      "policy": "hint",
+      "scans": [
+        {
+          "worker": "small-reader-b",
+          "session": "ed38bd50-bf87-42a2-9583-18357ab18e0e",
+          "query": "fd0e9489-0b88-473b-a9a6-39fbe18f4de5",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 4.630999999999999,
+          "table": "sales",
+          "gets": 1,
+          "bytes": 893729,
+          "open_ms": 1401.9092540000315,
+          "open_to_result_ms": 1628.3409549999988
+        },
+        {
+          "worker": "small-reader",
+          "session": "56eb5500-0f1c-4628-a1bc-96ba918b92f6",
+          "query": "fe50ceff-57e1-49ce-a487-0809700a16ae",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 4.8950000000000005,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1420.4917860000137,
+          "open_to_result_ms": 1691.8712570000025
+        },
+        {
+          "worker": "small-reader-b",
+          "session": "9b940000-4c0d-424c-aaf6-6efef2b46a0f",
+          "query": "15d14353-9e9d-497b-8432-e8ea6f7e5c5d",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 5.036,
+          "table": "sales",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1465.9117869999818,
+          "open_to_result_ms": 1689.971963000005
+        },
+        {
+          "worker": "small-reader",
+          "session": "c0268e76-4dce-4e03-8562-053bde1a5834",
+          "query": "00891553-47ef-41bc-bbe4-efeac96ab8ce",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 4.728000000000001,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1581.5458970000122,
+          "open_to_result_ms": 1730.6776890000037
+        }
+      ],
+      "observation_wall_seconds": 11.376158223999994
+    },
+    {
+      "block": 3,
+      "policy": "hint",
+      "scans": [
+        {
+          "worker": "small-reader-b",
+          "session": "acf8f270-b658-4805-b6a5-01ed877cfacf",
+          "query": "db26af3b-67e4-4173-a33c-662610417606",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 5.422,
+          "table": "sales",
+          "gets": 1,
+          "bytes": 893729,
+          "open_ms": 1411.530747000029,
+          "open_to_result_ms": 1646.9642600000043
+        },
+        {
+          "worker": "small-reader",
+          "session": "01dc13dc-d37d-4dae-976e-b94c732341c1",
+          "query": "15f0ae23-d661-4dea-a816-168a561806e8",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 5.39,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1494.2034329999956,
+          "open_to_result_ms": 1648.5964539999713
+        },
+        {
+          "worker": "small-reader-b",
+          "session": "972e741e-c192-4dff-b86f-309eca0f44c4",
+          "query": "aeb44b75-9361-46c1-86ec-b42f4f8c6e73",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 5.253,
+          "table": "sales",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1397.6210839999794,
+          "open_to_result_ms": 1831.034800999987
+        },
+        {
+          "worker": "small-reader",
+          "session": "1e6336b1-a362-4ccb-8a81-80723d5d2df3",
+          "query": "d077c92c-cb92-400b-8ac7-64e17df07873",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 6.8069999999999995,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1297.5688350000496,
+          "open_to_result_ms": 1491.9114920000425
+        }
+      ],
+      "observation_wall_seconds": 11.752429432999975
+    },
+    {
+      "block": 3,
+      "policy": "control",
+      "scans": [
+        {
+          "worker": "small-reader",
+          "session": "c1eca7c0-a7d5-4dbe-9773-e98f5f99b35b",
+          "query": "3da3bd76-4c3a-4284-9d58-1f44aa2c7c1f",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 5.173,
+          "table": "sales",
+          "gets": 9,
+          "bytes": 4868033,
+          "open_ms": 1793.0799259999617,
+          "open_to_result_ms": 2186.5844609999954
+        },
+        {
+          "worker": "small-reader",
+          "session": "ce706c67-d556-44c0-8405-81626356b239",
+          "query": "aaf367c4-0877-4137-8bdb-f3a46cda9eac",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 4.803,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1309.874146000027,
+          "open_to_result_ms": 1544.1505750000033
+        },
+        {
+          "worker": "small-reader",
+          "session": "11268b66-3766-4766-bfb8-b169409af4f9",
+          "query": "304990e1-c8d3-45ce-a63e-6e801ebcbc5e",
+          "count": 900000,
+          "sum": 449831323874,
+          "queue_ms": 5.205,
+          "table": "sales",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1609.6483469999612,
+          "open_to_result_ms": 1884.8556609999605
+        },
+        {
+          "worker": "small-reader",
+          "session": "3058fa55-95e0-447b-bb43-40ff1e2775d6",
+          "query": "8c629aa7-8aa6-4d51-9b24-c619f7310508",
+          "count": 800000,
+          "sum": 399850660889,
+          "queue_ms": 4.88,
+          "table": "inventory",
+          "gets": 0,
+          "bytes": 0,
+          "open_ms": 1297.3935709999864,
+          "open_to_result_ms": 1587.0398270000123
+        }
+      ],
+      "observation_wall_seconds": 11.871764574999986
+    }
+  ],
+  "reader_controls": {
+    "busy_query": "3734439d-b69c-4908-ba7f-f33b02520e32",
+    "busy_worker": "small-reader-b",
+    "when_busy": {
+      "worker": "small-reader",
+      "session": "ae6746ee-6496-4620-a4da-5346cdd68550",
+      "query": "427e1821-3489-4958-a892-bf37cd5e227f",
+      "count": 900000,
+      "sum": 449831323874,
+      "queue_ms": 4.959
+    },
+    "before_restart": {
+      "small-reader": "f57aca2b-e5a8-497a-a06d-5b47dde283f1",
+      "small-reader-b": "a8e5a85a-2663-40b4-abea-8a59aaae5822"
+    },
+    "after_restart": {
+      "small-reader": "f57aca2b-e5a8-497a-a06d-5b47dde283f1",
+      "small-reader-b": "106599d6-9980-48e3-b2ac-549f10b7ba03"
+    },
+    "after_restart_open": {
+      "worker": "small-reader",
+      "session": "f02b5a85-e0a5-4ec6-ae14-94997dee91cc",
+      "query": "7e789223-d95c-4b00-941c-bd0ef251b365",
+      "count": 900000,
+      "sum": 449831323874,
+      "queue_ms": 4.872
+    }
+  }
+}

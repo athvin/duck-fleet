@@ -47,3 +47,16 @@ On a host with Docker Compose, jq, OpenSSL and PyArrow, run the same trial
 with `bash prototypes/reader-routing/run_gateway.sh "$PWD/reader-cache.json"`.
 It creates its own Compose project, volumes, expiring viewer credential and
 generated schema. The reader gateway binds to loopback port 18982 by default.
+
+### Two matched hosted runs
+
+Each run alternated four pairs of trials on new sales and inventory files. In every pair the sales reader already held the old snapshot, and the writer committed 100,000 new rows before the measured sessions opened. The hint saved eight Parquet GETs and 3,974,304 bytes in each of the eight pairs. All 64 measured queries returned the expected row count and sum. The active-query and worker-restart controls both opened their next session on the available sibling.
+
+| Both runs, 32 fresh sessions per policy | Default | Workload hint |
+| --- | ---: | ---: |
+| Parquet GETs | 72 | 8 |
+| Parquet bytes | 38,944,264 | 7,149,832 |
+| Open through decoded result, median / p95 | 2,324 / 3,319 ms | 2,249 / 3,117 ms |
+| Gateway queue, median / p95 | 5.91 / 9.89 ms | 6.57 / 9.44 ms |
+
+Within each run the client p95 was 2,187 versus 1,879 ms and 3,354 versus 3,135 ms, respectively. These are nearest-rank estimates from 16 sessions per arm per run. The fixed two-reader test used an unmetered local object store. The observation windows totaled 123.32 seconds on the control and 122.45 seconds on the treatment, including the harness's worker-status and origin checks. A paid cost comparison requires host lifetime and applicable request and transfer charges. [First raw run](observations/46421516520-attempt-1.json) · [Independent repeat](observations/46421516520-attempt-2.json) · [Tested revision](https://github.com/athvin/duck-fleet/commit/f185b2ab541ba4ea8d0d0d8c2a2837a5434f5846)
