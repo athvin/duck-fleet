@@ -155,7 +155,7 @@ def run_case(directory, cohort, name, threads, token):
         print(f'{cohort} {name} at {threads} threads verified {len(candidates)} isolated models', flush=True)
 
 
-def qualify(directory, name, threads, token, url):
+def qualify(directory, name, threads, token, url, *, live_forecast=False):
     schema = "prewarm_eval_" + uuid.uuid4().hex
     record = {
         "study": "on-demand fixture qualification",
@@ -172,20 +172,21 @@ def qualify(directory, name, threads, token, url):
             record["project_sha256"] = write_project(project, name, schema)
             output.write_text(json.dumps(record, indent=2) + "\n")
             since = datetime.now(timezone.utc) - timedelta(seconds=2)
-            begin = time.monotonic()
-            dbt(
-                project,
-                token,
-                "build",
-                "--threads",
-                str(threads),
-                "--otel-file-name",
-                "schedule.jsonl",
-                "--show",
-                "taskgraph",
-                "taskdispatch",
-            )
-            record["build_seconds"] = round(time.monotonic() - begin, 3)
+            args = ("build", "--threads", str(threads), "--otel-file-name", "schedule.jsonl",
+                    "--show", "taskgraph", "taskdispatch")
+            if live_forecast:
+                from live_forecast import observe_build
+                host = json.loads((directory / "node-before-trial.json").read_text())
+                capacity = "single Kind node ready before trial" if (
+                    host["ready"] and datetime.fromisoformat(host["observed_at"].replace("Z", "+00:00")) <= datetime.now(timezone.utc)
+                ) else "unknown"
+                elapsed, prediction = observe_build(dbt, project, token, args, name, threads, record["project_sha256"], capacity)
+                record["forecast"] = prediction
+            else:
+                begin = time.monotonic()
+                dbt(project, token, *args)
+                elapsed = time.monotonic() - begin
+            record["build_seconds"] = round(elapsed, 3)
             manifest = json.loads((project / "target/manifest.json").read_text())
             results = json.loads((project / "target/run_results.json").read_text())
             with (project / "logs/schedule.jsonl").open() as stream:
@@ -203,6 +204,15 @@ def qualify(directory, name, threads, token, url):
                 "incomplete fixture schedule",
             )
             require(all(r["status"] == "success" for r in results["results"]), "a dbt node failed")
+            if live_forecast:
+                require(prediction["invocation"] == schedule["invocation"] and not prediction["fallback"]
+                        and set(prediction["candidates"]) == candidates,
+                        "live forecast did not match the final invocation and candidates")
+                for node, result in prediction["candidates"].items():
+                    delta_ms = (result["actual_dispatch_ns"] - schedule["announced_unix_nano"]) / 1e6
+                    require(abs(delta_ms - schedule["nodes"][node]["dispatch_ms"]) < 1e-6,
+                            "live observer missed the actual dispatch")
+
             pods = pod_observations(client, record["invocation"], since, candidates)
             record["pods"] = pods
             output.write_text(json.dumps(record, indent=2) + "\n")
@@ -240,14 +250,14 @@ def qualify(directory, name, threads, token, url):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
-    parser.add_argument('--study', choices=['replay-baseline', 'evaluation-fixtures', 'both'], default='replay-baseline')
+    parser.add_argument('--study', choices=['replay-baseline', 'evaluation-fixtures', 'prospective-forecast', 'both'], default='replay-baseline')
     args = parser.parse_args()
     directory = args.directory
     directory.mkdir(parents=True, exist_ok=True)
     plan = [(cohort, name, threads) for cohort in ('training', 'evaluation') for name in PROJECTS for threads in (1, 4)]
-    if args.study == 'evaluation-fixtures':
+    if args.study in ('evaluation-fixtures', 'prospective-forecast'):
         plan = []
-    if args.study in ('evaluation-fixtures', 'both'):
+    if args.study in ('evaluation-fixtures', 'prospective-forecast', 'both'):
         plan.extend([('qualification', 'orders', 1), ('qualification', 'sensors', 1), ('qualification', 'sensors', 4)])
     (directory / 'plan.json').write_text(json.dumps(plan, indent=2) + '\n')
     token = os.environ.pop('DUCKFLEET_TOKEN')
@@ -265,7 +275,8 @@ def main():
             operator.http.close()
             for cohort, name, threads in plan:
                 if cohort == 'qualification':
-                    qualify(directory, name, threads, credential['token'], os.environ['DUCKFLEET_URL'])
+                    qualify(directory, name, threads, credential['token'], os.environ['DUCKFLEET_URL'],
+                            live_forecast=args.study in ('prospective-forecast', 'both'))
                 else:
                     run_case(directory, cohort, name, threads, credential['token'])
         finally:

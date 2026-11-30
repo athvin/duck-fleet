@@ -5,7 +5,7 @@ on:
       study:
         description: Choose the replay baseline or the independent on-demand pilot fixtures
         type: choice
-        options: [replay-baseline, evaluation-fixtures, both]
+        options: [replay-baseline, evaluation-fixtures, prospective-forecast, both]
         default: replay-baseline
       artifact_run:
         description: DuckFleet dbt build for the pinned source revision
@@ -16,6 +16,7 @@ on:
       - '.github/workflows/prewarm-observations.yml'
       - 'prototypes/prewarm/kind_capture.py'
       - 'prototypes/prewarm/evaluation_projects.py'
+      - 'prototypes/prewarm/live_forecast.py'
 permissions:
   contents: read
   actions: read
