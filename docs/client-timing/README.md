@@ -114,13 +114,16 @@ persistent pool and isolated workers. Each model checks three single-row results
 in one session. The first read includes any lazy setup inside the macro call.
 The other two reuse the session. The two invocations use one and four dbt
 threads. The artifact records the dbt process wall time, summed model spans,
-and summed query intervals separately. Concurrent spans can overlap.
+summed in-worker execution time, and summed query intervals separately. Concurrent spans can overlap.
 
 Each request includes the parent process's monotonic stopwatch around dbt log
 markers, client-local cumulative times to headers, first body, first decoded
 batch and consumption, and the exact gateway request and session IDs. The
 reconciliation check compares the stopwatch with query time plus any session
-open inside the bracket. The per-model open time is counted once. Times from
+open inside the bracket and any synchronous close of the previous session on
+the same handoff. The per-model open time is counted once. The incoming model
+ID ties each handoff to the worker that incurred it. Times from
 dbt's log events help locate gaps before and after the transport operations.
-The isolated pod request and dbt first open attempt use different process
+The execute envelope, worker dispatch and first HTTP open attempt are recorded
+separately. The isolated pod request and dbt first open attempt use different process
 clocks on the same Kind host.

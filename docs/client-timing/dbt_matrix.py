@@ -75,7 +75,8 @@ def fixture(project, modes):
 
 
 def execute(project, threads, env):
-    command = ["dbt", "--profiles-dir", ".", "run", "--threads", str(threads), "--otel-file-name", "timing.jsonl"]
+    command = ["dbt", "--profiles-dir", ".", "run", "--threads", str(threads), "--otel-file-name", "timing.jsonl",
+               "--show", "taskdispatch"]
     marks = {}
     began = time.perf_counter_ns()
     with subprocess.Popen(command, cwd=project, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -105,25 +106,36 @@ def history(gateway, invocation, since, relation, fields, column):
 
 
 def telemetry(project):
-    opens, queries, spans, marks = {}, {}, {}, {}
+    opens, queries, spans, marks, closes = {}, {}, {}, {}, []
+    worker_events = defaultdict(dict)
     for line in (project / "logs/timing.jsonl").read_text().splitlines():
         event = json.loads(line)
         attrs = event.get("attributes", {})
         if attrs.get("result_type") == "duckfleet_transport":
             rec = json.loads(attrs["content"])
+            if rec["operation"] == "session_close":
+                closes.append(rec)
+                continue
             if rec["operation"] == "session_open":
                 target, key = opens, rec["session"]
-            else:
+            elif rec["operation"] == "query":
                 target, key = queries, rec["request"]
+            else:
+                continue
             if key in target:
                 raise ValueError(f"duplicate transport observation {key}")
             target[key] = rec
+        elif attrs.get("result_type") in ("task_dispatch", "task_worker_complete"):
+            node, stage = attrs["content"], attrs["result_type"]
+            if stage in worker_events[node]:
+                raise ValueError(f"{node}: duplicate worker event {stage}")
+            worker_events[node][stage] = int(event["time_unix_nano"]) / 1000
         elif (event["record_type"] == "SpanEnd" and event["event_type"].endswith(".NodeEvaluated")
               and attrs.get("phase") == "EXECUTION_PHASE_RUN"):
             spans[attrs["unique_id"]] = [int(event[k]) / 1000 for k in ("start_time_unix_nano", "end_time_unix_nano")]
         elif event["event_type"].endswith(".UserLogMessage") and (m := MARKER.fullmatch(event.get("body", ""))):
             marks[(m[1], int(m[2]), m[3])] = int(event["time_unix_nano"]) / 1000
-    return opens, queries, spans, marks
+    return opens, queries, spans, marks, closes, worker_events
 
 
 def distribution(values):
@@ -132,7 +144,7 @@ def distribution(values):
 
 
 def collect(project, models, invocation, gateway, since, marks, wall, threads):
-    opens, queries, spans, wall_marks = telemetry(project)
+    opens, queries, spans, wall_marks, closes, worker_events = telemetry(project)
     rows = history(gateway, invocation, since, "query_history", QUERY_FIELDS, "accepted_at")
     expected_pods = {node for node, (mode, _) in models.items() if mode == "isolated"}
     deadline = time.monotonic() + 90
@@ -159,13 +171,21 @@ def collect(project, models, invocation, gateway, since, marks, wall, threads):
         if not op["complete"] or op["node"] != node or op["invocation"] != invocation or session in measured_sessions:
             raise ValueError(f"{node}: missing independent session open")
         start_us, end_us = spans[node]
-        details = {"open": op, "node_execute_start_us": start_us, "node_execute_end_us": end_us,
+        dispatch_us = worker_events[node]["task_dispatch"]
+        complete_us = worker_events[node]["task_worker_complete"]
+        if not start_us <= dispatch_us <= complete_us <= end_us:
+            raise ValueError(f"{node}: worker dispatch or completion outside the model envelope")
+        attempt_us = op["start_unix_us"] + op["first_attempt_us"]
+        details = {"dispatch_us": dispatch_us, "worker_complete_us": complete_us,
+                   "node_execute_to_dispatch_ms": (dispatch_us - start_us) / 1000,
+                   "dispatch_to_first_open_attempt_ms": (attempt_us - dispatch_us) / 1000,
+                   "open": op, "node_execute_start_us": start_us, "node_execute_end_us": end_us,
                    "node_execute_to_first_open_attempt_ms": (op["start_unix_us"] + op["first_attempt_us"] - start_us) / 1000}
-        worker = [p for p in pods if p["model_id"] == node and p["session_id"] == session and p["started_at"]]
-        if len(worker) != int(mode == "isolated"):
+        node_pods = [p for p in pods if p["model_id"] == node and p["session_id"] == session and p["started_at"]]
+        if len(node_pods) != int(mode == "isolated"):
             raise ValueError(f"{node}: compute history disagrees with selected mode")
-        if worker:
-            pod = worker[0]
+        if node_pods:
+            pod = node_pods[0]
             if not pod["ready_at"] or not pod["ended_at"] or pod["state"] != "terminated":
                 raise ValueError(f"{node}: incomplete pod history")
             requested_us = datetime.fromisoformat(pod["requested_at"]).timestamp() * 1e6
@@ -187,7 +207,20 @@ def collect(project, models, invocation, gateway, since, marks, wall, threads):
             # with that caller bracket. All interval boundaries here are on the dbt host.
             overlap_us = max(0, min(op["start_unix_us"] + op["total_us"], wall_marks[end_key])
                              - max(op["start_unix_us"], wall_marks[begin_key]))
-            gap = caller_ms - (boundaries[-1] + overlap_us) / 1000
+            gap_without_close = caller_ms - (boundaries[-1] + overlap_us) / 1000
+            # Rebinding a thread can synchronously close its previous model's session.
+            # Join by the incoming node and interval so concurrent closes remain separate.
+            handoffs = [c for c in closes if c["reason"] == "rebind" and c["incoming_node"] == node
+                        and c["invocation"] == invocation and c["session"] != session
+                        and wall_marks[begin_key] <= c["start_unix_us"] < q["start_unix_us"]]
+            if len(handoffs) > 1:
+                raise ValueError(f"{node}: ambiguous close during one read")
+            close = handoffs[0] if handoffs else None
+            if close and (not close["complete"] or close["start_unix_us"] + close["total_us"] > q["start_unix_us"]):
+                raise ValueError(f"{node}: incomplete or overlapping close and submission")
+            if close and overlap_us and close["start_unix_us"] + close["total_us"] > op["start_unix_us"]:
+                raise ValueError(f"{node}: preceding session close overlaps the new open")
+            gap = gap_without_close - (close["total_us"] / 1000 if close else 0)
             first_start = op["start_unix_us"] if overlap_us else q["start_unix_us"]
             bracket = {"begin_us": wall_marks[begin_key], "end_us": wall_marks[end_key],
                        "begin_to_first_transport_ms": (first_start - wall_marks[begin_key]) / 1000,
@@ -197,6 +230,7 @@ def collect(project, models, invocation, gateway, since, marks, wall, threads):
             group = f"{mode}/{workload}/" + ("fresh" if pos == 0 else "reused")
             rec = {"cell": group, "position": pos + 1, "history": row, "transport": q,
                    "caller_ms": caller_ms, "open_inside_caller_ms": overlap_us / 1000,
+                   "previous_session_close": close, "caller_minus_open_and_query_ms": gap_without_close,
                    "caller_minus_observed_ms": gap, "dbt_log_bracket": bracket, "reconciled": abs(gap) <= max(50, caller_ms * 0.05)}
             observed.append(rec)
             cells[group].append(rec)
@@ -210,8 +244,9 @@ def collect(project, models, invocation, gateway, since, marks, wall, threads):
             summary[group][key.removesuffix("_us")] = distribution([r["transport"][key] / 1000 for r in data])
     other = [{"history": row, "transport": queries.get(row["request_id"])} for row in rows if row["model_id"] not in models]
     return {"threads": threads, "invocation": invocation, "dbt_wall_ms": wall, "sessions": measured_sessions,
-            "other_invocation_queries": other,
+            "other_invocation_queries": other, "session_closes": closes,
             "sum_model_execution_ms": sum((v[1] - v[0]) / 1000 for v in spans.values()),
+            "sum_model_worker_ms": sum((s["worker_complete_us"] - s["dispatch_us"]) / 1000 for s in measured_sessions.values()),
             "sum_model_query_ms": sum(r["transport"]["total_us"] / 1000 for r in observed),
             "requests": observed, "summary": summary}
 
