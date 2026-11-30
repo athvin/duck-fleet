@@ -414,6 +414,7 @@ impl Service {
         &self,
         id: Uuid,
         waiter: oneshot::Sender<Reply>,
+        ready: bool,
     ) -> Result<bool, ApiError> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         // A prior close can finish between the DB predicate and publication.
@@ -428,6 +429,9 @@ impl Service {
             return Err(ApiError::new(failure::CAPACITY, "close already pending"));
         }
         waiters.push(waiter);
+        if ready {
+            state.close_ready.insert(id);
+        }
         self.wake.notify_one();
         Ok(true)
     }
@@ -483,11 +487,11 @@ impl Service {
                         }
                     }
                 };
-                let closing = queue::begin_close(client, id, &service.epoch, &intent)?;
-                if closing {
-                    service.register_close_waiter(id, waiter)
-                } else {
-                    Ok(false)
+                match queue::begin_close(client, id, &service.epoch, &intent)? {
+                    queue::CloseState::Unchanged => Ok(false),
+                    state => {
+                        service.register_close_waiter(id, waiter, state == queue::CloseState::Ready)
+                    }
                 }
             })
             .await?;
@@ -594,7 +598,8 @@ impl Service {
                 if let Some(intent) = intent {
                     if queue::begin_close(client, row.session_id, &self.epoch, &intent).map_err(
                         |error| anyhow::anyhow!("conditional cleanup failed: {}", error.0.kind),
-                    )? {
+                    )? != queue::CloseState::Unchanged
+                    {
                         self.state
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
@@ -768,7 +773,8 @@ mod tests {
         let id = Uuid::new_v4();
         service.register_local(id);
         let (first, receiver) = oneshot::channel();
-        assert!(service.register_close_waiter(id, first).unwrap());
+        assert!(service.register_close_waiter(id, first, true).unwrap());
+        assert_eq!(service.take_close_ready(), vec![id]);
         // The first close finishes after a repeat passed its DB predicate,
         // before that repeat can publish its local waiter.
         service.session_closed(id);
@@ -776,7 +782,7 @@ mod tests {
             matches!(receiver.await.unwrap().unwrap(), Output::Json(value) if value["closed"] == true)
         );
         let (late, receiver) = oneshot::channel();
-        assert!(!service.register_close_waiter(id, late).unwrap());
+        assert!(!service.register_close_waiter(id, late, true).unwrap());
         assert!(receiver.await.is_err());
         assert!(service.state.lock().unwrap().close_waiters.is_empty());
         service.stop();

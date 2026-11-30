@@ -305,7 +305,7 @@ fn fixtures(client: &mut Client, config: &postgres::Config) -> Result<()> {
         &[&alice.credential_id],
     )?;
     anyhow::ensure!(
-        !api(queue::begin_close(
+        api(queue::begin_close(
             client,
             rotation.session_id,
             &w1,
@@ -313,7 +313,7 @@ fn fixtures(client: &mut Client, config: &postgres::Config) -> Result<()> {
                 credential_id: stale.identity.credential_id,
                 authority_generation: stale.generation
             }
-        ))?,
+        ))? == queue::CloseState::Unchanged,
         "stale opener cleanup closed accepted B"
     );
     let current = queue::authorities(client, &w1)?
@@ -349,6 +349,25 @@ fn fixtures(client: &mut Client, config: &postgres::Config) -> Result<()> {
         outcome(client, qe.request_id)? == ("expired".into(), "not_executed".into()),
         "queued expiry missing"
     );
+
+    // An explicit close can wake the engine immediately only after the durable
+    // row fences admission and there is no accepted request left to settle.
+    let closing = session(client, &w1, &bob)?;
+    let pending = query();
+    accepted(submit(client, &closing, pending.clone(), &bob)?)?;
+    let intent = queue::CloseIntent::Explicit { actor: bob.clone() };
+    anyhow::ensure!(
+        api(queue::begin_close(client, closing.session_id, &w1, &intent))?
+            == queue::CloseState::AwaitingSettlement,
+        "accepted work was marked ready to close"
+    );
+    queue::poll_control(client, &w1, false, 64)?;
+    anyhow::ensure!(
+        api(queue::begin_close(client, closing.session_id, &w1, &intent))?
+            == queue::CloseState::Ready,
+        "settled, fenced session did not become ready to close"
+    );
+    queue::session_closed(client, closing.session_id, &w1)?;
 
     fairness_fixture(client, &w1, &rotated, &bob)?;
     limit_fixtures(client, config, &w1, &w2, &rotated, &bob)?;

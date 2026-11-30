@@ -734,7 +734,7 @@ fn revocation(
         .context("authority missing")?;
     policy(gateway, "alice", vec![Role::Analyst], vec![])?;
     anyhow::ensure!(
-        !api(queue::begin_close(
+        api(queue::begin_close(
             worker,
             s.session_id,
             epoch,
@@ -742,7 +742,7 @@ fn revocation(
                 authority_generation: stale.generation,
                 policy_version: stale.authority_policy_version
             }
-        ))?,
+        ))? == queue::CloseState::Unchanged,
         "stale policy cleanup closed a regranted session"
     );
     Ok(())

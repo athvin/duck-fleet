@@ -100,6 +100,13 @@ pub(crate) enum GrantResult {
     Granted(Box<ExecutionGrant>),
     Refused { request_id: Uuid, error: ApiError },
 }
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CloseState {
+    Unchanged,
+    AwaitingSettlement,
+    Ready,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum CloseIntent {
     Explicit {
@@ -1241,10 +1248,10 @@ pub(crate) fn begin_close(
     id: Uuid,
     epoch: &WorkerEpoch,
     intent: &CloseIntent,
-) -> Result<bool, ApiError> {
+) -> Result<CloseState, ApiError> {
     let mut tx = api(client.transaction())?;
     api(bounded(&mut tx))?;
-    let Some(row)=api(tx.query_opt("SELECT * FROM queue_sessions WHERE session_id=$1 AND worker_id=$2 AND boot_id=$3 AND closed_at IS NULL FOR UPDATE",&[&id.to_string(),&epoch.worker_id,&epoch.boot_id.to_string()]))? else {return Ok(false)};
+    let Some(row)=api(tx.query_opt("SELECT * FROM queue_sessions WHERE session_id=$1 AND worker_id=$2 AND boot_id=$3 AND closed_at IS NULL FOR UPDATE",&[&id.to_string(),&epoch.worker_id,&epoch.boot_id.to_string()]))? else {return Ok(CloseState::Unchanged)};
     let owner = row.get::<_, Option<String>>("owner_principal_id");
     let matches = match intent {
         CloseIntent::Explicit { actor } => {
@@ -1296,7 +1303,7 @@ pub(crate) fn begin_close(
             policy_version,
         } => {
             if row.get::<_, i64>("authority_generation") != *authority_generation {
-                return Ok(false);
+                return Ok(CloseState::Unchanged);
             }
             if let Some(id) = row.get::<_, Option<String>>("authority_principal_id") {
                 authz::policy_fence_in(&mut tx, &id)?;
@@ -1332,14 +1339,20 @@ pub(crate) fn begin_close(
         }
     };
     if !matches {
-        return Ok(false);
+        return Ok(CloseState::Unchanged);
     }
     api(tx.execute(
         "UPDATE queue_sessions SET closing=true WHERE session_id=$1",
         &[&id.to_string()],
     ))?;
     api(tx.commit())?;
-    Ok(true)
+    // The row lock serialized admission with the closing flag. After commit
+    // a session with no outstanding request cannot accept another statement.
+    Ok(if row.get::<_, Option<String>>("outstanding").is_none() {
+        CloseState::Ready
+    } else {
+        CloseState::AwaitingSettlement
+    })
 }
 pub(crate) fn authorities(
     client: &mut Client,
