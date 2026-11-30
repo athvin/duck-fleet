@@ -314,6 +314,19 @@ data_tests:
 To share one physical pod across several tests in the same invocation, assign
 them to a declared compute group. [Shared isolated compute](docs/dbt-compute-groups.md)
 
+### DuckLake model layout
+
+The pinned dbt client accepts `partitioned_by` and `sorted_by` on DuckFleet table
+and incremental models. Put the output column names in the order DuckLake
+should use them. The integration fixture partitions its orders by customer and
+sorts each partition by update time and order ID.
+
+Layout changes on incremental models apply to subsequent writes. Use a full
+refresh with a replayable source when existing files must use the new layout.
+In the measured selective-read workload, eight partitions reduced cold reads
+from 18.30 MB to 2.68 MB. At 256 partitions the broad scan requested 512 files.
+Choose keys using the actual filter pattern and file sizes. [Adapter configuration and measured workloads](https://github.com/athvin/dbt/blob/duckfleet-v0.1.17/docs/benchmarks/duckfleet-layout.md)
+
 ## Layout
 
 ```text

@@ -3,6 +3,8 @@
     meta={'platform': {'tags': {'team': 'harness'}}},
     unique_key='order_id',
     incremental_strategy='delete+insert',
+    partitioned_by=['customer_id'],
+    sorted_by=['updated_at', 'order_id'],
     pre_hook='create or replace temp table hook_marker as select 42 as value',
     post_hook="select case when (select value from hook_marker) = 42 then 1 else error('hook lost its session') end"
 ) }}
