@@ -13,7 +13,9 @@ import tempfile
 import time
 import uuid
 
+from evaluation_projects import expected, write_project
 from observations import observe
+from session_handoff import require, sql
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'docs/client-timing'))
@@ -153,12 +155,100 @@ def run_case(directory, cohort, name, threads, token):
         print(f'{cohort} {name} at {threads} threads verified {len(candidates)} isolated models', flush=True)
 
 
+def qualify(directory, name, threads, token, url):
+    schema = "prewarm_eval_" + uuid.uuid4().hex
+    record = {
+        "study": "on-demand fixture qualification",
+        "project": name,
+        "threads": threads,
+        "schema": schema,
+        "state": "started",
+    }
+    output = directory / f"qualification-{name}-{threads}.json"
+    client = Gateway(url, token)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            record["project_sha256"] = write_project(project, name, schema)
+            output.write_text(json.dumps(record, indent=2) + "\n")
+            since = datetime.now(timezone.utc) - timedelta(seconds=2)
+            begin = time.monotonic()
+            dbt(
+                project,
+                token,
+                "build",
+                "--threads",
+                str(threads),
+                "--otel-file-name",
+                "schedule.jsonl",
+                "--show",
+                "taskgraph",
+                "taskdispatch",
+            )
+            record["build_seconds"] = round(time.monotonic() - begin, 3)
+            manifest = json.loads((project / "target/manifest.json").read_text())
+            results = json.loads((project / "target/run_results.json").read_text())
+            with (project / "logs/schedule.jsonl").open() as stream:
+                schedule = observe(
+                    [json.loads(line) for line in stream if line.strip()], manifest=manifest, results=results
+                )
+            record.update(invocation=results["metadata"]["invocation_id"], schedule=schedule)
+            output.write_text(json.dumps(record, indent=2) + "\n")
+            candidates = {node for node, data in schedule["nodes"].items() if data["warm_candidate"]}
+            require(
+                {node.rsplit(".", 1)[-1] for node in candidates}
+                == ({"orders_daily", "orders_result"} if name == "orders" else {f"branch_{i}" for i in range(8)})
+                and not schedule["incomplete"]
+                and all(n["worker_complete_ms"] is not None for n in schedule["nodes"].values()),
+                "incomplete fixture schedule",
+            )
+            require(all(r["status"] == "success" for r in results["results"]), "a dbt node failed")
+            pods = pod_observations(client, record["invocation"], since, candidates)
+            record["pods"] = pods
+            output.write_text(json.dumps(record, indent=2) + "\n")
+            placed = [r for r in pods if r["scheduled"] is not None]
+            require(
+                len(placed)
+                == len(candidates)
+                == len({r["pod"] for r in placed})
+                == len({r["session"] for r in placed}),
+                "fixture produced extra workers or sessions",
+            )
+            sid = client.open({"mode": "persistent", "pool": "small"})
+            try:
+                rows = sql(client, sid, f'SELECT * FROM "{schema}"."{name}_result" ORDER BY segment')
+                require(rows == expected(name), "fixture checksum differs from independently generated input")
+            finally:
+                client.close(sid)
+            record.update(
+                checked_rows=rows,
+                input_rows=sum(r["n"] for r in rows),
+            )
+    finally:
+        try:
+            sid = client.open({"mode": "persistent", "pool": "small"})
+            try:
+                sql(client, sid, f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+            finally:
+                client.close(sid)
+        finally:
+            client.http.close()
+    record["state"] = "qualified"
+    output.write_text(json.dumps(record, indent=2) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
-    directory = parser.parse_args().directory
+    parser.add_argument('--study', choices=['replay-baseline', 'evaluation-fixtures', 'both'], default='replay-baseline')
+    args = parser.parse_args()
+    directory = args.directory
     directory.mkdir(parents=True, exist_ok=True)
     plan = [(cohort, name, threads) for cohort in ('training', 'evaluation') for name in PROJECTS for threads in (1, 4)]
+    if args.study == 'evaluation-fixtures':
+        plan = []
+    if args.study in ('evaluation-fixtures', 'both'):
+        plan.extend([('qualification', 'orders', 1), ('qualification', 'sensors', 1), ('qualification', 'sensors', 4)])
     (directory / 'plan.json').write_text(json.dumps(plan, indent=2) + '\n')
     token = os.environ.pop('DUCKFLEET_TOKEN')
     operator = Gateway(os.environ['DUCKFLEET_URL'], token)
@@ -174,7 +264,10 @@ def main():
                 response.read()
             operator.http.close()
             for cohort, name, threads in plan:
-                run_case(directory, cohort, name, threads, credential['token'])
+                if cohort == 'qualification':
+                    qualify(directory, name, threads, credential['token'], os.environ['DUCKFLEET_URL'])
+                else:
+                    run_case(directory, cohort, name, threads, credential['token'])
         finally:
             with operator.request('DELETE', '/v1/credentials/' + credential['credential_id']) as response:
                 response.read()

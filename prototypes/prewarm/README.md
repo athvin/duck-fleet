@@ -119,6 +119,18 @@ The workflow downloads the pinned fork revision from an artifact-only run of
 revision. When upgrading the diagnostic, update the build and source pins
 together. The workflow verifies the source and archive checksum before use.
 
+### Qualify the independent pilot projects
+
+Choose `evaluation-fixtures` when dispatching the workflow to build the orders
+chain at one thread and the eight-branch sensor project at one and four threads.
+Each build uses a fresh schema and ordinary on-demand placement. The
+`qualification-*.json` records include the project source hash, selected tasks,
+dispatches, terminal allocations, sessions and checked output rows. The orders
+check covers all 31 groups from 20,000 input rows, including each running total.
+The sensor check covers all eight groups from 65,536 rows. Both compare counts,
+sums and weighted checksums against a separate Python calculation. Collect
+paired on-demand and prepared builds separately for the full-build comparison.
+
 ### Replay a completed capture
 
 Download the `kind-dbt-dispatch-observations` artifact to a directory and run
