@@ -38,8 +38,6 @@ jobs:
           export KUBECONFIG="$RUNNER_TEMP/claim-kubeconfig"
           kind create cluster --name duckfleet-claim-trial --kubeconfig "$KUBECONFIG" --wait 90s
           kubectl --context kind-duckfleet-claim-trial create namespace prewarm-claim-trial
-          python3 -m venv "$RUNNER_TEMP/claim-tools"
-          "$RUNNER_TEMP/claim-tools/bin/pip" install --quiet 'psycopg[binary]==3.3.4' 'kubernetes==33.1.0'
       - name: Resolve races and observe pod removal
         env:
           PGPORT: ${{ job.services.postgres.ports[5432] }}
@@ -49,8 +47,13 @@ jobs:
           set -euo pipefail
           export KUBECONFIG="$RUNNER_TEMP/claim-kubeconfig"
           mkdir -p artifacts/prewarm
-          "$RUNNER_TEMP/claim-tools/bin/python" prototypes/prewarm/claim_trial.py \
-            --kind-context kind-duckfleet-claim-trial --output artifacts/prewarm/claim-races.json
+          docker run --rm --network host --user "$(id -u):$(id -g)" \
+            -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD \
+            -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache -e KUBECONFIG=/trial-kubeconfig \
+            -v "$KUBECONFIG:/trial-kubeconfig:ro" -v "$PWD/prototypes/prewarm:/trial:ro" \
+            -v "$PWD/artifacts/prewarm:/evidence" ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
+            uv run --quiet --no-project --with 'psycopg[binary]==3.3.4' --with kubernetes==33.1.0 \
+            /trial/claim_trial.py --kind-context kind-duckfleet-claim-trial --output /evidence/claim-races.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: prewarm-claim-races
