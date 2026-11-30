@@ -1,0 +1,36 @@
+{
+  "speculative_cpu": 3,
+  "lease_seconds": 90,
+  "training": [{
+    "id": "example-fit", "announced_at": "2026-01-01T00:00:00Z",
+    "workload": "chain", "capacity": "fixed fixture", "threads": 1,
+    "nodes": {
+      "setup": {"parents": []}, "parent": {"parents": ["setup"]},
+      "child": {"parents": ["parent"], "cpu": 3, "shape": "3cpu-4Gi-2Gi"}
+    },
+    "events": [
+      {"at": 0, "event": "start", "node": "setup"},
+      {"at": 12, "event": "finish", "node": "setup"},
+      {"at": 12, "event": "start", "node": "parent"},
+      {"at": 56, "event": "finish", "node": "parent"},
+      {"at": 56, "event": "start", "node": "child", "startup": 20},
+      {"at": 78, "event": "finish", "node": "child"}
+    ]
+  }],
+  "evaluation": [{
+    "id": "example-held-out", "announced_at": "2026-01-02T00:00:00Z",
+    "workload": "chain", "capacity": "fixed fixture", "threads": 1,
+    "nodes": {
+      "setup": {"parents": []}, "parent": {"parents": ["setup"]},
+      "child": {"parents": ["parent"], "cpu": 3, "shape": "3cpu-4Gi-2Gi"}
+    },
+    "events": [
+      {"at": 0, "event": "start", "node": "setup"},
+      {"at": 12, "event": "finish", "node": "setup"},
+      {"at": 12, "event": "start", "node": "parent"},
+      {"at": 56, "event": "finish", "node": "parent"},
+      {"at": 56, "event": "start", "node": "child", "startup": 20},
+      {"at": 78, "event": "finish", "node": "child"}
+    ]
+  }]
+}
