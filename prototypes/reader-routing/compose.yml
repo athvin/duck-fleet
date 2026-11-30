@@ -16,5 +16,6 @@ services:
     volumes:
       - ${DUCKFLEET_TRIAL_POOLS:?set the trial pools file}:/etc/duckfleet/trial-pools.json:ro
     depends_on:
+      # The gateway publishes this pool's admission policy during startup.
       worker-small-reader-b:
-        condition: service_healthy
+        condition: service_started

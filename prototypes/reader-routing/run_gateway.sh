@@ -19,7 +19,7 @@ cleanup() {
     for service in worker-small worker-small-reader worker-small-reader-b; do
       echo "Startup diagnostics for $service" >&2
       docker compose logs --no-color --tail 40 "$service" |
-        grep -Eio 'waiting for compatible platform schema|validating scoped catalog role|catalog role validation|attaching the DuckLake catalog|loading extensions|permission denied|schema version [0-9]+|connection refused|authentication failed|out of memory|timed out|does not exist|incompatible schema|failed to initialize ducklake|SQLSTATE [0-9A-Z]{5}' |
+        grep -Eio 'waiting for compatible platform schema|validating scoped catalog role|catalog role validation|attaching the DuckLake catalog|loading extensions|permission denied|schema version [0-9]+|connection refused|authentication failed|out of memory|timed out|does not exist|incompatible schema|failed to initialize ducklake|policy_unavailable|SQLSTATE [0-9A-Z]{5}' |
         sort | uniq -c >&2 || true
     done
   fi
