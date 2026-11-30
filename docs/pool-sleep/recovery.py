@@ -113,21 +113,39 @@ def gateway_uid():
     return gateways[0]["metadata"]["uid"]
 
 
-def prove_slot(client, pool, principal):
+def prove_slot(client, pool, principal, *, check_duplicate=False):
     opened = request(client, "POST", "/v1/sessions", {"compute": {"pool": pool},
                      "context": {"connection_name": "pool-wake-recovery"}})
     session = opened["session_id"]
-    rid = str(uuid4())
-    try:
-        with client.request("POST", f"/v1/sessions/{session}/queries",
-                            {"request_id": rid, "sql": "SELECT 42 AS answer"}) as res:
+    path = f"/v1/sessions/{session}/queries"
+    accepted = []
+
+    def execute(sql):
+        body = {"request_id": str(uuid4()), "sql": sql}
+        with client.request("POST", path, body) as res:
             result = pyarrow.ipc.open_stream(res.read()).read_all().to_pylist()
-        require(result == [{"answer": 42}], "wrong answer on recovered slot")
+        accepted.append({"query_id": body["request_id"], "session_id": session, "status": "succeeded"})
+        return body, result
+
+    proof = {"worker_id": opened["placement"]["worker_id"], "session_id": session}
+    try:
+        if check_duplicate:
+            execute("CREATE TEMP TABLE wake_once (answer INTEGER)")
+            insertion, result = execute("INSERT INTO wake_once VALUES (42) RETURNING answer")
+            require(result == [{"answer": 42}], "accepted write returned the wrong value")
+            client.http.request("POST", client.prefix + path, json.dumps(insertion).encode(), client.headers)
+            proof["duplicate"] = expected_failure(client, 409, "duplicate_request")
+            _, result = execute("SELECT count(*) AS copies, sum(answer) AS total FROM wake_once")
+            require(result == [{"copies": 1, "total": 42}], "retried request changed the table twice")
+            proof["copies"] = 1
+        else:
+            _, result = execute("SELECT 42 AS answer")
+            require(result == [{"answer": 42}], "wrong answer on recovered slot")
     finally:
         client.close(session)
-    row = {"query_id": rid, "session_id": session, "status": "succeeded"}
-    require(row in queries(principal), "accepted statement absent from durable history")
-    return {**row, "answer": 42, "worker_id": opened["placement"]["worker_id"]}
+    observed = queries(principal)
+    require(all(row in observed for row in accepted), "accepted statement absent from durable history")
+    return {**proof, "answer": 42, "accepted": accepted}
 
 
 def blocked_span(principal, earlier):
@@ -218,18 +236,22 @@ def after(evidence, record, url, operator):
     client = Gateway(url, credential["token"])
     try:
         kube("label", "node", NODE, LABEL + "=ready")
-        replay = prove_slot(client, "interactive", principal)
+        replay = prove_slot(client, "interactive", principal, check_duplicate=True)
         workers = pods("duckfleet-pool=interactive")
         require(len(workers) == 1 and workers[0]["metadata"]["uid"] == prior["pending_uid"],
                 "successful caller used a different physical worker")
+        worker, = [c for c in workers[0]["spec"]["containers"] if c["name"] == "worker"]
+        limits = worker["resources"]["limits"]
+        require(limits["cpu"] == "1" and limits["memory"] == "1Gi", "worker exceeded the declared resource shape")
         expected = [evidence["canceled"]["slot_probe"], evidence["deadline"]["slot_probe"], replay]
-        require(queries(principal) == [{k: probe[k] for k in ("query_id", "session_id", "status")}
-                                       for probe in expected], "statement history did not match all three client results")
+        require(queries(principal) == [row for probe in expected for row in probe["accepted"]],
+                "statement history did not match the verified client results")
         final_spans = spans(principal)
         require(sorted(s["session_id"] for s in final_spans if s["session_id"]) ==
                 sorted(p["session_id"] for p in expected), "unexpected open sessions")
         require(all(s["closed_at"] for s in final_spans if s["session_id"]), "a session did not close")
-        record("recovered", {"slot_probe": replay, "spans": final_spans, "statements": queries(principal)})
+        record("recovered", {"slot_probe": replay, "worker_limits": limits, "spans": final_spans,
+                             "statements": queries(principal)})
         until("pool to drain", lambda: worker_state()["desired"] == 0 and not pods("duckfleet-pool=interactive"), 150)
         drained = worker_state()
         require(drained["generation"] == fixture["baseline"]["generation"] + 2, "unexpected replica transitions")

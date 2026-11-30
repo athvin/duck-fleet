@@ -76,7 +76,8 @@ the ready pool must obtain the slot and return 42.
 The workflow then initiates a normal gateway rollout during another pending
 open. It records the original caller's outcome and both gateway pod UIDs.
 Once a fresh client can reach the replacement gateway, the test admits the
-pending worker to the node, checks its UID, verifies the accepted query and
-waits for the pool to return to zero. The artifact includes the observed
+pending worker to the node and checks its UID. It submits an insert twice
+with the same request ID, checks the duplicate refusal, counts exactly one
+inserted row and waits for the pool to return to zero. The artifact includes the observed
 session events, statement IDs and replica transitions. Run this study with
 the `Disposable pool wake recovery` workflow on GitHub Actions.
