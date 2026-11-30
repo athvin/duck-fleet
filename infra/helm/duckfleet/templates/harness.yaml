@@ -43,6 +43,9 @@ spec:
           env:
             - {name: DUCKFLEET_ROLE, value: harness}
             - {name: DUCKFLEET_FAN_ACCOUNTING, value: {{ .Values.harnessFanAccounting | quote }}}
+            {{- if and .Values.harnessFanAccounting .Values.isolatedCompute.maxCpu }}
+            - {name: DUCKFLEET_FAN_NODE_MAX_CPU, value: {{ .Values.isolatedCompute.maxCpu | quote }}}
+            {{- end }}
             - {name: DUCKFLEET_URL, value: "http://server:8080"}
             - {name: EXPECT_S3_PREFIX, value: {{ printf "s3://%s/%s/" .Values.bucket .Values.lakePrefix | quote }}}
             - {name: HOME, value: /tmp}
