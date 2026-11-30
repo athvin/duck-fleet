@@ -10,6 +10,7 @@ on:
       - 'prototypes/prewarm/fenced_dispatch.py'
       - 'prototypes/prewarm/dbt_blocked.py'
       - 'prototypes/prewarm/dbt_handoff.py'
+      - 'prototypes/prewarm/dbt_partial.py'
       - 'prototypes/prewarm/pilot_capacity.py'
       - 'prototypes/prewarm/pilot_dispatch.py'
       - 'prototypes/prewarm/pilot_router.py'
@@ -127,6 +128,7 @@ jobs:
           observe_gate /repo/prototypes/prewarm/fenced_dispatch.py /evidence
           observe_gate /repo/prototypes/prewarm/dbt_blocked.py /evidence
           observe_gate /repo/prototypes/prewarm/dbt_handoff.py /evidence
+          observe_gate /repo/prototypes/prewarm/dbt_partial.py /evidence
           revision=$(git rev-parse HEAD)
           "${kube[@]}" get pods -o json | jq -ec --arg revision "$revision" '
             {revision:$revision,observed_at:(now|todate),standing_images:
