@@ -13,6 +13,10 @@ import statistics
 POLICIES = ("on_demand", "invocation_start", "dependency_start", "just_in_time")
 
 
+class ScheduleConflict(ValueError):
+    """The recorded execution intervals exceed the thread or dependency gates."""
+
+
 def training_samples(runs):
     """Only earlier runs with the same schedule and capacity class feed this replay."""
     durations = collections.defaultdict(list)
@@ -216,7 +220,7 @@ def validate(run):
         previous = at
         if kind == "start" and node not in running | done | skipped:
             if len(running) >= threads or not done.issuperset(nodes[node]["parents"]):
-                raise ValueError(f"{node}: dispatch violates thread or dependency gate")
+                raise ScheduleConflict(f"{node}: dispatch violates thread or dependency gate")
             running.add(node)
             if "shape" in nodes[node] and not (0 <= event["startup"] < math.inf):
                 raise ValueError(f"{node}: missing observed startup")
