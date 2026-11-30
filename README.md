@@ -1467,7 +1467,11 @@ credential Secret the re-run never rotates, and the release with
 `lakePrefix=<namespace>/lake` so no two namespaces share a byte of the bucket.
 `scripts/deprovision-namespace.sh` removes a namespace whole — compute,
 catalog, credentials, PostgreSQL volume — behind two spoken confirmations for
-the primary, and prints rather than runs the bucket-prefix deletion.
+the primary, and prints rather than runs the bucket-prefix deletion. The command
+waits at least five minutes and allows 90 seconds beyond the longest pod termination
+grace for namespace finalization. It returns as soon as deletion completes. After
+30 seconds it reports remaining pods, volumes and application drain messages.
+If the bound expires it reports the namespace conditions and exits with an error.
 
 Isolation is by construction, not discipline: each namespace has its own
 PostgreSQL and passwords, its own bootstrap token and issued credentials, its
