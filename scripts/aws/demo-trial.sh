@@ -54,7 +54,12 @@ done
 "${KUBE[@]}" port-forward --address 127.0.0.1 svc/server 18080:8080 > "$work/forward.log" 2>&1 &
 forward=$!
 for _ in $(seq 1 30); do
-  kill -0 "$forward"
+  if ! kill -0 "$forward" 2>/dev/null; then
+    echo 'Private gateway port-forward exited before the demo started.' >&2
+    if grep -qi forbidden "$work/forward.log"; then echo 'Kubernetes denied the port-forward.' >&2; fi
+    if grep -qi 'address already in use' "$work/forward.log"; then echo 'Local forwarding port is in use.' >&2; fi
+    exit 1
+  fi
   if curl -sf -o /dev/null http://127.0.0.1:18080/healthz; then break; fi
   sleep 1
 done

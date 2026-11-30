@@ -3,6 +3,13 @@
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 assert_cluster
+if [[ "${DUCKFLEET_DEMO_TRIAL:-none}" != none ]]; then
+  if ! "${KUBE[@]}" auth can-i create pods --subresource=portforward --quiet; then
+    echo "Private demo verification requires an authorized port-forward in $NAMESPACE." >&2
+    echo 'Run the demo repository’s EKS verifier from its approved analyst runner.' >&2
+    exit 1
+  fi
+fi
 for target in deployments.apps statefulsets.apps jobs.batch secrets; do
   "${KUBE[@]}" auth can-i create "$target" --quiet || { echo "Missing deploy permission: $target" >&2; exit 1; }
 done

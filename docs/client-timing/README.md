@@ -101,3 +101,60 @@ Score each submission with
 Record both scores, the reviewer count, client and deployment. The proposed
 instrumented gate is at least nine correct diagnoses out of ten. This packet
 exercises the direct HTTP/Arrow client on the deployment where it is generated.
+
+### dbt transport timing
+
+Dispatch the **Disposable client timing** workflow with study `dbt-transport`.
+The workflow verifies a Linux dbt build from the pinned experimental fork
+revision, then uses an expiring analyst credential in the disposable cluster.
+If the default artifact expires, supply a new build run from that same revision.
+
+Each invocation runs two lookup and two aggregation models on each of the small
+persistent pool and isolated workers. Each model checks three single-row results
+in one session. The first read includes any lazy setup inside the macro call.
+The other two reuse the session. The two invocations use one and four dbt
+threads. The artifact records the dbt process wall time, summed model spans,
+summed in-worker execution time, and summed query intervals separately. Concurrent spans can overlap.
+
+Each request includes the parent process's monotonic stopwatch around dbt log
+markers, client-local cumulative times to headers, first body, first decoded
+batch and consumption, and the exact gateway request and session IDs. The
+reconciliation check compares the stopwatch with query time plus any session
+open inside the bracket and any synchronous close of the previous session on
+the same handoff. The per-model open time is counted once. The incoming model
+ID ties each handoff to the worker that incurred it. Times from
+dbt's log events help locate gaps before and after the transport operations.
+The execute envelope, worker dispatch and first HTTP open attempt are recorded
+separately. The isolated pod request and dbt first open attempt use different process
+clocks on the same Kind host.
+
+### Short reads inside dbt models
+
+Run `dbt_short_reads.py OUTPUT_DIRECTORY` with the experimental dbt binary
+on `PATH` and an analyst's `DUCKFLEET_URL` and `DUCKFLEET_TOKEN`. Use a
+disposable gateway with one persistent small worker, a writable trial schema
+and visibility into the analyst's own history. The script creates a unique
+schema per invocation and removes it after the checks. The output directory
+must be new. To regenerate the summary from eight saved invocations, pass
+`--summarize-only`.
+
+Each of four paired blocks runs one and four dbt threads in alternating order.
+Fourteen models execute a lookup. Fourteen other models sum a repeating integer
+sequence over 40 million rows. Each model checks three results on its own
+session. The first call can close the preceding session on a reused dbt thread
+and open the new one. The two later calls reuse the model's session.
+
+| Native gateway, caller median / p95 in ms | First read (56) | Later read (112) |
+| --- | ---: | ---: |
+| One thread, lookup | 367 / 398 | 40 / 49 |
+| Four threads, lookup | 388 / 655 | 92 / 235 |
+| One thread, aggregate | 423 / 563 | 95 / 127 |
+| Four threads, aggregate | 624 / 856 | 282 / 425 |
+
+All 672 requests on one worker generation reconciled to the independent
+stopwatch. On one thread the median close before a fresh lookup was 282 ms.
+At four threads the median queue time for a reused lookup rose from 6 to 58 ms.
+The median full invocation took 16.85 s at one thread and 8.99 s at four.
+The timed dbt processes occupied 1.13 and 0.60 minutes on the local host across
+their four invocations. These are observation windows on a shared development
+machine. The comparison preserves separate model transactions. [Per-block results](dbt-short-read-native.json)
