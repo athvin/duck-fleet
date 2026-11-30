@@ -18,7 +18,7 @@ fn check_addresses(public: &BTreeSet<SocketAddr>, origin: &BTreeSet<SocketAddr>)
     Ok(())
 }
 
-async fn check_leaf(
+async fn check_public_listener(
     builder: reqwest::ClientBuilder,
     url: &Url,
     address: SocketAddr,
@@ -44,6 +44,15 @@ async fn check_leaf(
         peer == Some(leaf),
         "{host} at {address} presented a different leaf certificate. Set the record to DNS only and check the ALB's ACM certificate."
     );
+    ensure!(
+        response.status() == reqwest::StatusCode::OK
+            && response
+                .headers()
+                .get("x-duckfleet-listener")
+                .and_then(|v| v.to_str().ok())
+                == Some("public"),
+        "{host} at {address} did not return healthy public-listener status. Verify the Ingress routes to the gateway public listener on port 8081."
+    );
     Ok(())
 }
 
@@ -52,7 +61,7 @@ async fn probe(url: &Url, alb: &str, leaf: &[u8]) -> Result<()> {
     let (public, origin) = tokio::try_join!(addresses(host), addresses(alb))?;
     check_addresses(&public, &origin)?;
     for address in public {
-        check_leaf(Client::builder(), url, address, leaf).await?;
+        check_public_listener(Client::builder(), url, address, leaf).await?;
     }
     Ok(())
 }
@@ -82,7 +91,7 @@ pub async fn run(args: Vec<String>) -> Result<()> {
         match result {
             Ok(()) => {
                 println!(
-                    "Verified {host} resolves to {alb} and serves the configured ACM certificate"
+                    "Verified {host} resolves to {alb}, serves the configured ACM certificate and reaches the healthy public gateway listener"
                 );
                 return Ok(());
             }
@@ -117,7 +126,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn verifies_the_served_leaf_with_the_public_host_as_sni() -> Result<()> {
+    async fn verifies_the_leaf_and_public_listener_with_the_public_host_as_sni() -> Result<()> {
         use rustls::{ServerConfig, ServerConnection, StreamOwned, pki_types::PrivateKeyDer};
         use std::{
             fs,
@@ -206,7 +215,15 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let address = listener.local_addr()?;
         let server = std::thread::spawn(move || -> Result<()> {
-            for _ in 0..2 {
+            for (status, marker) in [
+                ("200 OK", "X-DuckFleet-Listener: public\r\n"),
+                ("200 OK", "X-DuckFleet-Listener: public\r\n"),
+                ("200 OK", ""),
+                (
+                    "503 Service Unavailable",
+                    "X-DuckFleet-Listener: public\r\n",
+                ),
+            ] {
                 let (stream, _) = listener.accept()?;
                 stream.set_read_timeout(Some(Duration::from_secs(5)))?;
                 let mut stream = StreamOwned::new(ServerConnection::new(tls.clone())?, stream);
@@ -216,8 +233,9 @@ mod tests {
                     line.clear();
                 }
                 ensure!(stream.conn.server_name() == Some("demo.test"));
-                stream.write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\n{marker}Content-Length: 0\r\nConnection: close\r\n\r\n"
                 )?;
                 stream.flush()?;
             }
@@ -225,11 +243,21 @@ mod tests {
         });
         let url = Url::parse(&format!("https://demo.test:{}/healthz", address.port()))?;
         let client = || Client::builder().tls_certs_merge([ca.clone()]);
-        check_leaf(client(), &url, address, &leaf).await?;
-        let wrong = check_leaf(client(), &url, address, b"different leaf")
+        check_public_listener(client(), &url, address, &leaf).await?;
+        let wrong = check_public_listener(client(), &url, address, b"different leaf")
             .await
             .unwrap_err();
         assert!(wrong.to_string().contains("different leaf certificate"));
+        for _ in 0..2 {
+            let wrong_listener = check_public_listener(client(), &url, address, &leaf)
+                .await
+                .unwrap_err();
+            assert!(
+                wrong_listener
+                    .to_string()
+                    .contains("healthy public-listener")
+            );
+        }
         server.join().expect("local TLS server panicked")?;
         Ok(())
     }

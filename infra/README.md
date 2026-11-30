@@ -53,7 +53,7 @@ provider-neutral defaults and retain only the Linux OS selector.
 
 ### Verify an exposed AWS gateway
 
-For a namespace configured with the optional EKS Auto Mode ALB, deployment waits for the Ingress hostname, resolves it alongside the public DNS name, and verifies the leaf certificate served with the public hostname as SNI. The runner needs DNS and TCP 443 access to the gateway and `acm:GetCertificate` on its configured certificate ARN. Each deployment reads the current public leaf from ACM, including after renewal. [AWS GetCertificate](https://docs.aws.amazon.com/acm/latest/APIReference/API_GetCertificate.html)
+For a namespace configured with the optional EKS Auto Mode ALB, deployment waits for the Ingress hostname, resolves it alongside the public DNS name, and verifies the leaf certificate served with the public hostname as SNI. The runner needs DNS and TCP 443 access to the gateway and `acm:GetCertificate` on its configured certificate ARN. Each deployment reads the current public leaf from ACM, including after renewal. The same unauthenticated `HEAD /healthz` request must return HTTP 200 with `X-DuckFleet-Listener: public`. The gateway sets the header only on the dedicated public socket. A healthy target on port 8080 fails this release check. [AWS GetCertificate](https://docs.aws.amazon.com/acm/latest/APIReference/API_GetCertificate.html)
 
 The operator boundary records the ARN in the namespace's `duckfleet-exposure` ConfigMap. For an existing boundary, the operator can refresh it, set `DUCKFLEET_EXPOSURE_CERTIFICATE_ARN` for the deploy, or run with read access to its IngressClassParams. For a proxied record, set the DNS record to DNS only and point it at the hostname in the Ingress status.
 
