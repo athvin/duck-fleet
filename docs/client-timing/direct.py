@@ -87,8 +87,14 @@ def run_caller(options, caller, *, client=None, make_id=uuid.uuid4, opened_sessi
         client = Gateway(os.environ["DUCKFLEET_URL"], os.environ["DUCKFLEET_TOKEN"])
     session = opened_session
     records = []
+    interval_ns = getattr(options, "interval_ms", 0) * 1_000_000
+    next_start = None
     try:
         for i in range(options.requests):
+            if next_start is not None:
+                remaining = next_start - time.perf_counter_ns()
+                if remaining > 0:
+                    time.sleep(remaining / 1_000_000_000)
             key = (i * options.callers + caller) % 4096
             is_control = options.workload == "aggregate"
             sql = ("select sum(i) from range(10000000) t(i)" if is_control else
@@ -99,6 +105,11 @@ def run_caller(options, caller, *, client=None, make_id=uuid.uuid4, opened_sessi
                       "session_opened": session is None, "last_observed": "start"}
             records.append(record)
             start = time.perf_counter_ns()
+            if interval_ns:
+                if next_start is None:
+                    next_start = start
+                record["arrival_lag_ms"] = milliseconds(next_start, start)
+                next_start += interval_ns
             try:
                 if session is None:
                     if options.setup_delay_ms:
@@ -187,6 +198,8 @@ def history(records):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--requests", type=int, default=50, help="requests per caller")
+    parser.add_argument("--interval-ms", type=int, default=0,
+                        help="schedule request starts this many milliseconds apart per caller")
     parser.add_argument("--callers", type=int, default=1)
     parser.add_argument("--sessions", choices=["fresh", "reused"], required=True)
     parser.add_argument("--workload", choices=["lookup", "aggregate"], default="lookup")
@@ -201,6 +214,8 @@ def main():
         parser.error("experiment delays must be nonnegative")
     if min(options.requests, options.callers) < 1:
         parser.error("--requests and --callers must be positive")
+    if options.interval_ms < 0:
+        parser.error("--interval-ms must be nonnegative")
     started_at = dt.datetime.now(dt.timezone.utc).isoformat()
     run_start = time.perf_counter_ns()
     with ThreadPoolExecutor(options.callers) as pool:
@@ -212,6 +227,7 @@ def main():
     if options.trace or options.history:
         history(records)
     report = {"workload": options.workload, "sessions": options.sessions, "callers": options.callers,
+              "interval_ms": options.interval_ms,
               "trace": options.trace, "wall_ms_including_closes": wall,
               "started_at": started_at, "finished_at": finished_at,
               "sessions_opened": sum(bool(row.get("session_id")) and row["session_opened"] for row in records),

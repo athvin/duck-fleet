@@ -19,6 +19,21 @@ The submission interval includes the server queue, preparation and execution. Th
 
 A report retains partial requests and their last observed client phase. Missing server timestamps are counted separately from client errors. A canceled or disconnected HTTP request can have a different terminal server outcome. Use the shared request ID to examine both observations.
 
+When comparing session lifetimes at the same offered load, set `--interval-ms`
+to the same positive interval in both arms. Each caller schedules its requests
+from the first start on its own monotonic clock. A late caller records its
+`arrival_lag_ms` and continues on the original schedule. The per-request
+`client_ms` clock still starts when the caller begins work. Add the arrival lag
+to measure from the scheduled start. The summary reports p50 and p95 arrival
+lag so a missed schedule is visible. Without `--interval-ms`, the caller starts
+the next request as soon as the preceding request and any close finish.
+
+Choose `matched-lookups` when dispatching the disposable client timing
+workflow for a persistent-worker comparison. Each session policy runs first in two of
+the four paired blocks. Each arm sends 16 single-caller lookups per
+block at the selected four- or eight-second interval. The artifact retains all 128 requests,
+their scheduled arrival lag and the identity of the worker that served them.
+
 ## Single-host measurements
 
 These measurements used a native DuckFleet gateway and persistent small worker at revision `20de8cf`, PostgreSQL and a local DuckLake catalog on an eight-core Apple M2. The client used loopback. Four paired blocks alternated ordering, using 20 requests per caller in a reused session. The table excludes the opening request of each session for the warm comparisons. The host was also running a separate ingest benchmark.

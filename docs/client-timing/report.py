@@ -20,15 +20,19 @@ def distribution(values):
 
 
 def summarize(runs, reused_only=False):
-    settings = [(r["workload"], r["sessions"], r["callers"], r["trace"]) for r in runs]
+    settings = [(r["workload"], r["sessions"], r["callers"], r["trace"], r.get("interval_ms", 0))
+                for r in runs]
     if len(set(settings)) != 1:
-        raise ValueError("choose runs with the same workload, session use, caller count and trace setting")
+        raise ValueError("choose runs with the same workload, session use, callers, tracing and arrival interval")
+    workload, sessions, callers, traced, interval_ms = settings[0]
     rows = [row for run in runs for row in run["requests"]
             if not reused_only or not row["session_opened"]]
     if not rows:
         raise ValueError("no requests match the selected session use")
     phases = ("client_ms", "open_ms", "first_result_ms", *CLIENT_PHASES, "server_ms",
               *SERVER_PHASES, "engine_ms", "close_ms")
+    if interval_ms:
+        phases += ("arrival_lag_ms",)
     samples = {p: [r[p] for r in rows if r.get(p) is not None and
                    (p != "open_ms" or r["session_opened"])] for p in phases}
     partial = Counter()
@@ -39,7 +43,7 @@ def summarize(runs, reused_only=False):
         if row.get("status") != "complete" or row.get("close_error"):
             partial[row.get("last_observed", "start")] += 1
             continue
-        if not settings[0][3]:
+        if not traced:
             continue
         if any(row.get(k) is None for k in ("client_ms", "first_result_ms", *CLIENT_PHASES)) or (
                 row["session_opened"] and row.get("open_ms") is None):
@@ -53,8 +57,9 @@ def summarize(runs, reused_only=False):
         reconciled += abs(elapsed - sum(row[k] for k in CLIENT_PHASES)) <= max(50, elapsed * .05)
         outside_server.append(row["submit_to_first_byte_ms"] - row["server_ms"])
     return {
-        "workload": settings[0][0], "sessions": settings[0][1], "callers": settings[0][2],
-        "trace": settings[0][3], "reused_only": reused_only, "runs": len(runs), "requests": len(rows),
+        "workload": workload, "sessions": sessions, "callers": callers,
+        "trace": traced, "interval_ms": interval_ms, "reused_only": reused_only,
+        "runs": len(runs), "requests": len(rows),
         "observed_server_spans": sum(r.get("server_ms") is not None for r in rows),
         "successful_results": sum(r["status"] == "complete" for r in rows),
         "fully_observed": complete, "reconciled": reconciled, "partial_by_last_phase": dict(partial),
