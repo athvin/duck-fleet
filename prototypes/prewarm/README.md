@@ -141,6 +141,15 @@ and 6.834 s for four-thread sensor branches. The four-thread run also recorded
 The existing-host estimates apply only to a matching project, selected graph
 and thread count. A different capacity class needs its own training observations.
 
+Select `prospective-forecast` to observe the just-in-time policy during three
+fresh on-demand builds. The observer reads dbt events as they are written and
+uses the frozen training durations. Each recommendation has a receipt timestamp
+that can be compared with the model's actual later dispatch. The observer tracks
+one outstanding recommendation per invocation and expires it after 90 seconds.
+The resulting `forecast` entry records recommendations and lead times. Actual
+placement, physical cleanup, build latency effects and cost belong to the
+paired-worker trial.
+
 ### Replay a completed capture
 
 Download the `kind-dbt-dispatch-observations` artifact to a directory and run
