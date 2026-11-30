@@ -8,9 +8,11 @@ on:
       - 'prototypes/prewarm/dispatch_gate.py'
       - 'prototypes/prewarm/restart_gate.py'
       - 'prototypes/prewarm/fenced_dispatch.py'
+      - 'prototypes/prewarm/dbt_blocked.py'
       - 'prototypes/prewarm/claim_store.py'
 permissions:
   contents: read
+  actions: read
 jobs:
   observe:
     runs-on: ubuntu-24.04
@@ -29,6 +31,21 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Load the pinned dbt build that reports live dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/observed-dbt" artifacts/kind/handoff
+          cd "$RUNNER_TEMP/observed-dbt"
+          gh api repos/athvin/dbt/actions/runs/46412069080 | jq -ec '
+            select(.head_repository.full_name == "athvin/dbt" and .head_sha == "692670f2167ee7fd2e9d1a537de6a728e4329442"
+              and .path == ".github/workflows/duckfleet-release.yml" and .event == "workflow_dispatch") |
+            {head_sha,html_url,path}' > "$GITHUB_WORKSPACE/artifacts/kind/handoff/dbt-build.json"
+          gh run download 46412069080 --repo athvin/dbt --name dbt-linux-x86_64 --dir .
+          sha256sum --check dbt-linux-x86_64.tar.gz.sha256
+          tar -xOzf dbt-linux-x86_64.tar.gz dbt > dbt
+          chmod 755 dbt
       - run: bash scripts/ci/install-rust.sh
       - run: bash scripts/ci/install-infra-tools.sh
       - run: bash scripts/ci/install-kind.sh
@@ -74,6 +91,7 @@ jobs:
             bash scripts/ci/kind-with-gateway.sh "$ctx" duckfleet-dev "$RUNNER_TEMP" \
               docker run --rm --network host --user "$(id -u):$(id -g)" \
                 -e DUCKFLEET_URL -e DUCKFLEET_TOKEN -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache \
+                -v "$RUNNER_TEMP/observed-dbt/dbt:/usr/local/bin/dbt:ro" \
                 -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD -e PGOPTIONS \
                 -e KUBECONFIG=/kind/config -v "$RUNNER_TEMP/handoff-kubeconfig:/kind/config:ro" \
                 -v "$(command -v kubectl):/usr/local/bin/kubectl:ro" \
@@ -100,6 +118,7 @@ jobs:
           "${kube[@]}" set env deployment/server DUCKFLEET_ISOLATED_READY_SECONDS=150
           "${kube[@]}" rollout status deployment/server --timeout=180s
           observe_gate /repo/prototypes/prewarm/fenced_dispatch.py /evidence
+          observe_gate /repo/prototypes/prewarm/dbt_blocked.py /evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
