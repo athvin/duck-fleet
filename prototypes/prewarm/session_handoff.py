@@ -68,7 +68,7 @@ def history(client, relation, fields, clock, invocation, since):
     return [dict(zip(fields, row, strict=True)) for row in data["rows"]]
 
 
-def run_case(client, submitter, mode):
+def run_case(client, submitter, mode, output):
     invocation = str(uuid4())
     table = "handoff_" + uuid4().hex
     size = {"cpu": 1, "memory": "2Gi", "disk": "2Gi"}
@@ -120,24 +120,30 @@ def run_case(client, submitter, mode):
         require(record["write"]["history_session"] == child_id, "write joined the wrong model session")
         record["final_result"] = sql(client, child_id, f"SELECT n FROM {table} ORDER BY n")
         require(record["final_result"] == [{"n": 41}, {"n": 83}], "accepted write was lost or replayed")
+    record["state"] = "sql_verified"
+    output.write_text(json.dumps(record, indent=2) + "\n")
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
-        pods = history(client, "compute_history", ["pod_name", "group_generation", "state", "started_at", "ended_at"],
+        pods = history(client, "compute_history", ["pod_name", "group_name", "group_members", "state", "started_at", "ended_at"],
                        "requested_at", invocation, since)
         if len(pods) == 1 and pods[0]["ended_at"] and pods[0]["state"] == "terminated":
             break
         time.sleep(0.5)
     else:
         raise RuntimeError("isolated allocation did not reach terminal history")
-    require(pods[0]["pod_name"] == record["child_worker"] and pods[0]["group_generation"] == generation,
+    require(pods[0]["pod_name"] == record["child_worker"] and pods[0]["group_name"] == ("standby" if generation else None),
             "compute history disagreed with the observed physical worker")
+    if generation:
+        members = json.loads(pods[0]["group_members"])
+        require(len(members) == 2 and {m["session_id"] for m in members} == {record["primer_session"], child_id}
+                and all(m["closed_at"] for m in members), "terminal group membership disagreed with the two sessions")
     statements = history(client, "query_history", ["request_id", "model_id", "session_id", "status"],
                          "accepted_at", invocation, since)
     primer_count = sum(r["model_id"] == "model.primer" for r in statements)
     writes = [r for r in statements if r["request_id"] == record["write"]["request_id"]]
     require(primer_count == 0 and len(writes) == 1 and writes[0]["status"] == "succeeded",
             "primer or retry added accepted SQL")
-    record.update(primer_statements=primer_count, accepted_write_count=len(writes), physical_history=pods,
+    record.update(state="complete", primer_statements=primer_count, accepted_write_count=len(writes), physical_history=pods,
                   accepted_statement_count=len(statements))
     return record
 
@@ -160,8 +166,9 @@ def main(directory):
         cleanup.callback(client.http.close)
         cleanup.callback(submitter.http.close)
         for block, mode in enumerate(("already-running", "on-demand", "on-demand", "already-running")):
-            data = run_case(client, submitter, mode)
-            (directory / f"handoff-{block}.json").write_text(json.dumps(data, indent=2) + "\n")
+            output = directory / f"handoff-{block}.json"
+            data = run_case(client, submitter, mode, output)
+            output.write_text(json.dumps(data, indent=2) + "\n")
             print(f"{mode}: parent row visible, single accepted write, terminal pod", flush=True)
 
 
