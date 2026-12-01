@@ -1,0 +1,7 @@
+# Startup probes and the one-slot runnable handoff
+
+Four independent standard Linux runners each compare a five-second kubelet startup probe with a one-second interval on the same fixed Kind node. Both arms keep the 600-second startup failure budget, the same health handler, three-second readiness probe, ten-second liveness probe and 630-second pod termination grace. Only isolated worker startup probes change. No application image or provider capacity changes between arms.
+
+Samples 1 and 3 run stock first. Samples 2 and 4 run the shorter interval first. Samples 1 and 2 exercise the ordinary holder first within each arm. Samples 3 and 4 exercise the prepared holders first. All 24 cases retain the original one-slot quota and 15-second endpoint. For an unclaimed holder, timing starts when runnable demand is submitted. For an active transaction, it starts when commit is acknowledged. Both end when the observer receives the queued open result. The original observer also records the caller clock, rolled-back and committed rows, distinct query IDs, physical pod UIDs and teardown.
+
+Report every arm and the largest delay in each case. Passing this fixture requires every candidate case to meet 15 seconds and all transaction, identity, resource and teardown checks to pass. A miss is a trial result. Preserve all four samples and any setup failures. These hosts cannot establish an EKS latency guarantee or a provider cost change.

@@ -1,0 +1,56 @@
+name: Compare isolated worker startup probes on one-slot handoffs
+on:
+  push:
+    branches: [experiment/paired-isolated-startup-cadence]
+    paths: ['.github/workflows/paired-isolated-startup.yml', 'prototypes/prewarm/startup-study/*.py', 'prototypes/prewarm/startup-study/*.sh']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: postgres:17.6-bookworm
+        env:
+          POSTGRES_DB: physical_dispatch
+          POSTGRES_PASSWORD: postgres-fixture
+        ports: ['5432/tcp']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 2s --health-retries 20
+    env:
+      DUCKFLEET_KIND_CLUSTER: duckfleet-handoff
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci/install-rust.sh
+      - run: bash scripts/ci/install-infra-tools.sh
+      - run: bash scripts/ci/install-kind.sh
+      - run: make test-k8s
+        env:
+          DUCKFLEET_K8S_PART: setup
+          DUCKFLEET_KEEP_CLUSTER: 'true'
+      - name: Compare ordinary and prepared workers under the same physical slot limit
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
+          PGDATABASE: physical_dispatch
+          SAMPLE: ${{ matrix.sample }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/startup-venv"
+          "$RUNNER_TEMP/startup-venv/bin/pip" install pyarrow==25.0.1 'psycopg[binary]==3.3.4' kubernetes==33.1.0
+          bash prototypes/prewarm/startup-study/run.sh "$SAMPLE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: startup-handoff-${{ matrix.sample }}
+          path: artifacts/kind/startup-study/
+          if-no-files-found: ignore
+      - name: Remove the disposable cluster
+        if: always()
+        run: |
+          if command -v kind >/dev/null; then kind delete cluster --name duckfleet-handoff; fi
