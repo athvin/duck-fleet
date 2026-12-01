@@ -45,7 +45,8 @@ gh run download 46389696495 -R athvin/duck-fleet -n duckfleet-aws-evidence -D "$
 gh run download 46546332709 -R athvin/duck-fleet-demo-dbt -n published-default -D "$sample/demo"
 uv run --no-project --python 3.12 --with duckdb==2.0.1 python \
   prototypes/query-recovery/opportunity.py "$sample/checkpoint.py" \
-  --history "$sample/core/query-history.json" --eks-fanout "$sample/eks/fan-accounting.json" \
+  --history "$sample/core/query-history.json" --job-detail "$sample/core/jobs-long.json" \
+  --eks-fanout "$sample/eks/fan-accounting.json" \
   --dbt-results "$sample"/demo/verify/*/fresh/run_results.json "$sample"/demo/verify/*/incremental/run_results.json
 for arm in shared burst faster; do
   bash scripts/ops.sh report-host-cost "docs/host-cost/observations/aws-$arm.json"
@@ -59,6 +60,8 @@ The er-dev warehouse attaches PostgreSQL-backed DuckLake and stores objects unde
 A future disposable pool must match the observed catalog, URI scheme, worker architecture and effective EBS class. Record the bound PV's zone and a compatible spare host in that zone before measuring recovery. Record the effective binding mode, pod and node drain budgets and provider events. The fork's current fixture uses a DuckDB catalog and local files. [EKS volume configuration](https://docs.aws.amazon.com/eks/latest/userguide/create-storage-class.html) · [Fork's DuckLake coverage](https://github.com/athvin/duckdb-query-checkpoint/blob/959463e086/tools/query_checkpoint/README.md#run-on-ducklake)
 
 ## Frozen decision criteria
+
+Identify asynchronous jobs from the submitting warehouse's accepted receipts and the same principal's durable request details. The public query-history schema carries request and retry IDs, placement and SQL visibility. The durable detail adds `work_kind`. In the Compose replay, one receipt marked `job` matched exactly one history record on its request ID. Both recorded a cancellation on persistent compute after about 66 seconds. The 173-row history above already includes it. Keep missing receipts, undelivered responses, refusals before pod placement and unknown bindings visible when assessing coverage. [System schema](../system-schema-v1.json) · [Job lifecycle](../jobs.md)
 
 1. **Opportunity cohort.** Use all logical isolated warehouse jobs accepted in the 28 complete UTC days from Nov 3 through Nov 30, including failures and retries. Use the warehouse's authorized read-only query and compute history, admission-time catalog bindings, EC2 host intervals through scale-down, provider interruption events and finalized in-scope charges. Join by request, attempt, pod and host in the same window. Export aggregate buckets and unmatched counts. Count each logical job once and retain all its attempts in cost. No representative joined extract was available at this decision.
 2. **Bound the opportunity first.** Count only eligible, attributable work. Bound savings using removable paid host time, avoided replay and the price difference for eligible capacity, then subtract observable pin, retention, recovery and fallback costs. Prevent double counting of replay already included in host time. If the best plausible case cannot beat the economic gate, stop. Unattributed spend remains an explicit unknown.

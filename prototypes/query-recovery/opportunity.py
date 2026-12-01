@@ -103,10 +103,11 @@ def eks_fanout(path):
     models = sample["models"]
     kinds = Counter()
     for model in models:
-        per_model = {row["statement_type"]: row["statements"] for row in model["statement_kinds"]}
-        if sum(per_model.values()) != model["statements"]:
+        groups = model["statement_kinds"]
+        if sum(row["statements"] for row in groups) != model["statements"]:
             raise ValueError("missing model statements in fan-out capture")
-        kinds.update(per_model)
+        for row in groups:
+            kinds[row["statement_type"]] += row["statements"]
     return {
         "models": len(models),
         "outcomes": Counter(model["dbt_status"] for model in models),
@@ -123,9 +124,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("--history", type=Path)
+    parser.add_argument("--job-detail", type=Path)
     parser.add_argument("--dbt-results", type=Path, nargs="+")
     parser.add_argument("--eks-fanout", type=Path)
     args = parser.parse_args()
+    if args.job_detail and not args.history:
+        parser.error("--job-detail requires the corresponding --history capture")
     if duckdb.__version__ != "2.0.1":
         raise ValueError("use duckdb==2.0.1")
     admit = load_admission(args.checkpoint)
@@ -140,6 +144,19 @@ def main():
                 "outcomes": Counter(q["status"] for q in queries),
                 "placement": Counter(q["selected_mode"] for q in queries),
             }
+            if args.job_detail:
+                job = json.loads(args.job_detail.read_text())
+                matches = [q for q in queries if q["query_id"] == job["request_id"]]
+                report["job_receipt"] = {
+                    "work_kind": job["work_kind"],
+                    "outcome": job["status"],
+                    "placement": job["selected_mode"],
+                    "history_matches": len(matches),
+                    "matching_outcome_and_placement": sum(
+                        q["status"] == job["status"] and q["selected_mode"] == job["selected_mode"]
+                        for q in matches
+                    ),
+                }
         if args.dbt_results:
             rows = [r for path in args.dbt_results
                     for r in json.loads(path.read_text())["results"]]
