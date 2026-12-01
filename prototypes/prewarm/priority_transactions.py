@@ -241,12 +241,12 @@ def trial(api, observer, url, directory, active):
             require(status < 300 and opened["session_id"], "runnable session failed")
             ready = time.monotonic_ns()
             marks.update(runnable_open_started=sent, runnable_open_received=received, observer_joined=ready)
-            require(
-                start <= sent <= marks["runnable_queue_observed"] <= release
-                <= marks["dispatch_patch_started"] <= received <= ready,
-                "handoff does not reconcile to the caller's open interval",
-            )
             try:
+                require(
+                    start <= sent <= marks["runnable_queue_observed"] <= release
+                    <= marks["dispatch_patch_started"] <= received <= ready,
+                    "handoff does not reconcile to the caller's open interval",
+                )
                 rows = sql(runnable, opened["session_id"], f"SELECT n FROM {table} ORDER BY n")
                 require(
                     rows == ([{"n": 41}, {"n": 83}] if active else []),
