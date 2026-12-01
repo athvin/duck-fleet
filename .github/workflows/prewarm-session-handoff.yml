@@ -1,67 +1,21 @@
 name: Disposable isolated session handoff
-on:
-  workflow_dispatch:
-    inputs:
-      registered_pairs:
-        description: Run the frozen matched study on one disposable runner
-        type: boolean
-        default: false
-  pull_request:
-    paths:
-      - '.github/workflows/prewarm-session-handoff.yml'
-      - 'prototypes/prewarm/session_handoff.py'
-      - 'prototypes/prewarm/dispatch_gate.py'
-      - 'prototypes/prewarm/restart_gate.py'
-      - 'prototypes/prewarm/fenced_dispatch.py'
-      - 'prototypes/prewarm/priority_transactions.py'
-      - 'prototypes/prewarm/dbt_blocked.py'
-      - 'prototypes/prewarm/dbt_handoff.py'
-      - 'prototypes/prewarm/dbt_partial.py'
-      - 'prototypes/prewarm/pilot_capacity.py'
-      - 'prototypes/prewarm/pilot_dispatch.py'
-      - 'prototypes/prewarm/pilot_router.py'
-      - 'prototypes/prewarm/pilot_smoke.py'
-      - 'prototypes/prewarm/pilot_gate_checks.py'
-      - 'prototypes/prewarm/claim_store.py'
+on: workflow_dispatch
 permissions:
   contents: read
-  actions: read
 jobs:
-  observe:
+  ordinary:
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2]
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.registered_pairs && 155 || 65 }}
-    services:
-      postgres:
-        image: postgres:17.6-bookworm
-        env:
-          POSTGRES_DB: physical_dispatch
-          POSTGRES_PASSWORD: postgres-fixture
-        ports: ['5432/tcp']
-        options: --health-cmd pg_isready --health-interval 2s --health-timeout 2s --health-retries 20
+    timeout-minutes: 45
     env:
       DUCKFLEET_KIND_CLUSTER: duckfleet-handoff
     steps:
-      - name: Record the matched study runner start
-        if: ${{ inputs.registered_pairs }}
-        run: date +%s > "$RUNNER_TEMP/prewarm-job-start"
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Load the pinned dbt build that reports live dispatch
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/observed-dbt" artifacts/kind/handoff
-          cd "$RUNNER_TEMP/observed-dbt"
-          gh api repos/athvin/dbt/actions/runs/46412069080 | jq -ec '
-            select(.head_repository.full_name == "athvin/dbt" and .head_sha == "692670f2167ee7fd2e9d1a537de6a728e4329442"
-              and .path == ".github/workflows/duckfleet-release.yml" and .event == "workflow_dispatch") |
-            {head_sha,html_url,path}' > "$GITHUB_WORKSPACE/artifacts/kind/handoff/dbt-build.json"
-          gh run download 46412069080 --repo athvin/dbt --name dbt-linux-x86_64 --dir .
-          sha256sum --check dbt-linux-x86_64.tar.gz.sha256
-          tar -xOzf dbt-linux-x86_64.tar.gz dbt > dbt
-          chmod 755 dbt
       - run: bash scripts/ci/install-rust.sh
       - run: bash scripts/ci/install-infra-tools.sh
       - run: bash scripts/ci/install-kind.sh
@@ -69,113 +23,32 @@ jobs:
         env:
           DUCKFLEET_K8S_PART: setup
           DUCKFLEET_KEEP_CLUSTER: 'true'
-      - name: Observe late parent commits and ambiguous write responses
-        if: ${{ !inputs.registered_pairs }}
+      - name: Run an ordinary queued session on the stock worker template
         run: |
           set -euo pipefail
-          mkdir -p artifacts/kind/handoff
-          bash scripts/ci/kind-with-gateway.sh "kind-$DUCKFLEET_KIND_CLUSTER" duckfleet-dev "$RUNNER_TEMP" \
-            docker run --rm --network host --user "$(id -u):$(id -g)" \
-              -e DUCKFLEET_URL -e DUCKFLEET_TOKEN -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache \
-              -v "$PWD/prototypes/prewarm:/repo/prototypes/prewarm:ro" \
-              -v "$PWD/docs/client-timing:/repo/docs/client-timing:ro" \
-              -v "$PWD/artifacts/kind/handoff:/evidence" \
-              ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
-              uv run --quiet --no-project --with pyarrow==25.0.1 /repo/prototypes/prewarm/session_handoff.py /evidence
-      - name: Hold session dispatch after the real worker passes its health probe
-        if: ${{ !inputs.registered_pairs }}
-        env:
-          PGHOST: 127.0.0.1
-          PGPORT: ${{ job.services.postgres.ports['5432'] }}
-          PGDATABASE: physical_dispatch
-        run: |
-          set -euo pipefail
+          mkdir -p artifacts/kind/ordinary
           ctx="kind-$DUCKFLEET_KIND_CLUSTER"
-          kind get kubeconfig --name "$DUCKFLEET_KIND_CLUSTER" > "$RUNNER_TEMP/handoff-kubeconfig"
-          chmod 600 "$RUNNER_TEMP/handoff-kubeconfig"
-          kube=(kubectl --context "$ctx" --namespace duckfleet-dev)
+          kind get kubeconfig --name "$DUCKFLEET_KIND_CLUSTER" > "$RUNNER_TEMP/ordinary-kubeconfig"
+          chmod 600 "$RUNNER_TEMP/ordinary-kubeconfig"
+          kube=(kubectl --context "$ctx" -n duckfleet-dev)
           "${kube[@]}" get configmap duckfleet-isolated-pod -o json |
-            jq -ec '.data["pod.json"] | fromjson | select((.spec.readinessGates // [] | length) == 0) |
-              .spec.readinessGates = [{conditionType: "trial.duckfleet.dev/Dispatched"}] |
-              {data: {"pod.json": tojson}}' > "$RUNNER_TEMP/gated-template-patch.json"
-          "${kube[@]}" patch configmap duckfleet-isolated-pod --type merge --patch-file "$RUNNER_TEMP/gated-template-patch.json"
-          "${kube[@]}" set env deployment/server DUCKFLEET_ISOLATED_READY_SECONDS=45
-          "${kube[@]}" rollout status deployment/server --timeout=180s
-          mkdir -m 700 "$RUNNER_TEMP/handoff-control"
-          PGPASSWORD=postgres-fixture psql -U postgres -v ON_ERROR_STOP=1 \
-            -c "CREATE ROLE trial LOGIN PASSWORD 'trial-fixture'" -c 'CREATE SCHEMA physical_trial AUTHORIZATION trial' \
-            -c 'CREATE SCHEMA pilot_trial AUTHORIZATION trial'
-          export PGUSER=trial PGPASSWORD=trial-fixture PGOPTIONS='-c search_path=physical_trial,pg_catalog'
-          observe_gate() {
-            bash scripts/ci/kind-with-gateway.sh "$ctx" duckfleet-dev "$RUNNER_TEMP" \
-              docker run --rm --network host --user "$(id -u):$(id -g)" \
-                -e DUCKFLEET_URL -e DUCKFLEET_TOKEN -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache \
-                -v "$RUNNER_TEMP/observed-dbt/dbt:/usr/local/bin/dbt:ro" \
-                -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD -e PGOPTIONS -e DUCKFLEET_KIND_CLUSTER \
-                -e KUBECONFIG=/kind/config -v "$RUNNER_TEMP/handoff-kubeconfig:/kind/config:ro" \
-                -v "$(command -v kubectl):/usr/local/bin/kubectl:ro" \
-                -v "$PWD/prototypes/prewarm:/repo/prototypes/prewarm:ro" \
-                -v "$PWD/docs/client-timing:/repo/docs/client-timing:ro" \
-                -v "$RUNNER_TEMP/handoff-control:/control" -v "$PWD/artifacts/kind/handoff:/evidence" \
-                ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
-                uv run --quiet --no-project --with pyarrow==25.0.1 --with 'psycopg[binary]==3.3.4' --with kubernetes==33.1.0 "$@"
-          }
-          observe_gate /repo/prototypes/prewarm/dispatch_gate.py /evidence
-          observe_gate /repo/prototypes/prewarm/restart_gate.py prepare /evidence /control &
-          pending=$!
-          for ((i=0; i<420; i++)); do
-            [[ ! -f "$RUNNER_TEMP/handoff-control/pending.json" ]] || break
-            kill -0 "$pending" 2>/dev/null || { wait "$pending"; exit 1; }
-            sleep 0.25
-          done
-          test -f "$RUNNER_TEMP/handoff-control/pending.json"
-          "${kube[@]}" rollout restart deployment/server
-          "${kube[@]}" rollout status deployment/server --timeout=120s
-          wait "$pending"
-          observe_gate /repo/prototypes/prewarm/restart_gate.py verify /evidence /control
-          # Keep ordinary startup open past the actual 90-second speculative lease.
+            jq -e '.data["pod.json"] | fromjson | (.spec.readinessGates // []) == []' >/dev/null
           "${kube[@]}" set env deployment/server DUCKFLEET_ISOLATED_READY_SECONDS=150
           "${kube[@]}" rollout status deployment/server --timeout=180s
-          observe_gate /repo/prototypes/prewarm/fenced_dispatch.py /evidence
-          observe_gate /repo/prototypes/prewarm/dbt_blocked.py /evidence
-          observe_gate /repo/prototypes/prewarm/dbt_handoff.py /evidence
-          observe_gate /repo/prototypes/prewarm/dbt_partial.py /evidence
-          observe_gate /repo/prototypes/prewarm/priority_transactions.py /evidence
-          revision=$(git rev-parse HEAD)
-          "${kube[@]}" get pods -o json | jq -ec --arg revision "$revision" '
-            {revision:$revision,observed_at:(now|todate),standing_images:
-              [.items[] | .status.containerStatuses[]? | select(.ready) | {name,image,imageID} ]|unique}
-            | select(.standing_images | any(.imageID|length>0))' > artifacts/kind/handoff/pilot-smoke-images.json
-          observe_gate /repo/prototypes/prewarm/pilot_gate_checks.py
-          PGOPTIONS='-c search_path=pilot_trial,pg_catalog' observe_gate /repo/prototypes/prewarm/pilot_smoke.py /evidence
-      - name: Run the registered matched blocks
-        if: ${{ inputs.registered_pairs }}
-        env:
-          PGHOST: 127.0.0.1
-          PGPORT: ${{ job.services.postgres.ports['5432'] }}
-          PGDATABASE: physical_dispatch
-        run: bash scripts/ci/kind-prewarm-pairs.sh
-      - name: Summarize observed and missing pilot arms
-        if: ${{ always() && inputs.registered_pairs && hashFiles('artifacts/kind/paired/frozen-pilot.json') != '' }}
-        run: |
-          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache \
-            -v "$PWD/prototypes/prewarm:/trial:ro" -v "$PWD/artifacts/kind/paired:/evidence" \
-            ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
-            uv run --offline --no-project /trial/pilot_report.py /evidence
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+          bash scripts/ci/kind-with-gateway.sh "$ctx" duckfleet-dev "$RUNNER_TEMP" \
+            docker run --rm --network host --user "$(id -u):$(id -g)" \
+              -e DUCKFLEET_URL -e DUCKFLEET_TOKEN -e DUCKFLEET_KIND_CLUSTER -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv-cache \
+              -e KUBECONFIG=/kind/config -v "$RUNNER_TEMP/ordinary-kubeconfig:/kind/config:ro" \
+              -v "$PWD/prototypes/prewarm:/repo/prototypes/prewarm:ro" -v "$PWD/docs/client-timing:/repo/docs/client-timing:ro" \
+              -v "$PWD/artifacts/kind/ordinary:/evidence" ghcr.io/astral-sh/uv:0.9.13-python3.12-bookworm-slim \
+              uv run --quiet --no-project --with pyarrow==25.0.1 --with 'psycopg[binary]==3.3.4' --with kubernetes==33.1.0 \
+                /repo/prototypes/prewarm/ordinary_priority.py /evidence/ordinary.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: isolated-session-handoff
-          path: artifacts/kind/handoff/*.json
+          name: ordinary-handoff-${{ matrix.sample }}
+          path: artifacts/kind/ordinary/ordinary.json
           if-no-files-found: warn
-          retention-days: 14
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: ${{ always() && inputs.registered_pairs }}
-        with:
-          name: registered-dbt-pairs
-          path: artifacts/kind/paired/*.json
-          if-no-files-found: warn
-          retention-days: 30
       - name: Remove the disposable cluster
         if: always()
         run: kind delete cluster --name "$DUCKFLEET_KIND_CLUSTER"
