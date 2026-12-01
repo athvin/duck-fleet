@@ -40,6 +40,12 @@ def wait_for(check, detail):
     raise TimeoutError(detail)
 
 
+def timed_runnable_open(gateway, invocation):
+    started = time.monotonic_ns()
+    status, opened = open_child(gateway, invocation, "model.runnable")
+    return status, opened, started, time.monotonic_ns()
+
+
 def one_slot(api, clean):
     baseline = api.read_namespaced_resource_quota("duckfleet", NAMESPACE)
     occupied = int(baseline.status.used["count/pods"])
@@ -159,20 +165,23 @@ def trial(api, observer, url, directory, active):
                 ),
                 "holder did not fill the observed quota",
             )
-            start = time.monotonic()
-            incoming = pool.submit(open_child, runnable, demand, "model.runnable")
+            start = time.monotonic_ns()
+            marks = {"demand_submitted": start}
+            incoming = pool.submit(timed_runnable_open, runnable, demand)
 
             def queued():
                 rows = allocations(observer, demand, since, "model.runnable")
                 return len(rows) == 1 and not rows[0]["started_at"] and not incoming.done()
 
             wait_for(queued, "runnable session did not reach the occupied slot")
+            marks["runnable_queue_observed"] = time.monotonic_ns()
             isolated = api.list_namespaced_pod(NAMESPACE, label_selector="duckfleet-compute=isolated").items
             require(
                 [p.metadata.uid for p in isolated] == [uid],
                 "unexpected pod while the runnable open was waiting",
             )
             withdrawn = transition(store.withdraw, key, now(), "runnable_demand")
+            marks["withdrawal_answered"] = time.monotonic_ns()
             require(
                 withdrawn != active,
                 "runnable demand displaced a claim or left an unclaimed worker",
@@ -188,14 +197,15 @@ def trial(api, observer, url, directory, active):
                 )
                 sql(holder, holder_id, f"INSERT INTO {table} VALUES (83)")
                 sql(holder, holder_id, "COMMIT")
-                release = time.monotonic()
+                release = marks["commit_acknowledged"] = time.monotonic_ns()
                 holder_session.close()
+                marks["holder_close_acknowledged"] = time.monotonic_ns()
                 require(
                     transition(store.end_dispatch, key, winner, now(), "completed"),
                     "claim did not finish",
                 )
             else:
-                release = time.monotonic()
+                release = marks["holder_delete_requested"] = time.monotonic_ns()
                 api.delete_namespaced_pod(
                     name,
                     NAMESPACE,
@@ -204,7 +214,9 @@ def trial(api, observer, url, directory, active):
                         preconditions=client.V1Preconditions(uid=uid),
                     ),
                 )
+                marks["holder_delete_acknowledged"] = time.monotonic_ns()
                 status, opened = warm_open.result(timeout=35)
+                marks["withdrawn_open_joined"] = time.monotonic_ns()
                 require(
                     status >= 400 and not opened.get("session_id"),
                     "withdrawn holder opened a session",
@@ -213,17 +225,28 @@ def trial(api, observer, url, directory, active):
                 lambda: not api.list_namespaced_pod(NAMESPACE, field_selector="metadata.name=" + name).items,
                 "old physical holder still exists",
             )
+            marks["holder_absence_observed"] = time.monotonic_ns()
             require(
                 transition(store.confirm_removed, key, now(), absent=True),
                 "capacity hold did not retire",
             )
+            marks["hold_release_confirmed"] = time.monotonic_ns()
             other, other_uid = ready_container(observer, demand, since)
+            marks["runnable_container_ready_observed"] = time.monotonic_ns()
             require(other_uid != uid, "runnable work reused the holder's physical identity")
+            marks["dispatch_patch_started"] = time.monotonic_ns()
             dispatch(other["pod_name"], other_uid)
-            status, opened = incoming.result(timeout=40)
+            marks["dispatch_patch_acknowledged"] = time.monotonic_ns()
+            status, opened, sent, received = incoming.result(timeout=40)
             require(status < 300 and opened["session_id"], "runnable session failed")
-            ready = time.monotonic()
+            ready = time.monotonic_ns()
+            marks.update(runnable_open_started=sent, runnable_open_received=received, observer_joined=ready)
             try:
+                require(
+                    start <= sent <= marks["runnable_queue_observed"] <= release
+                    <= marks["dispatch_patch_started"] <= received <= ready,
+                    "handoff does not reconcile to the caller's open interval",
+                )
                 rows = sql(runnable, opened["session_id"], f"SELECT n FROM {table} ORDER BY n")
                 require(
                     rows == ([{"n": 41}, {"n": 83}] if active else []),
@@ -279,11 +302,14 @@ def trial(api, observer, url, directory, active):
             runnable_rows=rows,
             holder_history=old_history,
             runnable_history=new_history,
-            demand_to_open_seconds=ready - start,
-            release_to_open_seconds=ready - release,
+            demand_to_open_seconds=(ready - start) / 1e9,
+            release_to_open_seconds=(ready - release) / 1e9,
+            caller_open_seconds=(received - sent) / 1e9,
+            release_to_caller_response_seconds=(received - release) / 1e9,
+            handoff_events_ns={name: stamp - start for name, stamp in marks.items()},
             remaining_isolated_pods=0,
             handoff_limit_seconds=HANDOFF_SECONDS,
-            within_bound=(ready - release if active else ready - start) <= HANDOFF_SECONDS,
+            within_bound=ready - (release if active else start) <= HANDOFF_SECONDS * 1_000_000_000,
         )
     (directory / f"priority-transaction-{case}.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
