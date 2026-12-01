@@ -1,0 +1,229 @@
+{
+  "cases": [
+    {
+      "arm": "stock",
+      "case": "ordinary",
+      "seconds": 12.263385334,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 1,
+      "compute_start_to_ready": 6.0
+    },
+    {
+      "arm": "stock",
+      "case": "unclaimed",
+      "seconds": 11.613229204,
+      "within_bound": true,
+      "query_count": 1,
+      "sample": 1,
+      "compute_start_to_ready": 8.0
+    },
+    {
+      "arm": "stock",
+      "case": "claimed",
+      "seconds": 14.112074388,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 1,
+      "compute_start_to_ready": 8.0
+    },
+    {
+      "arm": "faster",
+      "case": "ordinary",
+      "seconds": 7.164002113,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 1,
+      "compute_start_to_ready": 3.0
+    },
+    {
+      "arm": "faster",
+      "case": "unclaimed",
+      "seconds": 7.786510784,
+      "within_bound": true,
+      "query_count": 1,
+      "sample": 1,
+      "compute_start_to_ready": 5.0
+    },
+    {
+      "arm": "faster",
+      "case": "claimed",
+      "seconds": 9.467275979,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 1,
+      "compute_start_to_ready": 5.0
+    },
+    {
+      "arm": "stock",
+      "case": "ordinary",
+      "seconds": 12.934303963,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 2,
+      "compute_start_to_ready": 6.0
+    },
+    {
+      "arm": "stock",
+      "case": "unclaimed",
+      "seconds": 10.700996082,
+      "within_bound": true,
+      "query_count": 1,
+      "sample": 2,
+      "compute_start_to_ready": 7.0
+    },
+    {
+      "arm": "stock",
+      "case": "claimed",
+      "seconds": 13.709786356,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 2,
+      "compute_start_to_ready": 8.0
+    },
+    {
+      "arm": "faster",
+      "case": "ordinary",
+      "seconds": 10.134073111,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 2,
+      "compute_start_to_ready": 3.0
+    },
+    {
+      "arm": "faster",
+      "case": "unclaimed",
+      "seconds": 7.238633222,
+      "within_bound": true,
+      "query_count": 1,
+      "sample": 2,
+      "compute_start_to_ready": 4.0
+    },
+    {
+      "arm": "faster",
+      "case": "claimed",
+      "seconds": 10.756759637,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 2,
+      "compute_start_to_ready": 4.0
+    },
+    {
+      "arm": "stock",
+      "case": "ordinary",
+      "seconds": 12.187244316,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 3,
+      "compute_start_to_ready": 5.0
+    },
+    {
+      "arm": "stock",
+      "case": "unclaimed",
+      "seconds": 10.871182051,
+      "within_bound": true,
+      "query_count": 1,
+      "sample": 3,
+      "compute_start_to_ready": 7.0
+    },
+    {
+      "arm": "stock",
+      "case": "claimed",
+      "seconds": 15.215419393,
+      "within_bound": false,
+      "query_count": 8,
+      "sample": 3,
+      "compute_start_to_ready": 8.0
+    },
+    {
+      "arm": "faster",
+      "case": "ordinary",
+      "seconds": 7.121585262,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 3,
+      "compute_start_to_ready": 3.0
+    },
+    {
+      "arm": "faster",
+      "case": "unclaimed",
+      "seconds": 8.088667408,
+      "within_bound": true,
+      "query_count": 1,
+      "sample": 3,
+      "compute_start_to_ready": 5.0
+    },
+    {
+      "arm": "faster",
+      "case": "claimed",
+      "seconds": 9.327419968,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 3,
+      "compute_start_to_ready": 4.0
+    },
+    {
+      "arm": "stock",
+      "case": "ordinary",
+      "seconds": 10.045198009,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 4,
+      "compute_start_to_ready": 6.0
+    },
+    {
+      "arm": "stock",
+      "case": "unclaimed",
+      "seconds": 11.014588446,
+      "within_bound": true,
+      "query_count": 1,
+      "sample": 4,
+      "compute_start_to_ready": 7.0
+    },
+    {
+      "arm": "stock",
+      "case": "claimed",
+      "seconds": 14.337848217,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 4,
+      "compute_start_to_ready": 7.0
+    },
+    {
+      "arm": "faster",
+      "case": "ordinary",
+      "seconds": 6.956198676,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 4,
+      "compute_start_to_ready": 3.0
+    },
+    {
+      "arm": "faster",
+      "case": "unclaimed",
+      "seconds": 8.282786973,
+      "within_bound": true,
+      "query_count": 1,
+      "sample": 4,
+      "compute_start_to_ready": 5.0
+    },
+    {
+      "arm": "faster",
+      "case": "claimed",
+      "seconds": 9.223215173,
+      "within_bound": true,
+      "query_count": 8,
+      "sample": 4,
+      "compute_start_to_ready": 5.0
+    }
+  ],
+  "unique_requests": 136,
+  "unique_isolated_workers": 48,
+  "workflow": "https://github.com/athvin/duck-fleet/actions/runs/46741509465",
+  "artifacts": {
+    "1": "https://github.com/athvin/duck-fleet/actions/runs/46741509465/artifacts/15538652901",
+    "2": "https://github.com/athvin/duck-fleet/actions/runs/46741509465/artifacts/15537718175",
+    "3": "https://github.com/athvin/duck-fleet/actions/runs/46741509465/artifacts/15539625902",
+    "4": "https://github.com/athvin/duck-fleet/actions/runs/46741509465/artifacts/15538542889"
+  }
+}
