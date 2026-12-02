@@ -159,3 +159,30 @@ The trial is not powered for the plan's cost-first gate. The gate is reported
 as met only if every matched build improves by at least 15% with arm cost at or
 below its control. A cost increase means retain on demand. Otherwise it is
 inconclusive.
+
+## Second window, registered 2026-12-02 before its first arm
+
+The first window stopped after 14 registered arms. The second window changes
+the following before any of its arms runs.
+
+- **Image.** The release is repinned to `main`'s optimized runtime image from
+  the AWS lane run for `dfd619066aff14852b0bfeeada5f18b822898573`: worker
+  `duckfleet-dev/worker@sha256:92866fe4ac6ab234b6a9a5833dae1ff332a13e7f01431432843f22a81e7ec4aa`,
+  dbt `duckfleet-dev/dbt@sha256:9f3e0cabb67d4a3d7980bce118c90b2e01d1c3d62e485d8caf4f93c92fd514c3`.
+  The chart, scripts and server source are unchanged from `ba07a3a`; #368
+  changed only the image build. The completed spare-capacity arms and probes
+  stand on `ba07a3a`. Every new comparison is within one image, so case B is
+  rerun in full (both policies, 2 pairs) rather than adding controls to the
+  first window's bounded arms.
+- **Harness.** A preparation whose open fails is withdrawn at once. A child
+  whose claim is lost falls back with runnable priority. A runnable handoff
+  over 15 s is recorded as a policy-limit breach by the harness.
+- **Worker failure first.** Before the registered arms, isolated sessions are
+  opened in simultaneous pairs on a fresh node, with every trial pod's log
+  streamed from creation, until the exit-code-1 failure seen twice in the first
+  window recurs or 8 pairs pass. These diagnostic pairs are excluded from the
+  analysis.
+- **Arms.** B: control and bounded, 2 pairs in alternating order. C30: control,
+  spare capacity and bounded, 2 sets. C75: control and bounded, 2 pairs. A5w,
+  the launching-node follow-up to A5: control and spare capacity, 1 pair. All
+  limits and decision rules above are unchanged.
