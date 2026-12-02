@@ -592,6 +592,31 @@ harness duckfleet-autoscaling-idle 'duckfleet-server --autoscaling-idle' 300
 "${KUBE[@]}" wait deployment/worker-pool-interactive-0 --for=jsonpath='{.status.readyReplicas}'=1 --timeout=180s
 interactive_workers='app=duckfleet-worker,duckfleet-pool=interactive'
 "${KUBE[@]}" wait --for=condition=Ready pod -l "$interactive_workers,worker-index=0" --timeout=180s
+# Optional idle interval before a first-result measurement, for the overnight
+# cohort in docs/pool-sleep.md. Off unless DUCKFLEET_POOL_FLOOR_IDLE_SECONDS or
+# DUCKFLEET_POOL_SLEEP_IDLE_SECONDS is set. The pool is sampled every minute so
+# the idle interval is observed rather than assumed: a spurious wake or a
+# restarted floor worker during the wait shows up in the log.
+pool_idle() { # pool_idle <policy> <seconds>
+  local policy="$1" seconds="$2" log end
+  [[ "$seconds" =~ ^[0-9]+$ ]] || { echo "pool idle seconds must be a whole number" >&2; return 1; }
+  ((seconds > 0)) || return 0
+  log="artifacts/kind/pool-idle-$policy.tsv"
+  printf 'at\tdesired\tready\tgeneration\tpods(uid:phase:restarts)\n' > "$log"
+  echo "POOL_IDLE_STARTED policy=$policy seconds=$seconds at=$(date -u +%FT%TZ)"
+  end=$((SECONDS + seconds))
+  while ((SECONDS < end)); do
+    printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" \
+      "$("${KUBE[@]}" get deployment/worker-pool-interactive-0 \
+        -o jsonpath='{.spec.replicas}{"\t"}{.status.readyReplicas}{"\t"}{.metadata.generation}' 2>/dev/null || printf 'unavailable')" \
+      "$("${KUBE[@]}" get pods -l "$interactive_workers" \
+        -o jsonpath='{range .items[*]}{.metadata.uid}:{.status.phase}:{.status.containerStatuses[0].restartCount} {end}' 2>/dev/null || printf 'unavailable')" \
+      >> "$log"
+    sleep $((end - SECONDS < 60 ? (end - SECONDS > 0 ? end - SECONDS : 0) : 60))
+  done
+  echo "POOL_IDLE_FINISHED policy=$policy at=$(date -u +%FT%TZ)"
+}
+pool_idle one_worker_floor "${DUCKFLEET_POOL_FLOOR_IDLE_SECONDS:-0}"
 harness duckfleet-pool-floor 'duckfleet-server --pool-floor' 300
 # Start with one warm worker and observe the controller drain the last replica.
 sed 's/"min_workers":1/"min_workers":0/' "$work/release-autoscaling.yaml" > "$work/release-sleep.yaml"
@@ -606,6 +631,9 @@ wait_asleep() {
 wait_asleep
 generation=$("${KUBE[@]}" get "$sleep_worker" -o jsonpath='{.metadata.generation}')
 harness duckfleet-sleep-denied 'duckfleet-server --pool-sleep-denied' 180
+test "$("${KUBE[@]}" get "$sleep_worker" -o jsonpath='{.metadata.generation}')" = "$generation"
+pool_idle idle_suspend "${DUCKFLEET_POOL_SLEEP_IDLE_SECONDS:-0}"
+# Nothing may have woken the pool during the idle interval.
 test "$("${KUBE[@]}" get "$sleep_worker" -o jsonpath='{.metadata.generation}')" = "$generation"
 harness duckfleet-pool-wake 'duckfleet-server --pool-wake' 300
 wait_asleep
