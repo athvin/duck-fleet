@@ -120,10 +120,16 @@ been deleted, or after 10 minutes. Host time is measured over that window.
   claimed. Control and bounded scale-out, 2 pairs.
 - **C parent about to free a node.** A parent session occupies the only node so
   that the child cannot fit. The parent runs 100 s and the child dispatches when
-  the parent closes. The warm request arrives 30 s or 90 s before the parent
+  the parent closes. The warm request arrives 30 s or 85 s before the parent
   ends. Arms: control, spare capacity and bounded scale-out at 30 s, 2 sets;
-  control and bounded scale-out at 90 s, 2 pairs. The child holds its session
+  control and bounded scale-out at 85 s, 2 pairs. The child holds its session
   20 s after its first statement.
+
+Amended before the first arm: the late lead was 90 s. A warm admitted 90 s
+before the parent closes reaches its 90 s lease as the child dispatches, so it
+would expire by construction. 85 s keeps the dispatch inside the lease. One
+control-only functional check of the harness precedes the registered arms and
+is excluded from the analysis.
 
 ## Measurements
 
