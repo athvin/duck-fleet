@@ -32,7 +32,8 @@ for component in worker dbt; do
     [[ "$status" == 1 ]] || exit "$status"
     revision_arg=()
     if [[ "$component" == worker ]]; then revision_arg=(--build-arg "DUCKFLEET_BUILD_REVISION=$revision"); fi
-    docker buildx build "${revision_arg[@]}" --platform "$platforms" -f "$dockerfile" --tag "$image" --push .
+    # Guarded expansion: an empty array is unbound under `set -u` in macOS bash 3.2.
+    docker buildx build ${revision_arg[@]+"${revision_arg[@]}"} --platform "$platforms" -f "$dockerfile" --tag "$image" --push .
     digest=$(image_digest "$component" "$tag")
   fi
   printf '%s\n' "$digest" > "artifacts/aws/$component-digest.txt"
