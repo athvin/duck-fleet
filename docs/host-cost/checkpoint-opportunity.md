@@ -1,6 +1,6 @@
 # Opportunity for interrupted DuckLake aggregations
 
-**Decision, 2026-12-01 UTC. Stop at the baseline. The authorized incremental cloud spend for this pilot is $0.** Codex owns the product and operations decision for this study under the project owner's delegation. The measured EKS workloads contain no eligible submissions. Fleet-wide eligible paid spend and the frequency of eligible interruptions are unknown. This evidence supports neither building the hosted recovery path nor starting a paid treatment.
+**Decision, 2026-12-01 UTC. Stop at the baseline. The authorized incremental cloud spend for this pilot is $0.** Codex owns the product and operations decision for this study under the project owner's delegation. The measured EKS workloads contain no eligible submissions. Fleet-wide eligible paid spend and the frequency of eligible interruptions are unknown. This evidence supports neither building the hosted recovery path nor starting a paid treatment. [The Nov 3–30 cohort](#observed-cohort-nov-330-2026-utc) found 0 of 81 isolated jobs eligible in the only readable history and leaves the decision unchanged.
 
 ## What actually ran
 
@@ -69,3 +69,118 @@ Identify asynchronous jobs from the submitting warehouse's accepted receipts and
 4. **Recovery and economics.** Allow at most eight row groups replayed per loss, including a partially read group, and at most 180 s from node loss to the first newly decoded group on the replacement. Require zero incorrect or duplicate logical results. All-in cost per successful eligible job must fall at least 15% relative to the cheapest control meeting the same service targets, with p95 end-to-end completion at most 110% of that control. Calculate cost from all attempts through scale-down, including storage, object requests, pinning, fallback and idle host time. If uncertainty crosses either gate, record an inconclusive result.
 
 The current $0 cap permits offline analysis of existing records. Any future nonzero cap needs an updated, recorded decision before treatment. [Board opportunity ticket](https://github.com/users/athvin/projects/3/views/1?pane=issue&itemId=324014933)
+
+## Observed cohort, Nov 3–30 2026 UTC
+
+Recorded 2026-12-02 UTC. **The stop decision stands.** The only readable deployment history contains no eligible statement, so the largest recoverable paid amount it supports is $0 before checkpoint overhead. The history covers 13% of the frozen window for one of two deployments and contains no customer workload. It does not satisfy criterion 1 and supports no fleet figure.
+
+### Coverage
+
+| Deployment | Read | Retained history |
+| --- | --- | --- |
+| `duckfleet-demo` | Operator listener through a port-forward. Six keyset pages of query history, durable request detail for every isolated statement, and compute history through system SQL. | Namespace created Nov 27 08:13 UTC. History IDs 1–2,867 are contiguous. Retention is 0 days (keep everything) and its last run pruned 0 rows. Statements were accepted from Nov 27 08:16:31 to Nov 29 08:59:09 UTC, in 12 distinct UTC hours. Nothing was recorded on Nov 30. |
+| `duckfleet-dev` | Not read. The deployment is suspended: its gateway, workers and PostgreSQL have zero replicas. The history is at rest on the us-east-2c volume. Reading it requires a resume, which is a write. | Namespace created Nov 10 21:44 UTC, so it cannot cover Nov 3–10 either. |
+
+**Covered window: `duckfleet-demo` from Nov 27 08:13 UTC to Dec 1 00:00 UTC, 3.66 of 28 days.** Every submission came from the `bootstrap-admin` or `demo-analyst` development principal. The cohort includes the 16-model invocation `01a225c8-e953-7090-85bf-9ae6a4b3ef16` of Nov 29 05:31 UTC and the eight checksum workers of the Nov 29 priced windows (six measured, two in the overflow attempt). Those windows ran in this namespace. Nothing below is extrapolated to the 28 days or to the fleet.
+
+### Admission replay and job counts
+
+Observed rows come from the gateway's history. Synthetic rows come from the local DuckLake fixture in `opportunity.py`.
+
+| Measure | Result |
+| --- | --- |
+| Synthetic controls | Unchanged. The BIGINT count-and-sum fixture is eligible. The wrong measure type, CTE-free average, join and write are rejected. 4,096 rows, 18 keys including NULL, 15,351 Parquet bytes. |
+| Observed statements | 0/2,867 eligible: 420 isolated, 2,447 persistent. No SQL text was unavailable or unparsable by the fork's parser. |
+| Logical isolated jobs | 81 pod requests. 79 were placed (77 ran statements, 2 ran none). 2 were refused before placement as `not_placeable` (64 vCPU/512 GiB, and 3 vCPU/4 GiB during the fan-out). All 420 isolated statements are interactive. None is an asynchronous job or a retry. 68 jobs carry a dbt model ID. |
+| Job share | 0/81 eligible (0%). |
+| Paid share | 0 of 46,044–80,168 micro-USD allocated to the 79 placed jobs (0%). The range is worker-ready-to-retirement versus request-to-retirement. |
+| Failed attempts | 8 jobs contain a failed statement: 9 isolated failures (8 `sql_error`, 1 `out_of_temp_disk`). Their 1,552–3,260 micro-USD remain in the total. 11 persistent statements also failed. |
+| Duration | Placed job wall time 11.8–320.8 s, median 30.6 s, p95 78.9 s. 0–8 statements per job, median 5. Isolated engine time totals 160.0 s: median statement 5.5 ms, p95 1.67 s, maximum 28.4 s. |
+| Input size | Isolated statements scanned 0–30.0M rows (median 0, p95 1.875M) and read 0–712 MB (p95 339 MB), 13.8 GB in total. |
+| Key cardinality | Undefined. No statement contained an eligible grouped aggregate. No isolated statement returned more than one row. |
+| Interruption frequency | 0/2,867 statements canceled, interrupted, timed out or lost. 0/79 placed pods failed. |
+
+| Rejected statement shape | Isolated | Persistent |
+| --- | ---: | ---: |
+| Transaction control | 132 | 609 |
+| CREATE, ALTER or DROP | 207 | 307 |
+| INSERT, DELETE or MERGE | 2 | 32 |
+| SELECT from a table function | 53 | 1,076 |
+| SELECT from a subquery | 7 | 179 |
+| SELECT without FROM | 8 | 11 |
+| SHOW or DESCRIBE | 0 | 36 |
+| SELECT from one table, wrong shape | 11 | 196 |
+| Multiple statements | 0 | 1 |
+
+The fork admits a SELECT only. As a heuristic upper bound, the script also unwraps each CREATE query body and submits it to the same admission function. The 40 isolated bodies yield 0 matches: 18 single-table queries of the wrong shape, 11 joins and 11 without FROM. The other 31 CREATE statements had no query body. Of the 41 persistent bodies, 30 yield 0 matches and the heuristic could not parse the other 11.
+
+### Paid-host denominator
+
+All 81 compute-history rows come from the `worker_lifecycle` source, so none records a node, instance type or scheduling time. The script lists each job's possible hosts by time: every DuckFleet pool host alive between its request and retirement. CloudTrail supplies the pool's hosts, and the CUR supplies their price. Each DuckFleet pool host from Oct 25 to Dec 1 was an on-demand m6a, which has one price per vCPU and per GiB at every size. Therefore the README's half-CPU, half-memory allocation is exact even though 58 placed jobs had 2–10 possible hosts. The allocation costs 21,600 micro-USD per requested vCPU-hour plus 5,400 per GiB-hour.
+
+The November CUR is final. All 178,499 lines carry an invoice ID, and each unblended DuckFleet pool charge equals its public on-demand cost. The DuckFleet pool's first host launched on Nov 19 at 08:52 UTC. Before then, DuckFleet pods shared other pools and the CUR cannot separate them.
+
+| CUR scope | Hosts | EC2 | Auto Mode management | Other lines |
+| --- | ---: | ---: | ---: | ---: |
+| DuckFleet pool, Nov 19–30 | 177 | 17,544,792.07 | 2,105,778.29 | 208,338.77 |
+| Covered window, from Nov 27 08:00 UTC | 109 | 16,599,623.67 | 1,992,336.20 | 171,717.52 |
+
+The cohort's allocation is 0.25–0.43% of the covered window's EC2 and management charges. One continuously running host accounts for 91% of its EC2 charge. The remainder covers the demo's standing gateway, PostgreSQL and persistent worker, the `duckfleet-dev` harness deployments and idle capacity, in unknown proportions.
+
+### Host reconciliation
+
+All amounts are in micro-USD from finalized CUR lines. Each line is apportioned evenly across the portion of its hour during which the instance existed. Each launch, termination and pool tag comes from CloudTrail. Each of the pool's 177 terminated hosts from Oct 25 to Dec 1 was terminated by `AWSServiceRoleForAmazonEKS`.
+
+| Host | Paid | Recorded work | Result |
+| --- | --- | --- | --- |
+| `i-0d63e88f87e7f59ad`, m6a.4xlarge, us-east-2a. Launched Nov 28 00:02:21 and terminated 00:05:27 UTC. | 0.050833 h (183.0 s) at $0.6912/h: 35,135.77 EC2 + 4,216.09 management = 39,351.86 | It was the only pool host large enough for the three 14 vCPU/56 GiB pods that ran on it in turn. Two pods executed nothing and one executed one 371 ms statement. A 64 vCPU request was refused between them without placement. | Allocation is 7,044.76–13,047.90, or 20–37% of the EC2 line. The statement's engine time is 62.33. The host stayed up 83 s after the last retirement. No interruption occurred. |
+| `i-0de2dfcec1a061f2a`, m6a.xlarge, us-east-2a. Launched Nov 27 08:14:30 UTC and still running. Nov 29 21:00–22:00 UTC. | 1.0 h: 172,800 EC2 + 20,740 management = 193,540 | No statement or pod request was recorded. No other pool host was alive. `duckfleet-dev` could not run its PostgreSQL volume on this host because the volume is in us-east-2c. No AWS harness run was deploying: the previous one ended at 19:57 UTC, and the next two, at 22:23, failed before deployment. | Idle. The full amount paid for standing capacity. In November this host billed 87.7575 h: 15,164,496 EC2 + 1,820,091 management. The demo recorded statements or pod requests in 12 of those hours. |
+| `i-0de2dfcec1a061f2a` during the Nov 29 07:00 UTC hour | 1.0 h: 172,800 EC2 + 20,740 management | This was the only pool xlarge alive during that hour. It is therefore the existing host in all three priced windows. | Time apportionment reproduces each window's modeled host cost to 0.01 micro-USD because the unblended rate equals the list rate. Auto Mode management adds 2,074.05 per window, 12.0% outside the model's boundary. |
+| `i-010d7338ff2def39d`, m6a.2xlarge, us-east-2a. Launched Nov 29 07:44:01 and terminated 07:46:03 UTC. | 0.033056 h (119.0 s): 11,424.15 EC2 + 1,370.83 management | The burst arm's additional host. Kubernetes recorded 129.5 s and EC2 instance states 124.4 s. | The model priced 12,428.35 from the Kubernetes interval, 8.8% high. With the billed line the burst window is 28,704.56 EC2 versus 29,708.77 modeled, −3.38%. That is within the README's 5% charge tolerance. Management raises it to 32,149.44. The measured workers' 1,073.33, including 312.89 failed, is 3.7% of the billed window. |
+
+The covered window contains no interrupted job, so no interruption can be tied to a paid interval. The only recorded interruption remains the ineligible, unpriced Compose query above. The idle hour and the 4xlarge show that paid capacity without SQL is common in this sample. Eligible paid work is still 0, so faster recovery has nothing to save here.
+
+### Reproduce
+
+The commands are read-only against Kubernetes and AWS: a port-forward, Secret, CloudTrail lookups and one S3 object read. The CloudTrail lookups take several minutes. The export holds tenant SQL, so keep its directory private and delete it afterwards. The `report` output contains aggregates and IDs only.
+
+```sh
+sample=$(mktemp -d); chmod 700 "$sample"
+cohort() { uv run --no-project --python 3.12 --with duckdb==2.0.1 python prototypes/query-recovery/cohort.py "$@"; }
+(umask 077; kubectl --context er-dev-admin -n duckfleet-demo get secret duckfleet-dev \
+  -o jsonpath='{.data.DUCKFLEET_TOKEN}' | base64 -d > "$sample/token")
+kubectl --context er-dev-admin -n duckfleet-demo port-forward --address 127.0.0.1 svc/server 18480:8080 &
+forward=$!; sleep 3
+cohort export --url http://127.0.0.1:18480 --token-file "$sample/token" --out "$sample/demo"
+kill "$forward"; rm "$sample/token"
+for event in RunInstances TerminateInstances; do
+  AWS_PROFILE=er-platform aws cloudtrail lookup-events --region us-east-2 --output json \
+    --lookup-attributes AttributeKey=EventName,AttributeValue=$event \
+    --start-time 2026-10-25T00:00:00Z --end-time 2026-12-01T06:00:00Z > "$sample/$event.json"
+done
+export_arn=$(AWS_PROFILE=er-platform aws bcm-data-exports list-exports --region us-east-1 \
+  --query "Exports[?ExportName=='er-cur2'].ExportArn" --output text)
+read -r bucket prefix <<< "$(AWS_PROFILE=er-platform aws bcm-data-exports get-export --region us-east-1 \
+  --export-arn "$export_arn" --query 'Export.DestinationConfigurations.S3Destination.[S3Bucket,S3Prefix]' --output text)"
+AWS_PROFILE=er-platform aws s3api get-object --region us-east-2 --bucket "$bucket" \
+  --key "$prefix/er-cur2/data/BILLING_PERIOD=2026-11/er-cur2-00001.snappy.parquet" "$sample/cur.parquet"
+curl -fsSL https://raw.githubusercontent.com/athvin/duckdb-query-checkpoint/959463e086df6b9e2141e4b9c42c0de9a6ec71a8/tools/query_checkpoint/checkpoint.py -o "$sample/checkpoint.py"
+cohort report "$sample/checkpoint.py" --sample "$sample/demo" --cur "$sample/cur.parquet" \
+  --cloudtrail "$sample/RunInstances.json" "$sample/TerminateInstances.json" \
+  --host-window i-0d63e88f87e7f59ad,2026-11-28T00:02:21Z,2026-11-28T00:05:27Z \
+  --host-window i-0de2dfcec1a061f2a,2026-11-29T21:00:00Z,2026-11-29T22:00:00Z \
+  --host-window i-0de2dfcec1a061f2a,2026-11-29T07:37:53.889847Z,2026-11-29T07:43:53.898941Z \
+  --host-window i-0de2dfcec1a061f2a,2026-11-29T07:43:53.900425Z,2026-11-29T07:49:53.909051Z \
+  --host-window i-0de2dfcec1a061f2a,2026-11-29T07:50:32.804189Z,2026-11-29T07:56:32.802731Z \
+  --host-window i-010d7338ff2def39d,2026-11-29T07:43:53.900425Z,2026-11-29T07:49:53.909051Z
+cohort report "$sample/checkpoint.py" --sample "$sample/demo" --cur "$sample/cur.parquet" \
+  --cloudtrail "$sample/RunInstances.json" "$sample/TerminateInstances.json" --from 2026-11-27T08:13:27Z
+```
+
+The CUR export overwrites its November object if AWS later applies refunds, credits or support fees. The figures above use the object delivered on Dec 2 at 02:23 UTC. To include `duckfleet-dev`, read its history while a harness deployment is running, or after an operator resumes it, and repeat the export through that namespace's port-forward.
+
+### Card criteria after this cohort
+
+1. Synthetic fixtures and an observed replay now report job share, paid share, duration, input size and interruption frequency. The criterion remains open. The observed sample covers 13% of the window for one deployment, contains no customer submission, and has no defined key cardinality.
+2. A shared host, an idle hour and an idle short-lived host are reconciled against the finalized CUR, with failed attempts retained. The savings bound is $0, and the stop decision is published. The criterion remains open because the covered history contains no interrupted job to reconcile.
+3. Unchanged. CloudTrail shows that every DuckFleet pool host launched in `er-dev`, none in `er-prod`. All terminations used the EKS service role. A production deployment, its disruption reasons and SIGTERM timing do not exist to record.
