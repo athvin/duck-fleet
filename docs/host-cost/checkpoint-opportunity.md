@@ -1,6 +1,6 @@
 # Opportunity for interrupted DuckLake aggregations
 
-**Decision, 2026-12-01 UTC. Stop at the baseline. The authorized incremental cloud spend for this pilot is $0.** Codex owns the product and operations decision for this study under the project owner's delegation. The measured EKS workloads contain no eligible submissions. Fleet-wide eligible paid spend and the frequency of eligible interruptions are unknown. This evidence supports neither building the hosted recovery path nor starting a paid treatment. [The Nov 3–30 cohort](#observed-cohort-nov-330-2026-utc) found 0 of 81 isolated jobs eligible in the only readable history and leaves the decision unchanged.
+**Decision, 2026-12-01 UTC. Stop at the baseline. The authorized incremental cloud spend for this pilot is $0.** Codex owns the product and operations decision for this study under the project owner's delegation. The measured EKS workloads contain no eligible submissions. Fleet-wide eligible paid spend and the frequency of eligible interruptions are unknown. This evidence supports neither building the hosted recovery path nor starting a paid treatment. [The Nov 3–30 cohort](#observed-cohort-nov-330-2026-utc) found zero observed isolated warehouse job submissions and no qualifying SQL among 81 pod allocation requests in the readable history and leaves the decision unchanged.
 
 ## What actually ran
 
@@ -83,7 +83,7 @@ Recorded 2026-12-02 UTC. **The stop decision stands.** The only readable deploym
 
 **Covered window: `duckfleet-demo` from Nov 27 08:13 UTC to Dec 1 00:00 UTC, 3.66 of 28 days.** Every submission came from the `bootstrap-admin` or `demo-analyst` development principal. The cohort includes the 16-model invocation `01a225c8-e953-7090-85bf-9ae6a4b3ef16` of Nov 29 05:31 UTC and the eight checksum workers of the Nov 29 priced windows (six measured, two in the overflow attempt). Those windows ran in this namespace. Nothing below is extrapolated to the 28 days or to the fleet.
 
-### Admission replay and job counts
+### Admission replay, warehouse submissions and pod allocations
 
 Observed rows come from the gateway's history. Synthetic rows come from the local DuckLake fixture in `opportunity.py`.
 
@@ -91,11 +91,11 @@ Observed rows come from the gateway's history. Synthetic rows come from the loca
 | --- | --- |
 | Synthetic controls | Unchanged. The BIGINT count-and-sum fixture is eligible. The wrong measure type, CTE-free average, join and write are rejected. 4,096 rows, 18 keys including NULL, 15,351 Parquet bytes. |
 | Observed statements | 0/2,867 eligible: 420 isolated, 2,447 persistent. No SQL text was unavailable or unparsable by the fork's parser. |
-| Logical isolated jobs | 81 pod requests. 79 were placed (77 ran statements, 2 ran none). 2 were refused before placement as `not_placeable` (64 vCPU/512 GiB, and 3 vCPU/4 GiB during the fan-out). All 420 isolated statements are interactive. None is an asynchronous job or a retry. 68 jobs carry a dbt model ID. |
-| Job share | 0/81 eligible (0%). |
-| Paid share | 0 of 46,044–80,168 micro-USD allocated to the 79 placed jobs (0%). The range is worker-ready-to-retirement versus request-to-retirement. |
-| Failed attempts | 8 jobs contain a failed statement: 9 isolated failures (8 `sql_error`, 1 `out_of_temp_disk`). Their 1,552–3,260 micro-USD remain in the total. 11 persistent statements also failed. |
-| Duration | Placed job wall time 11.8–320.8 s, median 30.6 s, p95 78.9 s. 0–8 statements per job, median 5. Isolated engine time totals 160.0 s: median statement 5.5 ms, p95 1.67 s, maximum 28.4 s. |
+| Isolated pod allocation requests | 81 requested, 79 placed. Of the placed pods, 77 ran statements and two ran none. Two requests were refused before placement. Sixty-eight requests carried a dbt model ID. |
+| Isolated warehouse job submissions | All 420 isolated statement details identify interactive work. The observed count of asynchronous warehouse submissions is zero. Their eligible percentage is undefined. The report joins durable request detail by attempt ID and counts distinct logical IDs so retries of a submission count once. Only attempts recorded in the selected window contribute. |
+| Allocated cost | The 79 placed pods account for 46,044–80,168 micro-USD. The range uses worker-ready-to-retirement and request-to-retirement. None of the observed statements met the SQL shape. Pods without statements are counted separately. The sample provides no allocated cost per successful warehouse job. |
+| Failed attempts | Eight allocations contain a failed statement: nine isolated failures (eight `sql_error`, one `out_of_temp_disk`). Their 1,552–3,260 micro-USD remain in the total. Eleven persistent statements also failed. |
+| Duration | Placed allocation wall time was 11.8–320.8 s, median 30.6 s and p95 78.9 s. Each had 0–8 statements, median five. Isolated engine time totaled 160.0 s, with a median of 5.5 ms per statement, p95 1.67 s and maximum 28.4 s. |
 | Input size | Isolated statements scanned 0–30.0M rows (median 0, p95 1.875M) and read 0–712 MB (p95 339 MB), 13.8 GB in total. |
 | Key cardinality | Undefined. No statement contained an eligible grouped aggregate. No isolated statement returned more than one row. |
 | Interruption frequency | 0/2,867 statements canceled, interrupted, timed out or lost. 0/79 placed pods failed. |
@@ -116,7 +116,7 @@ The fork admits a SELECT only. As a heuristic upper bound, the script also unwra
 
 ### Paid-host denominator
 
-All 81 compute-history rows come from the `worker_lifecycle` source, so none records a node, instance type or scheduling time. The script lists each job's possible hosts by time: every DuckFleet pool host alive between its request and retirement. CloudTrail supplies the pool's hosts, and the CUR supplies their price. Each DuckFleet pool host from Oct 25 to Dec 1 was an on-demand m6a, which has one price per vCPU and per GiB at every size. Therefore the README's half-CPU, half-memory allocation is exact even though 58 placed jobs had 2–10 possible hosts. The allocation costs 21,600 micro-USD per requested vCPU-hour plus 5,400 per GiB-hour.
+All 81 compute-history rows come from the `worker_lifecycle` source, so none records a node, instance type or scheduling time. The script lists each allocation's possible hosts by time: every DuckFleet pool host alive between its request and retirement. CloudTrail supplies the pool's hosts, and the CUR supplies their price. Each DuckFleet pool host from Oct 25 to Dec 1 was an on-demand m6a, which has one price per vCPU and per GiB at every size. Therefore the README's half-CPU, half-memory allocation is exact even though 58 placed allocations had 2–10 possible hosts. The allocation costs 21,600 micro-USD per requested vCPU-hour plus 5,400 per GiB-hour.
 
 The November CUR is final. All 178,499 lines carry an invoice ID, and each unblended DuckFleet pool charge equals its public on-demand cost. The DuckFleet pool's first host launched on Nov 19 at 08:52 UTC. Before then, DuckFleet pods shared other pools and the CUR cannot separate them.
 

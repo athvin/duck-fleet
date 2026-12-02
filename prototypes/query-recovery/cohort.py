@@ -181,6 +181,40 @@ def apportion(lines, hosts, host_id, start, end):
     return {k: round(v, 2) for k, v in out.items()}
 
 
+def admission_evidence(verdicts):
+    """Historical SQL can rule a shape out; a shape match still needs the original binding."""
+    if not verdicts:
+        return "no_observed_statements"
+    if "needs_snapshot_types" in verdicts:
+        return "needs_snapshot_types"
+    return "unsupported" if verdicts == {"unsupported"} else "unknown"
+
+
+def warehouse_submissions(queries, details, outcome):
+    kinds = Counter()
+    jobs = defaultdict(set)
+    missing_logical_id = 0
+    for row in queries:
+        request_id = row["query_id"]
+        detail = details.get(request_id, {})
+        if detail.get("request_id") != request_id:
+            detail = {}
+        kind = detail.get("work_kind") or "unknown"
+        kinds[kind] += 1
+        if kind == "job":
+            logical_id = detail.get("logical_request_id")
+            if logical_id:
+                jobs[logical_id].add(outcome[request_id])
+            else:
+                missing_logical_id += 1
+    return {
+        "attempts_by_work_kind": kinds,
+        "job_attempts_without_logical_id": missing_logical_id,
+        "observed_logical_jobs": len(jobs),
+        "logical_jobs_by_admission_evidence": Counter(admission_evidence(v) for v in jobs.values()),
+    }
+
+
 def report(args):
     admit = opportunity.load_admission(args.checkpoint)
     start, end = ts(args.from_), ts(args.until)
@@ -211,7 +245,6 @@ def report(args):
             "by_mode_status_shape": {"/".join(k): v for k, v in sorted(shapes.items())},
             "verdicts": Counter(outcome.values()),
             "ctas_body_upper_bound": {"/".join(k): v for k, v in sorted(ctas.items())},
-            "work_kind": Counter(d.get("work_kind") for d in details.values()),
             "retries": sum(q.get("retry_of") is not None for q in queries),
             "interruptions": sum(q["status"] in ("canceled", "interrupted")
                                  or q.get("failure_kind") in INTERRUPTION_KINDS for q in queries),
@@ -219,9 +252,11 @@ def report(args):
         },
     }
     isolated = [q for q in queries if q["selected_mode"] == "isolated"]
+    out["warehouse_submissions"] = warehouse_submissions(isolated, details, outcome)
     by_session = defaultdict(list)
     for q in isolated:
-        by_session[q["session_id"]].append(q)
+        if q["session_id"] is not None:
+            by_session[q["session_id"]].append(q)
     pods = [p for p in pods if start <= ts(p["requested_at"]) < end]
     known = {p["session_id"] for p in pods}
     out["window"]["active_utc_hours"] = len(
@@ -236,10 +271,10 @@ def report(args):
     lines = cur_lines(args.cur, hosts) if args.cur and hosts else []
     rates = {h["type"]: line["rate"] for line in lines if line["kind"] == "ec2"
              for h in [hosts[line["host"]]]}
-    jobs, allocated = [], Counter()
+    allocations, allocated = [], Counter()
     for pod in pods:
         statements = by_session.get(pod["session_id"], [])
-        eligible = any(outcome[q["query_id"]] == "eligible" for q in statements)
+        evidence = admission_evidence({outcome[q["query_id"]] for q in statements})
         placed = pod["state"] != "failed" or pod["failure_kind"] != "not_placeable"
         p0, p1 = ts(pod["requested_at"]), ts(pod["ended_at"]) or end
         ready = ts(pod["ready_at"]) or p1
@@ -255,30 +290,32 @@ def report(args):
         high = max(((p1 - p0).total_seconds() / 3600 * (c * cpu + g * gib) * 1e6
                     for c, g in prices), default=None)
         failed = any(q["status"] != "succeeded" for q in statements)
-        jobs.append({"request_id": pod["request_id"], "placed": placed, "eligible": eligible,
-                     "statements": len(statements), "failed_statements": failed,
-                     "wall_s": (p1 - p0).total_seconds(), "candidate_hosts": len(alive),
-                     "priced": low is not None, "price_points": len(prices)})
-        for key in ("all", "eligible" if eligible else "ineligible", "failed" if failed else None):
+        allocations.append({
+            "request_id": pod["request_id"], "placed": placed, "admission": evidence,
+            "statements": len(statements), "failed_statements": failed,
+            "wall_s": (p1 - p0).total_seconds(), "candidate_hosts": len(alive),
+            "priced": low is not None, "price_points": len(prices),
+        })
+        for key in ("all", evidence, "failed" if failed else None):
             if key and low is not None:
                 allocated[key + "_low"] += low
                 allocated[key + "_high"] += high
-    out["isolated_jobs"] = {
-        "logical": len(pods), "placed": sum(j["placed"] for j in jobs),
-        "refused_before_placement": sum(not j["placed"] for j in jobs),
-        "placed_without_statements": sum(j["placed"] and not j["statements"] for j in jobs),
+    out["pod_allocations"] = {
+        "requested": len(pods), "placed": sum(p["placed"] for p in allocations),
+        "refused_before_placement": sum(not p["placed"] for p in allocations),
+        "placed_without_statements": sum(p["placed"] and not p["statements"] for p in allocations),
         "sessions_missing_from_compute": len(set(by_session) - known),
-        "with_failed_statement": sum(j["failed_statements"] for j in jobs),
-        "eligible": sum(j["eligible"] for j in jobs),
+        "with_failed_statement": sum(p["failed_statements"] for p in allocations),
+        "by_admission_evidence": Counter(p["admission"] for p in allocations),
         "observation_sources": Counter(p["observation_source"] for p in pods),
         "recorded_node": sum(p["node_name"] is not None for p in pods),
-        "wall_s": spread([j["wall_s"] for j in jobs if j["placed"]]),
-        "statements_per_job": spread([j["statements"] for j in jobs if j["placed"]]),
-        "candidate_hosts": Counter(j["candidate_hosts"] for j in jobs if j["placed"]),
-        "unpriced_placed": sum(j["placed"] and not j["priced"] for j in jobs),
-        "distinct_prices_per_job": Counter(j["price_points"] for j in jobs if j["placed"]),
+        "wall_s": spread([p["wall_s"] for p in allocations if p["placed"]]),
+        "statements_per_allocation": spread([p["statements"] for p in allocations if p["placed"]]),
+        "candidate_hosts": Counter(p["candidate_hosts"] for p in allocations if p["placed"]),
+        "unpriced_placed": sum(p["placed"] and not p["priced"] for p in allocations),
+        "distinct_prices_per_allocation": Counter(p["price_points"] for p in allocations if p["placed"]),
         "allocated_micros": {k: round(v, 2) for k, v in sorted(allocated.items())},
-        "refusals": [j["request_id"] for j in jobs if not j["placed"]],
+        "refusals": [p["request_id"] for p in allocations if not p["placed"]],
     }
     if hosts:
         # Whole-hour lines of every pool host in the window, for the attribution denominator.
