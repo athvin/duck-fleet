@@ -39,6 +39,12 @@ if [[ "${DUCKFLEET_FAN_ACCOUNTING:-false}" == true || "${DUCKFLEET_DEMO_TRIAL:-n
   # Keep every requested shape and allow the other fifteen callers to queue.
   fan_values=(--set isolatedCompute.quotaWaitSeconds=420)
 fi
+# An experiment may place the release on its own node pool. The overlay is applied
+# last, after the deploy's pool pin, and only when an operator names it.
+if [[ -n "${DUCKFLEET_PLACEMENT_VALUES:-}" ]]; then
+  [[ -f "$DUCKFLEET_PLACEMENT_VALUES" ]] || { echo 'DUCKFLEET_PLACEMENT_VALUES is not a file' >&2; exit 1; }
+  fan_values+=(-f "$DUCKFLEET_PLACEMENT_VALUES")
+fi
 # `${a[@]+"${a[@]}"}` rather than `"${a[@]}"`: macOS ships bash 3.2, where an
 # empty array under `set -u` is an unbound variable and aborts the deploy.
 helm upgrade --install duckfleet infra/helm/duckfleet --kube-context "$KUBE_CONTEXT" \

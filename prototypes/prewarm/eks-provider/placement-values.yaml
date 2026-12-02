@@ -1,0 +1,11 @@
+# Applied after the deploy's own overlay. The chart has one placement for the
+# whole release, so this moves every duckfleet-dev pod to the trial pool.
+nodeSelector:
+  kubernetes.io/os: linux
+  eks.amazonaws.com/compute-type: null
+  karpenter.sh/nodepool: duckfleet-prewarm-trial
+tolerations:
+  - key: duckfleet.io/prewarm-trial
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
