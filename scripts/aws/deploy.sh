@@ -39,9 +39,11 @@ if [[ "${DUCKFLEET_FAN_ACCOUNTING:-false}" == true || "${DUCKFLEET_DEMO_TRIAL:-n
   # Keep every requested shape and allow the other fifteen callers to queue.
   fan_values=(--set isolatedCompute.quotaWaitSeconds=420)
 fi
+# `${a[@]+"${a[@]}"}` rather than `"${a[@]}"`: macOS ships bash 3.2, where an
+# empty array under `set -u` is an unbound variable and aborts the deploy.
 helm upgrade --install duckfleet infra/helm/duckfleet --kube-context "$KUBE_CONTEXT" \
   --namespace "$NAMESPACE" -f infra/helm/duckfleet/values-aws.yaml \
-  -f artifacts/aws/values.json "${fan_values[@]}" --set suspended=false --set "harnessFanAccounting=${DUCKFLEET_FAN_ACCOUNTING:-false}" \
+  -f artifacts/aws/values.json ${fan_values[@]+"${fan_values[@]}"} --set suspended=false --set "harnessFanAccounting=${DUCKFLEET_FAN_ACCOUNTING:-false}" \
   --set-string "platformMigration.runId=$migration_run" --timeout 5m
 bash scripts/ops.sh aws-wait-rollout --namespace "$NAMESPACE" --context "$KUBE_CONTEXT" --prune-migrations
 bash scripts/aws/check-exposure.sh
