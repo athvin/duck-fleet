@@ -66,3 +66,11 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# The published gateway and worker image (docker/server.Dockerfile). Optimized like
+# `release`, but keeps line tables for panic backtraces and the overflow checks the
+# debug image always had, so the switch changes speed rather than failure behavior.
+[profile.image]
+inherits = "release"
+debug = "line-tables-only"
+overflow-checks = true
