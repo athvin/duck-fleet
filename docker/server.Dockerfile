@@ -10,6 +10,8 @@ ENV DUCKDB_LIB_DIR=/usr/local/lib LD_LIBRARY_PATH=/usr/local/lib
 WORKDIR /app/server
 # The runtime image is optimized (the `image` profile in server/Cargo.toml). A debug
 # gateway spent its whole CPU limit deriving SCRAM keys for control connections (#367).
+# Its cargo caches are separate from the debug images' because the bake builds them
+# concurrently, and cargo's package lock lives outside the shared registry mount.
 COPY server/Cargo.toml server/Cargo.lock ./
 COPY server/ops ./ops
 COPY server/cli ./cli
@@ -17,12 +19,12 @@ COPY server/sdk ./sdk
 COPY server/adbc ./adbc
 COPY server/vendor ./vendor
 RUN mkdir src && echo 'fn main() {}' > src/main.rs
-RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,id=duckfleet-target-${TARGETARCH},target=/app/server/target cargo build --locked --profile image && cp target/image/duckfleet-server /tmp/duckfleet-server
+RUN --mount=type=cache,id=duckfleet-registry-image,target=/usr/local/cargo/registry --mount=type=cache,id=duckfleet-target-image-${TARGETARCH},target=/app/server/target cargo build --locked --profile image && cp target/image/duckfleet-server /tmp/duckfleet-server
 COPY server/src ./src
 COPY docs/system-schema-v1.json /app/docs/system-schema-v1.json
 ARG DUCKFLEET_BUILD_REVISION
 RUN touch src/main.rs
-RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,id=duckfleet-target-${TARGETARCH},target=/app/server/target cargo build --locked --profile image && cp target/image/duckfleet-server /tmp/duckfleet-server
+RUN --mount=type=cache,id=duckfleet-registry-image,target=/usr/local/cargo/registry --mount=type=cache,id=duckfleet-target-image-${TARGETARCH},target=/app/server/target cargo build --locked --profile image && cp target/image/duckfleet-server /tmp/duckfleet-server
 
 FROM build AS check
 COPY infra/kubernetes/boundary /app/infra/kubernetes/boundary
