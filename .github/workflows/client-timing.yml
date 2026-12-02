@@ -66,6 +66,10 @@ jobs:
         env:
           DUCKFLEET_K8S_PART: setup
           DUCKFLEET_KEEP_CLUSTER: 'true'
+      - name: Measure idle gateway CPU before client traffic
+        run: |
+          mkdir -p artifacts/kind/client-timing
+          python3 docs/client-timing/idle_cpu.py > artifacts/kind/client-timing/idle-gateway-cpu.json
       - name: Measure the selected client
         env:
           TIMING_STUDY: ${{ inputs.study || 'matrix' }}
