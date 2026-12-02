@@ -1,0 +1,330 @@
+{
+  "case": "B",
+  "policy": "bounded",
+  "label": "B-1-bounded",
+  "params": {
+    "dispatcher": "ba595688-f0f7-4327-b134-0ef9a32f7608"
+  },
+  "window": {
+    "from": "2026-12-02T06:45:29.919904+00:00",
+    "until": "2026-12-02T06:48:52.385745+00:00"
+  },
+  "workload_done": "2026-12-02T06:47:10.613471+00:00",
+  "events": [
+    {
+      "t": 0.881,
+      "at": "2026-12-02T06:45:30.800617+00:00",
+      "action": "admission_round",
+      "reserved": [
+        [
+          "ba595688-f0f7-4327-b134-0ef9a32f7608",
+          "model.a"
+        ],
+        [
+          "c46958e7-2696-4149-8a3a-64fcf7588188",
+          "model.a"
+        ]
+      ],
+      "outcomes": {
+        "47dc6ef4-3aef-4021-bc84-958d381ea9c3:model.a:0": "deployment_limit",
+        "47dc6ef4-3aef-4021-bc84-958d381ea9c3:model.a:1": "deployment_limit",
+        "47dc6ef4-3aef-4021-bc84-958d381ea9c3:model.b:0": "deployment_limit",
+        "47dc6ef4-3aef-4021-bc84-958d381ea9c3:model.b:1": "deployment_limit",
+        "ba595688-f0f7-4327-b134-0ef9a32f7608:model.a:0": "reserved",
+        "ba595688-f0f7-4327-b134-0ef9a32f7608:model.a:1": "already_reserved",
+        "ba595688-f0f7-4327-b134-0ef9a32f7608:model.b:0": "invocation_limit",
+        "ba595688-f0f7-4327-b134-0ef9a32f7608:model.b:1": "invocation_limit",
+        "c46958e7-2696-4149-8a3a-64fcf7588188:model.a:0": "reserved",
+        "c46958e7-2696-4149-8a3a-64fcf7588188:model.a:1": "already_reserved",
+        "c46958e7-2696-4149-8a3a-64fcf7588188:model.b:0": "invocation_limit",
+        "c46958e7-2696-4149-8a3a-64fcf7588188:model.b:1": "invocation_limit"
+      }
+    },
+    {
+      "t": 0.888,
+      "at": "2026-12-02T06:45:30.807608+00:00",
+      "action": "prepared",
+      "reservation": "e5f9caac-b6f7-44bb-88d8-6d3313e29794",
+      "policy": "bounded"
+    },
+    {
+      "t": 0.896,
+      "at": "2026-12-02T06:45:30.815610+00:00",
+      "action": "prepared",
+      "reservation": "339ca335-d0a3-424b-9025-2cd9b3ebe96d",
+      "policy": "bounded"
+    },
+    {
+      "t": 60.095,
+      "at": "2026-12-02T06:46:30.015327+00:00",
+      "action": "withdrawn",
+      "reservation": "339ca335-d0a3-424b-9025-2cd9b3ebe96d",
+      "reason": "runnable demand needs quota"
+    },
+    {
+      "t": 69.137,
+      "at": "2026-12-02T06:46:39.058064+00:00",
+      "action": "removed",
+      "reservation": "339ca335-d0a3-424b-9025-2cd9b3ebe96d",
+      "reason": "runnable demand needs quota"
+    },
+    {
+      "t": 88.905,
+      "at": "2026-12-02T06:46:58.826494+00:00",
+      "action": "child_finished",
+      "invocation": "ba595688-f0f7-4327-b134-0ef9a32f7608",
+      "model": "model.a",
+      "dispatch_t": 60.01,
+      "claim": "ready",
+      "ready_t": 60.029,
+      "started_t": 61.703,
+      "start_delay_s": 1.693,
+      "finished_t": 88.804
+    },
+    {
+      "t": 100.679,
+      "at": "2026-12-02T06:47:10.600583+00:00",
+      "action": "child_finished",
+      "invocation": "ba595688-f0f7-4327-b134-0ef9a32f7608",
+      "model": "model.b",
+      "dispatch_t": 60.01,
+      "quota_room_at_dispatch": 0,
+      "withdrew": "339ca335-d0a3-424b-9025-2cd9b3ebe96d",
+      "ready_t": 74.63,
+      "started_t": 75.145,
+      "start_delay_s": 15.135,
+      "finished_t": 100.617
+    },
+    {
+      "t": 100.692,
+      "at": "2026-12-02T06:47:10.613457+00:00",
+      "action": "workload_done"
+    },
+    {
+      "t": 201.702,
+      "at": "2026-12-02T06:48:51.624764+00:00",
+      "action": "scaled_down"
+    }
+  ],
+  "admissions": [
+    {
+      "t": 0.876,
+      "reservation": "755e122e-b11d-4773-80aa-f85e873ea396",
+      "invocation": "47dc6ef4-3aef-4021-bc84-958d381ea9c3",
+      "model": "model.a",
+      "retry": 0,
+      "outcome": "deployment_limit"
+    },
+    {
+      "t": 0.869,
+      "reservation": "755e122e-b11d-4773-80aa-f85e873ea396",
+      "invocation": "47dc6ef4-3aef-4021-bc84-958d381ea9c3",
+      "model": "model.a",
+      "retry": 1,
+      "outcome": "deployment_limit"
+    },
+    {
+      "t": 0.88,
+      "reservation": "d52cdcb4-9d9e-4038-bf7b-dd6c1977b344",
+      "invocation": "47dc6ef4-3aef-4021-bc84-958d381ea9c3",
+      "model": "model.b",
+      "retry": 0,
+      "outcome": "deployment_limit"
+    },
+    {
+      "t": 0.873,
+      "reservation": "d52cdcb4-9d9e-4038-bf7b-dd6c1977b344",
+      "invocation": "47dc6ef4-3aef-4021-bc84-958d381ea9c3",
+      "model": "model.b",
+      "retry": 1,
+      "outcome": "deployment_limit"
+    },
+    {
+      "t": 0.859,
+      "reservation": "e5f9caac-b6f7-44bb-88d8-6d3313e29794",
+      "invocation": "ba595688-f0f7-4327-b134-0ef9a32f7608",
+      "model": "model.a",
+      "retry": 0,
+      "outcome": "reserved"
+    },
+    {
+      "t": 0.877,
+      "reservation": "e5f9caac-b6f7-44bb-88d8-6d3313e29794",
+      "invocation": "ba595688-f0f7-4327-b134-0ef9a32f7608",
+      "model": "model.a",
+      "retry": 1,
+      "outcome": "already_reserved"
+    },
+    {
+      "t": 0.871,
+      "reservation": "bafdd1f0-52b6-400b-a0f7-2a92ecdd8098",
+      "invocation": "ba595688-f0f7-4327-b134-0ef9a32f7608",
+      "model": "model.b",
+      "retry": 0,
+      "outcome": "invocation_limit"
+    },
+    {
+      "t": 0.864,
+      "reservation": "bafdd1f0-52b6-400b-a0f7-2a92ecdd8098",
+      "invocation": "ba595688-f0f7-4327-b134-0ef9a32f7608",
+      "model": "model.b",
+      "retry": 1,
+      "outcome": "invocation_limit"
+    },
+    {
+      "t": 0.862,
+      "reservation": "339ca335-d0a3-424b-9025-2cd9b3ebe96d",
+      "invocation": "c46958e7-2696-4149-8a3a-64fcf7588188",
+      "model": "model.a",
+      "retry": 0,
+      "outcome": "reserved"
+    },
+    {
+      "t": 0.867,
+      "reservation": "339ca335-d0a3-424b-9025-2cd9b3ebe96d",
+      "invocation": "c46958e7-2696-4149-8a3a-64fcf7588188",
+      "model": "model.a",
+      "retry": 1,
+      "outcome": "already_reserved"
+    },
+    {
+      "t": 0.874,
+      "reservation": "3396f377-96a3-4214-afa7-2ff0e257ba6a",
+      "invocation": "c46958e7-2696-4149-8a3a-64fcf7588188",
+      "model": "model.b",
+      "retry": 0,
+      "outcome": "invocation_limit"
+    },
+    {
+      "t": 0.866,
+      "reservation": "3396f377-96a3-4214-afa7-2ff0e257ba6a",
+      "invocation": "c46958e7-2696-4149-8a3a-64fcf7588188",
+      "model": "model.b",
+      "retry": 1,
+      "outcome": "invocation_limit"
+    }
+  ],
+  "inventories": [],
+  "sessions": [
+    {
+      "role": "claimed-warm",
+      "invocation": "ba595688-f0f7-4327-b134-0ef9a32f7608",
+      "model": "model.a",
+      "open_requested_t": 0.888,
+      "open_returned_t": 35.204,
+      "open_http": 200,
+      "session": "c937a70c-4db7-4dd6-9081-6f36d24cf970",
+      "pod": "duckfleet-session-64e84b22-30ef-41cd-87b6-5c29189e7814",
+      "uid": "09c16f87-fa9e-4e00-9248-091586484790",
+      "node": "i-00805e8d31ac60dc2",
+      "sql_sent_t": 60.029,
+      "sql_done_t": 61.703,
+      "result": 42,
+      "close_requested_t": 81.707,
+      "closed_t": 88.804,
+      "pod_absent_t": 88.867
+    },
+    {
+      "role": "warm",
+      "invocation": "c46958e7-2696-4149-8a3a-64fcf7588188",
+      "model": "model.a",
+      "open_requested_t": 0.896,
+      "open_returned_t": 33.97,
+      "open_http": 200,
+      "session": "74807eff-036c-41f4-b09f-a53e180762d0",
+      "pod": "duckfleet-session-5d3e7726-9c32-4682-8f05-8de116e9ece4",
+      "uid": "0b97ff7e-f61d-41f4-b5ca-86964527c4f9",
+      "node": "i-00805e8d31ac60dc2",
+      "close_requested_t": 60.095,
+      "closed_t": 69.008,
+      "pod_absent_t": 69.07
+    },
+    {
+      "role": "child",
+      "invocation": "ba595688-f0f7-4327-b134-0ef9a32f7608",
+      "model": "model.b",
+      "open_requested_t": 60.096,
+      "open_returned_t": 74.411,
+      "open_http": 200,
+      "session": "3660e8b4-3cc3-4239-9e8d-bd009e0e8bd9",
+      "pod": "duckfleet-session-5b441dc3-f9c4-4074-9839-68c0021c874b",
+      "uid": "7bf8fa1f-7de4-4765-9585-e1650edd25e7",
+      "node": "i-00805e8d31ac60dc2",
+      "sql_sent_t": 74.63,
+      "sql_done_t": 75.145,
+      "result": 42,
+      "close_requested_t": 95.147,
+      "closed_t": 100.617,
+      "pod_absent_t": 100.679
+    }
+  ],
+  "warms": [
+    {
+      "reservation": "e5f9caac-b6f7-44bb-88d8-6d3313e29794",
+      "policy": "bounded",
+      "invocation": "ba595688-f0f7-4327-b134-0ef9a32f7608",
+      "model": "model.a",
+      "admitted_t": 0.887,
+      "ready_t": 35.204,
+      "claimed_t": 60.029,
+      "removed_t": 88.905
+    },
+    {
+      "reservation": "339ca335-d0a3-424b-9025-2cd9b3ebe96d",
+      "policy": "bounded",
+      "invocation": "c46958e7-2696-4149-8a3a-64fcf7588188",
+      "model": "model.a",
+      "admitted_t": 0.896,
+      "ready_t": 33.97,
+      "fenced_t": 60.095,
+      "fence_reason": "runnable demand needs quota",
+      "removed_t": 69.137,
+      "admission_to_absence_s": 68.241
+    }
+  ],
+  "peak_outstanding": {
+    "workers": 2,
+    "cpu": 2,
+    "memory": 4294967296,
+    "pods": 2
+  },
+  "limits": {
+    "deployment": {
+      "workers": 2,
+      "cpu": 2,
+      "memory_bytes": 4294967296
+    },
+    "invocation": {
+      "workers": 1,
+      "cpu": 1,
+      "memory_bytes": 2147483648
+    },
+    "lease_s": 90.0,
+    "unclaimed_lifetime_s": 120
+  },
+  "breaches": [],
+  "outcome": "complete",
+  "children": [
+    {
+      "invocation": "ba595688-f0f7-4327-b134-0ef9a32f7608",
+      "model": "model.a",
+      "dispatch_t": 60.01,
+      "claim": "ready",
+      "ready_t": 60.029,
+      "started_t": 61.703,
+      "start_delay_s": 1.693,
+      "finished_t": 88.804
+    },
+    {
+      "invocation": "ba595688-f0f7-4327-b134-0ef9a32f7608",
+      "model": "model.b",
+      "dispatch_t": 60.01,
+      "quota_room_at_dispatch": 0,
+      "withdrew": "339ca335-d0a3-424b-9025-2cd9b3ebe96d",
+      "ready_t": 74.63,
+      "started_t": 75.145,
+      "start_delay_s": 15.135,
+      "finished_t": 100.617
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+A5-1-ctl complete 2026-12-02T05:56:42.916355+00:00 -> 2026-12-02T05:59:55.253301+00:00
+A5-1-spare complete 2026-12-02T05:59:55.554095+00:00 -> 2026-12-02T06:03:30.184331+00:00
+A2-1-spare complete 2026-12-02T06:03:30.543060+00:00 -> 2026-12-02T06:07:36.186847+00:00
+A2-1-ctl complete 2026-12-02T06:07:36.470516+00:00 -> 2026-12-02T06:12:17.594879+00:00
+A2-2-ctl complete 2026-12-02T06:12:17.875639+00:00 -> 2026-12-02T06:16:56.967326+00:00
+A2-2-spare complete 2026-12-02T06:16:57.286951+00:00 -> 2026-12-02T06:21:11.517305+00:00
+A2u-1-ctl complete 2026-12-02T06:21:11.860572+00:00 -> 2026-12-02T06:23:37.519454+00:00
+A2u-1-spare complete 2026-12-02T06:23:37.870651+00:00 -> 2026-12-02T06:27:49.524219+00:00
+A4-1-spare complete 2026-12-02T06:27:49.847604+00:00 -> 2026-12-02T06:32:00.526154+00:00
+A4-1-ctl complete 2026-12-02T06:32:00.856799+00:00 -> 2026-12-02T06:36:09.990195+00:00
+P-1 complete 2026-12-02T06:36:10.325373+00:00 -> 2026-12-02T06:42:04.529372+00:00
+B-1-ctl failed 2026-12-02T06:42:04.886082+00:00 -> 2026-12-02T06:45:29.582379+00:00
+B-1-bounded complete 2026-12-02T06:45:29.919904+00:00 -> 2026-12-02T06:48:52.385745+00:00
+B-2-bounded complete 2026-12-02T06:48:52.769537+00:00 -> 2026-12-02T06:52:51.235945+00:00
+Traceback (most recent call last):
+  File "<repo>/prototypes/prewarm/eks_provider.py", line 987, in <module>
+    continue
+^^
+  File "<repo>/prototypes/prewarm/eks_provider.py", line 983, in main
+    label, spec = entry.split("=")
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/prototypes/prewarm/eks_provider.py", line 913, in run_arm
+    "B": case_b,
+         ^^^^^^^^
+  File "<python>/contextlib.py", line 610, in __exit__
+    raise exc_details[1]
+  File "<python>/contextlib.py", line 595, in __exit__
+    if cb(*exc_details):
+       ^^^^^^^^^^^^^^^^
+  File "<python>/contextlib.py", line 478, in _exit_wrapper
+    callback(*args, **kwds)
+  File "<repo>/prototypes/prewarm/dispatch_gate.py", line 36, in revoke
+    request(operator, "DELETE", "/v1/credentials/" + credential["credential_id"])
+  File "<repo>/prototypes/prewarm/session_handoff.py", line 18, in request
+    with client.request(method, path, body) as res:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/docs/client-timing/direct.py", line 56, in request
+    response = self.http.getresponse()
+               ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<python>/http/client.py", line 1450, in getresponse
+    response.begin()
+  File "<python>/http/client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+  File "<python>/http/client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+http.client.RemoteDisconnected: Remote end closed connection without response
+exit=1
+2026-12-02T07:03:29Z
