@@ -1,0 +1,53 @@
+{
+  "i-0251c0ac27768baf0": {
+    "nodeclaim": "duckfleet-prewarm-trial-h8wmk",
+    "events": [
+      {
+        "name": "TerminateInstances",
+        "time": "2026-12-03T01:52:09Z",
+        "user": "arn:aws:sts::797781631727:assumed-role/AWSServiceRoleForAmazonEKS/eks-auto-mode-compute-3dec51d4217a30f6ffac",
+        "error": null
+      },
+      {
+        "name": "RunInstances",
+        "time": "2026-12-02T23:58:42Z",
+        "user": "arn:aws:sts::797781631727:assumed-role/er-dev-cluster/eks-auto-mode-compute-3dec51d4217a30f6ffac",
+        "error": null
+      }
+    ]
+  },
+  "i-058c3e3ba101347bb": {
+    "nodeclaim": "duckfleet-prewarm-trial-p78kh",
+    "events": [
+      {
+        "name": "TerminateInstances",
+        "time": "2026-12-03T01:14:01Z",
+        "user": "arn:aws:sts::797781631727:assumed-role/AWSServiceRoleForAmazonEKS/eks-auto-mode-compute-3dec51d4217a30f6ffac",
+        "error": null
+      },
+      {
+        "name": "RunInstances",
+        "time": "2026-12-03T01:12:16Z",
+        "user": "arn:aws:sts::797781631727:assumed-role/er-dev-cluster/eks-auto-mode-compute-3dec51d4217a30f6ffac",
+        "error": null
+      }
+    ]
+  },
+  "i-076febb8e55efe907": {
+    "nodeclaim": "duckfleet-pool-sleep-trial-k5z8w",
+    "events": [
+      {
+        "name": "TerminateInstances",
+        "time": "2026-12-03T01:52:09Z",
+        "user": "arn:aws:sts::797781631727:assumed-role/AWSServiceRoleForAmazonEKS/eks-auto-mode-compute-3dec51d4217a30f6ffac",
+        "error": null
+      },
+      {
+        "name": "RunInstances",
+        "time": "2026-12-03T01:12:49Z",
+        "user": "arn:aws:sts::797781631727:assumed-role/er-dev-cluster/eks-auto-mode-compute-3dec51d4217a30f6ffac",
+        "error": null
+      }
+    ]
+  }
+}

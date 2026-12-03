@@ -187,7 +187,10 @@ about sleep.
 | **Total** | | **$0.21** |
 
 Prices are the AWS list price effective 2026-11-01 (on-demand EC2, the Auto
-Mode fee and gp3 for the 80 GiB node volume). The rollout launched one extra
+Mode fee and gp3 for the 80 GiB node volume). CloudTrail `RunInstances` and
+`TerminateInstances` reconcile all three: 01:12:49–01:52:09, 01:12:16–01:14:01
+and termination at 01:52:09. Each Kubernetes interval is 18–31 s longer,
+inside the 60 s or 5% rule. The rollout launched one extra
 node because the migration Job and two new floor workers briefly exceeded the
 shared host's room. It emptied within about two minutes.
 
