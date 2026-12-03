@@ -1,4 +1,4 @@
-.PHONY: up ui test check test-cli test-dev test-shell test-catalog test-history test-import test-export test-sdk test-sdk-msrv test-scale test-snapshots test-advise test-advise-dbt test-dbt-packages test-local-io test-pgwire-clients test-adbc down
+.PHONY: up ui test check test-cli test-dev test-shell test-catalog test-history test-import test-export test-sdk test-sdk-msrv test-scale test-snapshots test-advise test-advise-dbt test-dbt-packages test-local-io test-pgwire-clients test-startup-race test-adbc down
 up:
 	docker compose build
 	docker compose up -d --wait server
@@ -48,6 +48,10 @@ test-local-io:
 
 test-pgwire-clients:
 	bash scripts/test-pgwire-clients.sh
+
+# Two writer workers starting on one catalog at once (#371).
+test-startup-race:
+	bash scripts/test-startup-race.sh
 
 test-adbc:
 	bash scripts/test-adbc.sh

@@ -156,6 +156,9 @@ This deletes the catalog, history, and object-store volumes.
   documented in [Concurrent writes and retry safety](#concurrent-writes-and-retry-safety):
   compatible writes both commit, and a losing commit is discarded whole and
   reported as retry-safe.
+- Writer workers that start on one catalog at the same moment all become ready.
+  A worker writes the lake's inlining option only when it is not already 0, and
+  retries a write that collides with another worker's (`make test-startup-race`).
 - No execution escapes the usage ledger, and budgets are enforced before and during
   execution; see [Metering and budgets](#metering-and-budgets). PostgreSQL itself
   rejects edits to recorded usage.

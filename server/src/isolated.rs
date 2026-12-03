@@ -557,21 +557,36 @@ impl Isolation {
             }
             let phase = pod["status"]["phase"].as_str().unwrap_or("");
             if phase == "Failed" || phase == "Succeeded" {
+                let terminated = termination(&pod);
+                let exit = terminated
+                    .map_or_else(|| "the kubelet recorded no exit".to_owned(), exit_summary);
+                // The kubelet's copy of the log tail (FallbackToLogsOnError in the
+                // chart) outlives the pod and needs no pods/log grant. Operators
+                // only: it is the worker's own output, not an answer for the caller.
+                let tail = terminated
+                    .and_then(|t| t["message"].as_str())
+                    .unwrap_or_default();
                 match self.kube.pod_log(name).await {
-                    Ok(log) => {
-                        tracing::error!(pod = name, %log, "session pod stopped before readiness")
-                    }
-                    Err(error) => tracing::warn!(
+                    Ok(log) => tracing::error!(
                         pod = name,
-                        error = format!("{error:#}"),
-                        "could not retain failed session pod log"
+                        exit,
+                        tail,
+                        %log,
+                        "session pod stopped before readiness"
+                    ),
+                    Err(error) => tracing::error!(
+                        pod = name,
+                        exit,
+                        tail,
+                        log_error = format!("{error:#}"),
+                        "session pod stopped before readiness"
                     ),
                 }
                 return Err(ApiError::new(
                     failure::NOT_PLACEABLE,
                     format!(
-                        "the session pod stopped before it was ready ({phase}); no statement ran: {}",
-                        pod["status"]["containerStatuses"][0]["lastState"]
+                        "the session pod stopped before it was ready ({phase}); no statement \
+                         ran: {exit}"
                     ),
                 ));
             }
@@ -898,6 +913,40 @@ fn pod_observation(pod: &Value) -> Observation {
     }
 }
 
+/// How the worker container ended, as the kubelet recorded it. A session pod runs
+/// with restartPolicy Never, so its exit is `state.terminated`; `lastState` holds
+/// one only after a restart and is `{}` otherwise, which is all the gateway used to
+/// report (#372).
+fn termination(pod: &Value) -> Option<&Value> {
+    let status = &pod["status"]["containerStatuses"][0];
+    [
+        &status["state"]["terminated"],
+        &status["lastState"]["terminated"],
+    ]
+    .into_iter()
+    .find(|terminated| terminated.is_object())
+}
+
+/// `the worker exited with code 1 (Error) at 2026-12-03T00:00:52Z`: what tells a
+/// startup error from `OOMKilled`. Recorded on the compute-history row and returned
+/// to the caller, so it carries the kubelet's fields but none of the worker's log.
+fn exit_summary(terminated: &Value) -> String {
+    let mut summary = match terminated["exitCode"].as_i64() {
+        Some(code) => format!("the worker exited with code {code}"),
+        None => "the worker exited".to_owned(),
+    };
+    if let Some(reason) = terminated["reason"].as_str().filter(|r| !r.is_empty()) {
+        summary = format!("{summary} ({reason})");
+    }
+    if let Some(signal) = terminated["signal"].as_i64().filter(|s| *s != 0) {
+        summary = format!("{summary} on signal {signal}");
+    }
+    if let Some(finished) = terminated["finishedAt"].as_str() {
+        summary = format!("{summary} at {finished}");
+    }
+    summary
+}
+
 /// True once the kubelet reports the readiness probe passing, which for this image
 /// means the catalog is attached and the engine will answer.
 fn ready(pod: &Value) -> bool {
@@ -1112,6 +1161,79 @@ mod tests {
                 .await
                 .unwrap(),
             "http://10.42.0.17:8080"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pod_that_stops_before_readiness_says_how_it_exited() {
+        use axum::{Json, http::StatusCode, routing::get};
+        // What the kubelet recorded for a worker that lost the #371 race, with the
+        // log refused as it was in duckfleet-dev: the exit must survive both.
+        let router = axum::Router::new()
+            .route(
+                "/api/v1/namespaces/test/pods/duckfleet-session-exit",
+                get(|| async {
+                    Json(
+                        json!({"metadata":{"uid":"exit-uid"},"status":{"phase":"Failed",
+                        "containerStatuses":[{"lastState":{},"state":{"terminated":{
+                            "exitCode":1,"reason":"Error","finishedAt":"2026-12-03T00:00:52Z",
+                            "message":"Error: disabling data inlining: could not serialize access"
+                        }}}]}}),
+                    )
+                }),
+            )
+            .route(
+                "/api/v1/namespaces/test/pods/duckfleet-session-exit/log",
+                get(|| async { StatusCode::FORBIDDEN }),
+            );
+        let api = crate::kube::test_support::FakeKube::serve(router).await;
+        let isolation = Isolation {
+            kube: api.kube.clone(),
+            template: template(),
+            owner: owner("server", "owner"),
+            ready: Duration::from_secs(1),
+            provisioning: Duration::ZERO,
+            quota_wait: Duration::ZERO,
+            ceiling: Ceiling::default(),
+        };
+        let error = isolation
+            .await_ready("duckfleet-session-exit", "exit-uid", |_| async { Ok(()) })
+            .await
+            .unwrap_err();
+        assert_eq!(error.0.kind, failure::NOT_PLACEABLE.kind);
+        // The caller and the history row get the exit, never the worker's own log.
+        assert_eq!(
+            error.1,
+            "the session pod stopped before it was ready (Failed); no statement ran: the \
+             worker exited with code 1 (Error) at 2026-12-03T00:00:52Z"
+        );
+    }
+
+    #[test]
+    fn an_exit_is_read_from_the_current_state_before_the_last() {
+        let pod = |state: Value, last: Value| json!({"status":{"containerStatuses":[{"state":state,"lastState":last}]}});
+        let killed = json!({"terminated":{"exitCode":137,"signal":9,"reason":"OOMKilled",
+            "finishedAt":"2026-12-03T01:28:04Z"}});
+        assert_eq!(
+            termination(&pod(killed.clone(), json!({}))).map(exit_summary),
+            Some(
+                "the worker exited with code 137 (OOMKilled) on signal 9 at 2026-12-03T01:28:04Z"
+                    .into()
+            )
+        );
+        // Restarted and running again: the previous run's exit is the one there is.
+        assert_eq!(
+            termination(&pod(json!({"running":{}}), killed)).map(exit_summary),
+            Some(
+                "the worker exited with code 137 (OOMKilled) on signal 9 at 2026-12-03T01:28:04Z"
+                    .into()
+            )
+        );
+        assert_eq!(termination(&pod(json!({"waiting":{}}), json!({}))), None);
+        assert_eq!(termination(&json!({"status":{}})), None);
+        assert_eq!(
+            exit_summary(&json!({"exitCode":1})),
+            "the worker exited with code 1"
         );
     }
 
