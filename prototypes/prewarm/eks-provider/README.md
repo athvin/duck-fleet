@@ -69,7 +69,9 @@ One worker of a simultaneous pair on a fresh node failed in 5 of 8 such pairs
 across both images and both policies. No worker that started alone failed. The
 race is not specific to prewarming. Window 2 retried an ordinary 503 open up to
 twice, as dbt does, and withdrew a failed preparation at once. Filed as
-[#371](https://github.com/athvin/duck-fleet/issues/371).
+[#371](https://github.com/athvin/duck-fleet/issues/371) and tracked in
+[#372](https://github.com/athvin/duck-fleet/issues/372), which records the same
+failure during a duckfleet-demo fan-out.
 
 ## Spare capacity (window 1 and A5w)
 
@@ -234,7 +236,7 @@ Retain on demand. The rule needs every matched build to improve by at least
 it moved the claimed model 31–32 s earlier at 14–31% more host time. Spare
 capacity on a node that was already idle (A2) was both faster and cheaper, but
 only when the warm was claimed; unclaimed (A2u) it doubled that node's
-lifetime. Fix #371 before any speculative policy is enabled.
+lifetime. Fix #372 (cause in #371) before any speculative policy is enabled.
 
 ## Reproduce
 
