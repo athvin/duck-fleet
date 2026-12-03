@@ -658,12 +658,19 @@ async fn main() -> anyhow::Result<()> {
     let (failed_tx, failed_rx) = oneshot::channel();
     let ready = Arc::new(AtomicBool::new(false));
     let draining = Arc::new(AtomicBool::new(false));
+    // The same declaration the worker reads its placement from: the chart's, never
+    // the request's.
+    let mode = if std::env::var("DUCKFLEET_ISOLATED").as_deref() == Ok("true") {
+        compute::Mode::Isolated
+    } else {
+        compute::Mode::Persistent
+    };
     let status = worker_status::Status::new(
         std::env::var("DUCKFLEET_WORKER_ID").unwrap_or_default(),
         ready.clone(),
         draining.clone(),
         json!({
-            "pool": if std::env::var("DUCKFLEET_ISOLATED").as_deref() == Ok("true") { None }
+            "pool": if mode == compute::Mode::Isolated { None }
                 else { Some(std::env::var("DUCKFLEET_POOL").unwrap_or_else(|_| "small".into())) },
             "max_sessions": configured_limit("DUCKFLEET_WORKER_MAX_SESSIONS", 32, 1024)?,
             "queue_capacity": queue_capacity,
@@ -677,6 +684,7 @@ async fn main() -> anyhow::Result<()> {
             worker_id: std::env::var("DUCKFLEET_WORKER_ID")?,
             boot_id: status.boot_id(),
         },
+        mode,
         ready.clone(),
         draining.clone(),
         active.clone(),

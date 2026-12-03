@@ -292,7 +292,7 @@
           "nullable": true,
           "sensitivity": "Metadata",
           "units": "seconds",
-          "description": "Requested execution time bound."
+          "description": "Effective execution time bound: the request's own, or its session's default when it named none."
         },
         {
           "name": "queue_timeout_seconds",
@@ -939,7 +939,7 @@
           "nullable": true,
           "sensitivity": "Metadata",
           "units": "seconds",
-          "description": "Requested execution time bound."
+          "description": "Effective execution time bound: the request's own, or its session's default when it named none."
         },
         {
           "name": "queue_timeout_seconds",

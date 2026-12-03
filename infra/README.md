@@ -342,7 +342,9 @@ their policy while existing sessions may need it. Worker-local bounds require a
 worker rollout; shared policy changes use the existing explicit registry reload.
 
 Each request's `queue_timeout_seconds` defaults to 10 (1–120), independently of its
-1–60 second execution timeout. The synchronous transport still times out at 75 seconds;
+1–600 second execution timeout. An omitted execution timeout is the session's default:
+30 seconds on a persistent worker, 600 on an isolated pod. The gateway's wait covers
+the queue and execution allowances plus 15 seconds, and never less than 75 seconds;
 a timeout/disconnect does not cancel durable work. Inspect the same request ID.
 During drain, queued/preparing requests are refused as `queue_drained` without SQL
 and with `retry_safe=false`; only already executing work finishes within the
@@ -415,8 +417,9 @@ envelopes; changing global defaults does not rewrite accepted jobs or replay has
 
 Job queue time defaults to 120 seconds and accepts explicit values from 1 to
 3600 seconds. Its original deadline is durable; reconnecting or retrying the
-same ID does not extend it. Interactive queries retain their separate 30-second
-execution default, 600-second maximum, and 10-second queue default.
+same ID does not extend it. Interactive queries retain their separate execution
+default (30 seconds on a persistent worker, 600 on an isolated pod), 600-second
+maximum, and 10-second queue default.
 
 An isolated pod's `maxSessionSeconds` remains an operator-owned lifetime limit.
 Provisioning refuses a job whose runtime plus the completion allowance cannot

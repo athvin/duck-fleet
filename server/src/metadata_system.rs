@@ -636,7 +636,7 @@ impl ColumnId {
                 nullable: true,
                 sensitivity: Sensitivity::Metadata,
                 units: Some("seconds"),
-                description: "Requested execution time bound.",
+                description: "Effective execution time bound: the request's own, or its session's default when it named none.",
             },
             Self::QueueTimeoutSeconds => ColumnDef {
                 id: self,

@@ -25,7 +25,9 @@ spec:
     # The gateway reads the ALB-appended final address only from its configured peers.
     - key: routing.http.xff_header_processing.mode
       value: append
-    # A statement is one HTTP request; heavy isolated models outlive the 60s default.
+    # A statement is one HTTP request, and nothing crosses it until the statement
+    # ends. This must exceed the 600s execution ceiling (an isolated statement's
+    # default) plus the 120s queue maximum.
     - key: idle_timeout.timeout_seconds
       value: "900"
     - key: access_logs.s3.enabled

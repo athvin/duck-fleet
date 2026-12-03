@@ -1294,11 +1294,17 @@ impl Gateway {
                 Protocol::Http,
                 &TrustedOperation::Sql,
                 StatementSoftware::gateway(None, None),
+                // Only a statement's wait depends on where its session runs, and
+                // nothing sent through here is a statement.
+                Mode::Persistent,
             ),
         )
         .await
     }
 
+    /// `execution` carries the session's mode alongside the caller's protocol: a
+    /// statement that names no timeout gets its session's default, and the wait
+    /// here must cover the allowance the worker will actually grant.
     async fn send_as_protocol(
         &self,
         endpoint: &str,
@@ -1306,14 +1312,14 @@ impl Gateway {
         path: &str,
         body: Bytes,
         identity: &Identity,
-        execution: (Protocol, &TrustedOperation, StatementSoftware),
+        execution: (Protocol, &TrustedOperation, StatementSoftware, Mode),
     ) -> Result<reqwest::Response, ApiError> {
-        let (protocol, operation, software) = execution;
+        let (protocol, operation, software, mode) = execution;
         let timeout = if method == Method::POST && path.ends_with("/queries") {
             let request: crate::QueryRequest = serde_json::from_slice(&body)
                 .map_err(|_| ApiError::bad("invalid query request"))?;
             request.validate()?;
-            request.transport_timeout()
+            request.transport_timeout(mode)
         } else {
             Duration::from_secs(75)
         };
@@ -1444,11 +1450,13 @@ impl Gateway {
         Ok(route.endpoint.clone())
     }
 
+    /// The session's worker, an in-flight guard, and the session's mode, which
+    /// decides what a statement that names no timeout may run for.
     async fn query_route(
         &self,
         id: Uuid,
         identity: &Identity,
-    ) -> Result<(String, InFlight), ApiError> {
+    ) -> Result<(String, InFlight, Mode), ApiError> {
         self.ensure_route(id, identity).await?;
         let (owner, placement, operation, grouped) = self
             .routes
@@ -1483,7 +1491,22 @@ impl Gateway {
             .filter(|route| !route.closing || route.cleanup.is_some())
             .ok_or_else(|| ApiError::new(failure::UNKNOWN_SESSION, "unknown or expired session"))?;
         route.touched = Instant::now();
-        Ok((route.endpoint.clone(), InFlight::enter(&route.active)))
+        Ok((
+            route.endpoint.clone(),
+            InFlight::enter(&route.active),
+            route.placement.mode,
+        ))
+    }
+
+    /// Restarts a session's idle clock as its statement finishes. `query_route`
+    /// stamps the start, and a statement that ran longer than the idle limit would
+    /// otherwise leave its session closable as idle in the moment between returning
+    /// and the caller's next statement — the COMMIT after a long CREATE TABLE AS,
+    /// rolled back. Called while the statement's in-flight guard is still held.
+    async fn touch(&self, id: Uuid) {
+        if let Some(route) = self.routes.lock().await.get_mut(&id) {
+            route.touched = Instant::now();
+        }
     }
 
     async fn close_backend(
@@ -2561,7 +2584,7 @@ async fn query(
     if let Err(error) = parsed.validate() {
         return Ok(query_refusal(error, request_id, Acceptance::NotAccepted));
     }
-    let (endpoint, guard) = match app.query_route(id, &identity).await {
+    let (endpoint, guard, mode) = match app.query_route(id, &identity).await {
         Ok(route) => route,
         Err(error) => return Ok(query_refusal(error, request_id, Acceptance::NotAccepted)),
     };
@@ -2571,7 +2594,7 @@ async fn query(
     let result = tokio::spawn(async move {
         let _guard = guard;
         let _inflight = inflight;
-        match app
+        let result = match app
             .send_as_protocol(
                 &endpoint,
                 Method::POST,
@@ -2582,6 +2605,7 @@ async fn query(
                     Protocol::Http,
                     &TrustedOperation::Sql,
                     StatementSoftware::http(&headers),
+                    mode,
                 ),
             )
             .await
@@ -2591,7 +2615,9 @@ async fn query(
                 Ok(query_refusal(error, request_id, Acceptance::NotAccepted))
             }
             Err(error) => Ok(query_refusal(error, request_id, Acceptance::Unknown)),
-        }
+        };
+        app.touch(id).await;
+        result
     })
     .await;
     Ok(match result {
@@ -2731,8 +2757,8 @@ async fn platform_statement(
         SessionOutcome::Opened { endpoint, id, .. } => (endpoint, id),
         SessionOutcome::Refused(response) => return Ok(response),
     };
-    let guard = match app.query_route(session, identity).await {
-        Ok((_, guard)) => guard,
+    let (guard, mode) = match app.query_route(session, identity).await {
+        Ok((_, guard, mode)) => (guard, mode),
         Err(error) => {
             app.close_internal(session).await;
             return Err(error);
@@ -2768,7 +2794,7 @@ async fn platform_statement(
             .to_string()
             .into(),
             identity,
-            (Protocol::Platform, &operation, software),
+            (Protocol::Platform, &operation, software, mode),
         )
         .await;
     drop(guard);
@@ -2919,7 +2945,7 @@ impl crate::pgwire::Platform for PgPlatform {
                 };
             }
         };
-        let (endpoint, _guard) = match self.0.query_route(id, identity).await {
+        let (endpoint, _guard, mode) = match self.0.query_route(id, identity).await {
             Ok(route) => route,
             Err(error) => {
                 return QueryOutcome::Refused {
@@ -2938,7 +2964,8 @@ impl crate::pgwire::Platform for PgPlatform {
                 json!({
                     "request_id": request_id,
                     "sql": sql,
-                    "timeout_seconds": 60,
+                    // pgwire cannot name a timeout, so the session's mode does.
+                    "timeout_seconds": crate::query::pgwire_execution_timeout(mode),
                     "context": {"operation": "pgwire"},
                 })
                 .to_string()
@@ -2948,9 +2975,11 @@ impl crate::pgwire::Platform for PgPlatform {
                     Protocol::Pgwire,
                     &TrustedOperation::Sql,
                     StatementSoftware::pgwire(session.application_name.as_deref()),
+                    mode,
                 ),
             )
             .await;
+        self.0.touch(id).await;
         let upstream = match sent {
             Ok(upstream) => upstream,
             Err(refusal) => {
@@ -4394,7 +4423,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.0.kind, "policy_unavailable");
         assert_eq!(app.registry().revision, previous.revision);
-        let (endpoint, guard) = app.query_route(original, &identity).await.unwrap();
+        let (endpoint, guard, _) = app.query_route(original, &identity).await.unwrap();
         assert_eq!(endpoint, first.endpoint);
         drop(guard);
         let current = app.registry();
@@ -4707,6 +4736,172 @@ mod tests {
         assert_eq!(app.capacity.available_permits(), 64);
     }
 
+    /// A worker that records each statement it is sent and, when `hold` is set,
+    /// keeps it running until released, so a test can act mid-statement.
+    struct StatementServer {
+        endpoint: String,
+        bodies: Arc<Mutex<Vec<Value>>>,
+        entered: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Notify>,
+        closes: Arc<AtomicUsize>,
+        task: tokio::task::JoinHandle<()>,
+    }
+    impl Drop for StatementServer {
+        fn drop(&mut self) {
+            self.task.abort();
+        }
+    }
+    async fn statement_server(hold: bool) -> StatementServer {
+        let bodies = Arc::new(Mutex::new(Vec::new()));
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let closes = Arc::new(AtomicUsize::new(0));
+        let (handler_bodies, handler_entered, handler_release, handler_closes) = (
+            bodies.clone(),
+            entered.clone(),
+            release.clone(),
+            closes.clone(),
+        );
+        let router = Router::new()
+            .route(
+                "/v1/sessions/{id}/queries",
+                post(move |body: Bytes| {
+                    let (bodies, entered, release) = (
+                        handler_bodies.clone(),
+                        handler_entered.clone(),
+                        handler_release.clone(),
+                    );
+                    async move {
+                        bodies
+                            .lock()
+                            .await
+                            .push(serde_json::from_slice::<Value>(&body).unwrap());
+                        if hold {
+                            entered.notify_one();
+                            release.notified().await;
+                        }
+                        Json(json!({"executed": true}))
+                    }
+                }),
+            )
+            .route(
+                "/v1/sessions/{id}",
+                axum::routing::delete(move || {
+                    let closes = handler_closes.clone();
+                    async move {
+                        closes.fetch_add(1, Ordering::SeqCst);
+                        Json(json!({"closed": true}))
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        StatementServer {
+            endpoint,
+            bodies,
+            entered,
+            release,
+            closes,
+            task,
+        }
+    }
+
+    /// pgwire cannot name a timeout, so the gateway names one from the session's
+    /// mode: on a pod of the connection's own, the isolated default rather than the
+    /// 60 seconds a shared worker gets.
+    #[tokio::test]
+    async fn a_pgwire_statement_takes_its_sessions_execution_default() {
+        use crate::pgwire::Platform as _;
+        let server = statement_server(false).await;
+        let app = test_gateway(Vec::new());
+        let persistent = insert_test_route(
+            &app,
+            server.endpoint.clone(),
+            Identity::bootstrap(),
+            Instant::now(),
+        )
+        .await;
+        let isolated = insert_test_route(
+            &app,
+            server.endpoint.clone(),
+            Identity::bootstrap(),
+            Instant::now(),
+        )
+        .await;
+        if let Some(route) = app.routes.lock().await.get_mut(&isolated) {
+            route.placement.mode = Mode::Isolated;
+            route.placement.pool = None;
+        }
+        let platform = PgPlatform(app.clone());
+        for (id, expected) in [
+            (persistent, crate::query::PGWIRE_EXECUTION_TIMEOUT),
+            (isolated, crate::query::MAX_EXECUTION_TIMEOUT),
+        ] {
+            let session = crate::pgwire::Session {
+                application_name: None,
+                endpoint: server.endpoint.clone(),
+                session_id: id.to_string(),
+            };
+            let outcome = platform
+                .query(
+                    &Identity::bootstrap(),
+                    &session,
+                    Uuid::new_v4(),
+                    "SELECT 1".into(),
+                )
+                .await;
+            if let crate::pgwire::QueryOutcome::Refused { kind, message } = outcome {
+                panic!("refused before reaching the worker: {kind}: {message}");
+            }
+            let sent = server.bodies.lock().await.pop().expect("statement sent");
+            assert_eq!(sent["timeout_seconds"], json!(expected), "{sent}");
+        }
+    }
+
+    /// A statement that runs past the idle limit must not leave its session closable
+    /// as idle once it returns: the caller's next statement — the COMMIT after a
+    /// long CREATE TABLE AS — would find it gone and its work rolled back.
+    #[tokio::test]
+    async fn a_session_whose_statement_outlasted_the_idle_limit_stays_open() {
+        let server = statement_server(true).await;
+        let app = test_gateway(Vec::new());
+        let id = insert_test_route(
+            &app,
+            server.endpoint.clone(),
+            Identity::bootstrap(),
+            Instant::now(),
+        )
+        .await;
+        let running = tokio::spawn(query(
+            State(app.clone()),
+            Extension(Identity::bootstrap()),
+            Path(id),
+            axum::http::HeaderMap::new(),
+            json!({"request_id":Uuid::new_v4(),"sql":"SELECT 1"})
+                .to_string()
+                .into(),
+        ));
+        server.entered.notified().await;
+        // The statement has now been running for longer than the idle limit.
+        app.routes.lock().await.get_mut(&id).unwrap().touched =
+            Instant::now() - Duration::from_secs(301);
+        server.release.notify_one();
+        assert_eq!(running.await.unwrap().unwrap().status(), StatusCode::OK);
+        app.expire().await;
+        assert_eq!(server.closes.load(Ordering::SeqCst), 0);
+        assert!(
+            app.routes
+                .lock()
+                .await
+                .get(&id)
+                .is_some_and(|route| !route.closing),
+            "the session was closed as idle the moment its statement returned"
+        );
+    }
+
     #[tokio::test]
     async fn parsed_gateway_refusal_retains_id_before_forwarding() {
         let app = test_gateway(Vec::new());
@@ -4833,7 +5028,7 @@ mod tests {
             let generation = cache.generation;
             assert!(cache.publish(generation, replacement.clone(), Instant::now(), None));
         }
-        let (_, guard) = app.query_route(id, &replacement).await.unwrap();
+        let (_, guard, _) = app.query_route(id, &replacement).await.unwrap();
         assert_eq!(app.routes.lock().await[&id].identity, old);
         app.expire().await;
         assert!(!app.routes.lock().await[&id].closing);

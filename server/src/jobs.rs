@@ -361,7 +361,7 @@ pub(crate) fn submit(
             sql: r.sql.clone(),
             parameters: r.parameters.clone(),
             context: r.context.clone(),
-            timeout_seconds: policy.limits.runtime_seconds,
+            timeout_seconds: Some(policy.limits.runtime_seconds),
             queue_timeout_seconds: policy.queue_timeout_seconds,
         },
         actor: Actor {

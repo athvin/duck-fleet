@@ -80,7 +80,7 @@ fn query() -> QueryRequest {
         sql: "SELECT ?".into(),
         parameters: vec![json!(7)],
         context: json!({}),
-        timeout_seconds: 30,
+        timeout_seconds: Some(30),
         queue_timeout_seconds: 120,
     }
 }

@@ -212,6 +212,15 @@ a transaction. The persistent tier is a prestarted worker shared across sessions
 an isolated pod serves its one session alone, with requests equal to limits, and is
 removed afterwards — nothing else is admitted to it, before or after.
 
+The adapter names no statement timeout, so each statement takes its session's
+default. On the persistent tier that is 30 seconds; on an isolated pod it is the
+full 600-second execution allowance, counted from when the statement starts
+executing, so the pod's start does not use it up. A model whose single statement
+needs longer than 600 seconds is interrupted with `timeout` on either tier: its
+result is delivered only when it ends, and the shutdown drain, the pods'
+termination grace and the AWS load balancer's idle timeout are all sized to that
+ceiling.
+
 An isolated request the fleet cannot serve is refused, never downgraded to the
 persistent tier. Where isolation is off (Compose) an isolated selection is refused `501
 compute_unavailable`; where it is on but no placement fits, it is `503` carrying the
@@ -834,7 +843,9 @@ unavailable, as in Compose with no pod grant, the request is refused with `0A000
 `duckfleet.*` setting is `42704`, and an invalid value `22023`. A connection that
 sets nothing uses the configured default persistent pool, as before. A pool
 reload affects new backend sessions, while existing ones retain their worker and
-allocation.
+allocation. The wire protocol has no per-statement timeout, so the gateway names
+one from the session's compute: 60 seconds on a persistent worker, and the
+isolated default of 600 seconds on a connection's own pod.
 
 The honest limits, refused rather than fudged: no extended-protocol bind
 parameters (interpolate client-side, as `psql` and psycopg2 already do), no
@@ -966,14 +977,30 @@ and settlement; a different simultaneous request receives `409 session_busy`.
 This preserves the actual DuckDB connection, transactions, temporary tables and
 settings. There is no connection migration or statement pipeline.
 
-Queue allowance defaults to 10 seconds (1–120); execution defaults to 30 seconds
-(1–600). Queue time includes scheduling, preparation and final authorization;
+Queue allowance defaults to 10 seconds (1–120). Execution accepts 1–600
+seconds, and a request that omits `timeout_seconds` takes its session's default:
+30 seconds on a persistent worker and the full 600 on an isolated pod. A shared
+worker keeps the default short so one caller's statement cannot hold a slot others
+are queued behind. An isolated pod exists for its one session and the gateway
+watches that work to completion, so a transformation that names no timeout (the dbt
+adapter never does) is not stopped at 30 seconds. An explicit value applies as
+sent on either tier. `execution_timeout_seconds` in history records the allowance
+that applied, never the omission. Queue time includes scheduling, preparation and final authorization;
 execution time starts at engine entry. Use `--queue-timeout 60` with CLI `sql`
 to select a longer allowance. HTTP clients can explicitly set `timeout_seconds`
 up to 600; the gateway-to-worker wait covers the validated queue plus execution
-allowances and 15 seconds for delivery. The bundled CLI retains its 75-second
+allowances (the session's default when omitted) and 15 seconds for delivery. The bundled CLI retains its 75-second
 transport wait and 30-second execution default. External clients requesting
-longer statements must also allow a suitably bounded HTTP wait. Shutdown allows up to 615 seconds within a 630-second container grace,
+longer statements must also allow a suitably bounded HTTP wait.
+
+Nothing reaches the client until a statement ends: the worker returns the whole
+Arrow result at once and the gateway relays it. A load balancer or proxy between
+the client and the gateway therefore sees an idle connection for the whole queue
+and execution time, and its idle timeout must exceed both together. The AWS
+exposure's ALB allows 900 seconds, which covers the 600-second ceiling plus the
+120-second queue maximum. That ceiling is the same on isolated pods, because the
+shutdown drain, every pod's termination grace and that idle timeout are all sized
+to it. Shutdown allows up to 615 seconds within a 630-second container grace,
 covering the maximum statement allowance and cleanup. Idle drains remain short. A timeout or disconnect does not cancel accepted work. On an uncertain
 response, inspect `request <id>` or call `cancel <id>`; the CLI retains this ID
 and reports `acceptance: unknown`. Results are not retained for later download.
