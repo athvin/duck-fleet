@@ -1,0 +1,2944 @@
+{
+  "arms": [
+    {
+      "label": "diag-PAIR",
+      "case": "PAIR",
+      "policy": "on-demand",
+      "outcome": "complete",
+      "window_s": 149.529,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-6jqkd",
+          "instance_type": "m6a.xlarge",
+          "kubernetes_seconds": 145.42167,
+          "ec2_seconds": 121.0,
+          "billing_delta_s": 24.422
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 145.422,
+      "host_cost_usd": 0.008172,
+      "ec2_host_seconds": 121.0,
+      "ec2_cost_usd": 0.0068,
+      "billing_deviations": [],
+      "max_billing_delta_s": 24.422,
+      "admissions": [],
+      "declines": [],
+      "warms": [],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 0,
+        "cpu": 0,
+        "memory": 0,
+        "pods": 0
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "pair",
+          "invocation": "493ea2a0-532e-496b-ad09-6beaee5c43ba",
+          "model": "model.a",
+          "open_requested_t": 0.39,
+          "open_returned_t": 36.731,
+          "open_http": 503,
+          "failure": {
+            "failure_kind": "not_placeable",
+            "error": "the session pod stopped before it was ready (Failed); no statement ran: {}"
+          }
+        },
+        {
+          "role": "pair",
+          "invocation": "493ea2a0-532e-496b-ad09-6beaee5c43ba",
+          "model": "model.b",
+          "open_requested_t": 0.391,
+          "open_returned_t": 31.083,
+          "open_http": 200,
+          "session": "34948af1-97ef-4523-a69e-4df45d2911dd",
+          "pod": "duckfleet-session-b3e7aeba-6a89-4277-9b8f-5198949d44e1",
+          "uid": "5c066aab-ae21-489a-af7b-8f21852915d0",
+          "node": "i-02bc41cf283fbc295",
+          "sql_sent_t": 36.731,
+          "sql_done_t": 37.021,
+          "result": 42,
+          "close_requested_t": 37.021,
+          "closed_t": 40.51,
+          "pod_absent_t": 40.592,
+          "timeline": {
+            "node": "i-02bc41cf283fbc295",
+            "created": "2026-12-03T00:00:26Z",
+            "bound": "2026-12-03T00:00:43Z",
+            "ready": "2026-12-03T00:00:56Z",
+            "gone": "2026-12-03T00:04:34.800806+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-6jqkd"
+          ]
+        }
+      ],
+      "children": [],
+      "params": {},
+      "probes": null
+    },
+    {
+      "label": "w2-A5w-1-ctl",
+      "case": "A5w",
+      "policy": "on-demand",
+      "outcome": "complete",
+      "window_s": 183.052,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-slmzp",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 181.111743,
+          "ec2_seconds": 157.0,
+          "billing_delta_s": 24.112
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 181.112,
+      "host_cost_usd": 0.005309,
+      "ec2_host_seconds": 157.0,
+      "ec2_cost_usd": 0.004603,
+      "billing_deviations": [],
+      "max_billing_delta_s": 24.112,
+      "admissions": [],
+      "declines": [],
+      "warms": [],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 0,
+        "cpu": 0,
+        "memory": 0,
+        "pods": 0
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "runnable",
+          "invocation": "443923f6-a050-466f-8231-af33a7ca2c74",
+          "model": "model.parent",
+          "open_requested_t": 0.381,
+          "open_returned_t": 35.683,
+          "open_http": 200,
+          "session": "4dd84c2f-4f37-43de-8bb3-cf841e6a62b6",
+          "pod": "duckfleet-session-c88a8e33-1724-4e8c-80a8-49951aa945a4",
+          "uid": "8942168e-1533-4a71-bc7d-4af08de4739a",
+          "node": "i-043db4fd8dc9d2d89",
+          "sql_sent_t": 35.8,
+          "sql_done_t": 36.028,
+          "result": 42,
+          "close_requested_t": 46.03,
+          "closed_t": 51.311,
+          "pod_absent_t": 51.396,
+          "timeline": {
+            "node": "i-043db4fd8dc9d2d89",
+            "created": "2026-12-03T01:04:52Z",
+            "bound": "2026-12-03T01:05:11Z",
+            "ready": "2026-12-03T01:05:27Z",
+            "gone": "2026-12-03T01:05:44.154207+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-slmzp"
+          ]
+        },
+        {
+          "role": "child",
+          "invocation": "00297889-4d2f-4a7d-8349-62e4e7de01a6",
+          "model": "model.child",
+          "open_requested_t": 51.396,
+          "open_returned_t": 57.493,
+          "open_http": 200,
+          "session": "07ab227c-c801-4b6b-8464-ad109db17e3e",
+          "pod": "duckfleet-session-6faa02be-0bf7-4285-8117-d1f9190035d6",
+          "uid": "f04d054c-d16a-483c-89fc-fa306a79e981",
+          "node": "i-043db4fd8dc9d2d89",
+          "sql_sent_t": 57.614,
+          "sql_done_t": 57.836,
+          "result": 42,
+          "close_requested_t": 77.845,
+          "closed_t": 81.341,
+          "pod_absent_t": 81.436,
+          "timeline": {
+            "node": "i-043db4fd8dc9d2d89",
+            "created": "2026-12-03T01:05:43Z",
+            "bound": "2026-12-03T01:05:43Z",
+            "ready": "2026-12-03T01:05:48Z",
+            "gone": "2026-12-03T01:06:13.912058+00:00"
+          },
+          "nominated": []
+        }
+      ],
+      "children": [
+        {
+          "t": 81.436,
+          "at": "2026-12-03T01:06:13.083686+00:00",
+          "action": "child_finished",
+          "invocation": "00297889-4d2f-4a7d-8349-62e4e7de01a6",
+          "model": "model.child",
+          "dispatch_t": 51.396,
+          "ready_t": 57.614,
+          "started_t": 57.836,
+          "start_delay_s": 6.44,
+          "finished_t": 81.341
+        }
+      ],
+      "params": {
+        "nodeclaim_seen_t": 2.361
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-A5w-1-spare",
+      "case": "A5w",
+      "policy": "spare-capacity",
+      "outcome": "complete",
+      "window_s": 184.572,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-5524h",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 181.585296,
+          "ec2_seconds": 161.0,
+          "billing_delta_s": 20.585
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 181.585,
+      "host_cost_usd": 0.005323,
+      "ec2_host_seconds": 161.0,
+      "ec2_cost_usd": 0.00472,
+      "billing_deviations": [],
+      "max_billing_delta_s": 20.585,
+      "admissions": [],
+      "declines": [
+        {
+          "t": 2.466,
+          "at": "2026-12-03T01:07:57.391097+00:00",
+          "action": "declined",
+          "reason": "capacity in flight: NodeClaim not initialized",
+          "read": "first"
+        }
+      ],
+      "warms": [],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 0,
+        "cpu": 0,
+        "memory": 0,
+        "pods": 0
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "runnable",
+          "invocation": "ea29d7b3-b5a2-4bc7-b753-dbb07f04e9f8",
+          "model": "model.parent",
+          "open_requested_t": 0.362,
+          "open_returned_t": 34.606,
+          "open_http": 200,
+          "session": "74e7f8d2-89d1-4d25-aaf3-27329b12d25a",
+          "pod": "duckfleet-session-78a9ff50-a912-4de1-a4fe-8f5a383c4667",
+          "uid": "9376ebb6-3d77-479f-97ff-d9fcb5df8ec7",
+          "node": "i-02bdd8eb2c8f01cfc",
+          "sql_sent_t": 35.13,
+          "sql_done_t": 35.357,
+          "result": 42,
+          "close_requested_t": 45.367,
+          "closed_t": 50.688,
+          "pod_absent_t": 50.779,
+          "timeline": {
+            "node": "i-02bdd8eb2c8f01cfc",
+            "created": "2026-12-03T01:07:55Z",
+            "bound": "2026-12-03T01:08:15Z",
+            "ready": "2026-12-03T01:08:29Z",
+            "gone": "2026-12-03T01:08:46.579593+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-5524h"
+          ]
+        },
+        {
+          "role": "child",
+          "invocation": "368d2504-6997-4dfd-9095-cc5357060d13",
+          "model": "model.child",
+          "open_requested_t": 50.779,
+          "open_returned_t": 57.592,
+          "open_http": 200,
+          "session": "611f02d0-fd94-4c44-879e-0713effc8918",
+          "pod": "duckfleet-session-8fbc966d-082d-461b-9256-9f980171ccb1",
+          "uid": "30497f9e-976b-4839-b34f-6dcf554e215d",
+          "node": "i-02bdd8eb2c8f01cfc",
+          "sql_sent_t": 57.706,
+          "sql_done_t": 57.933,
+          "result": 42,
+          "close_requested_t": 77.941,
+          "closed_t": 81.463,
+          "pod_absent_t": 81.551,
+          "timeline": {
+            "node": "i-02bdd8eb2c8f01cfc",
+            "created": "2026-12-03T01:08:46Z",
+            "bound": "2026-12-03T01:08:46Z",
+            "ready": "2026-12-03T01:08:52Z",
+            "gone": "2026-12-03T01:09:17.210788+00:00"
+          },
+          "nominated": []
+        }
+      ],
+      "children": [
+        {
+          "t": 81.551,
+          "at": "2026-12-03T01:09:16.486220+00:00",
+          "action": "child_finished",
+          "invocation": "368d2504-6997-4dfd-9095-cc5357060d13",
+          "model": "model.child",
+          "dispatch_t": 50.779,
+          "ready_t": 57.706,
+          "started_t": 57.933,
+          "start_delay_s": 7.154,
+          "finished_t": 81.463
+        }
+      ],
+      "params": {
+        "nodeclaim_seen_t": 2.368
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-B-1-bounded",
+      "case": "B",
+      "policy": "bounded",
+      "outcome": "complete",
+      "window_s": 195.376,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-ksnxt",
+          "instance_type": "m6a.xlarge",
+          "kubernetes_seconds": 192.06293,
+          "ec2_seconds": 166.0,
+          "billing_delta_s": 26.063
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 192.063,
+      "host_cost_usd": 0.010793,
+      "ec2_host_seconds": 166.0,
+      "ec2_cost_usd": 0.009329,
+      "billing_deviations": [],
+      "max_billing_delta_s": 26.063,
+      "admissions": [
+        {
+          "t": 0.609,
+          "reservation": "51b3a4a5-e22b-47af-9272-5477b75dbf14",
+          "invocation": "9ed09485-b197-45d3-8a31-956cffd0b4ca",
+          "model": "model.a",
+          "retry": 0,
+          "outcome": "deployment_limit"
+        },
+        {
+          "t": 0.59,
+          "reservation": "51b3a4a5-e22b-47af-9272-5477b75dbf14",
+          "invocation": "9ed09485-b197-45d3-8a31-956cffd0b4ca",
+          "model": "model.a",
+          "retry": 1,
+          "outcome": "deployment_limit"
+        },
+        {
+          "t": 0.565,
+          "reservation": "083d49ab-e2a6-489d-9591-af8c1561d96c",
+          "invocation": "9ed09485-b197-45d3-8a31-956cffd0b4ca",
+          "model": "model.b",
+          "retry": 0,
+          "outcome": "deployment_limit"
+        },
+        {
+          "t": 0.556,
+          "reservation": "083d49ab-e2a6-489d-9591-af8c1561d96c",
+          "invocation": "9ed09485-b197-45d3-8a31-956cffd0b4ca",
+          "model": "model.b",
+          "retry": 1,
+          "outcome": "deployment_limit"
+        },
+        {
+          "t": 0.6,
+          "reservation": "4287604c-4374-4635-9999-a564c752fd85",
+          "invocation": "9a9ae8f4-5000-40bf-841f-b8e40317b412",
+          "model": "model.a",
+          "retry": 0,
+          "outcome": "already_reserved"
+        },
+        {
+          "t": 0.534,
+          "reservation": "4287604c-4374-4635-9999-a564c752fd85",
+          "invocation": "9a9ae8f4-5000-40bf-841f-b8e40317b412",
+          "model": "model.a",
+          "retry": 1,
+          "outcome": "reserved"
+        },
+        {
+          "t": 0.624,
+          "reservation": "4c4fbf9a-4ceb-4eb5-b18f-4caf7d799be7",
+          "invocation": "9a9ae8f4-5000-40bf-841f-b8e40317b412",
+          "model": "model.b",
+          "retry": 0,
+          "outcome": "invocation_limit"
+        },
+        {
+          "t": 0.621,
+          "reservation": "4c4fbf9a-4ceb-4eb5-b18f-4caf7d799be7",
+          "invocation": "9a9ae8f4-5000-40bf-841f-b8e40317b412",
+          "model": "model.b",
+          "retry": 1,
+          "outcome": "invocation_limit"
+        },
+        {
+          "t": 0.546,
+          "reservation": "7c2f0696-b4ee-44cd-8d9e-d7d7f66531ee",
+          "invocation": "4134f08e-ae91-445a-9316-67676e52e27f",
+          "model": "model.a",
+          "retry": 0,
+          "outcome": "reserved"
+        },
+        {
+          "t": 0.634,
+          "reservation": "7c2f0696-b4ee-44cd-8d9e-d7d7f66531ee",
+          "invocation": "4134f08e-ae91-445a-9316-67676e52e27f",
+          "model": "model.a",
+          "retry": 1,
+          "outcome": "already_reserved"
+        },
+        {
+          "t": 0.631,
+          "reservation": "abb909a3-98e4-4b31-b72c-f058a5fe39b6",
+          "invocation": "4134f08e-ae91-445a-9316-67676e52e27f",
+          "model": "model.b",
+          "retry": 0,
+          "outcome": "invocation_limit"
+        },
+        {
+          "t": 0.58,
+          "reservation": "abb909a3-98e4-4b31-b72c-f058a5fe39b6",
+          "invocation": "4134f08e-ae91-445a-9316-67676e52e27f",
+          "model": "model.b",
+          "retry": 1,
+          "outcome": "invocation_limit"
+        }
+      ],
+      "declines": [],
+      "warms": [
+        {
+          "reservation": "4287604c-4374-4635-9999-a564c752fd85",
+          "policy": "bounded",
+          "invocation": "9a9ae8f4-5000-40bf-841f-b8e40317b412",
+          "model": "model.a",
+          "admitted_t": 0.656,
+          "ready_t": 31.163,
+          "claimed_t": 60.028,
+          "removed_t": 85.766,
+          "session": "bce53c3e-8338-41ac-923e-41ed7ce29fbd",
+          "pod": "duckfleet-session-f7d9e672-b32c-4783-a1f9-8d6587a05f8c"
+        },
+        {
+          "reservation": "7c2f0696-b4ee-44cd-8d9e-d7d7f66531ee",
+          "policy": "bounded",
+          "invocation": "4134f08e-ae91-445a-9316-67676e52e27f",
+          "model": "model.a",
+          "admitted_t": 0.676,
+          "fenced_t": 38.603,
+          "fence_reason": "open failed",
+          "removed_t": 38.962,
+          "admission_to_absence_s": 38.286,
+          "session": null,
+          "pod": null
+        }
+      ],
+      "unused_warm_seconds": 38.286,
+      "peak_outstanding": {
+        "workers": 2,
+        "cpu": 2,
+        "memory": 4294967296,
+        "pods": 2
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "claimed-warm",
+          "invocation": "9a9ae8f4-5000-40bf-841f-b8e40317b412",
+          "model": "model.a",
+          "open_requested_t": 0.656,
+          "open_returned_t": 31.163,
+          "open_http": 200,
+          "session": "bce53c3e-8338-41ac-923e-41ed7ce29fbd",
+          "pod": "duckfleet-session-f7d9e672-b32c-4783-a1f9-8d6587a05f8c",
+          "uid": "12137dd3-6977-46b7-9044-d83bd258eb0d",
+          "node": "i-05e0da48cdc5fb4c1",
+          "sql_sent_t": 60.028,
+          "sql_done_t": 62.251,
+          "result": 42,
+          "close_requested_t": 82.252,
+          "closed_t": 85.651,
+          "pod_absent_t": 85.739,
+          "timeline": {
+            "node": "i-05e0da48cdc5fb4c1",
+            "created": "2026-12-03T00:08:52Z",
+            "bound": "2026-12-03T00:09:11Z",
+            "ready": "2026-12-03T00:09:22Z",
+            "gone": "2026-12-03T00:10:18.265773+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-ksnxt"
+          ]
+        },
+        {
+          "role": "warm",
+          "invocation": "4134f08e-ae91-445a-9316-67676e52e27f",
+          "model": "model.a",
+          "open_requested_t": 0.676,
+          "open_returned_t": 38.594,
+          "open_http": 503,
+          "failure": {
+            "failure_kind": "not_placeable",
+            "error": "the session pod stopped before it was ready (Failed); no statement ran: {}"
+          }
+        },
+        {
+          "role": "child",
+          "invocation": "9a9ae8f4-5000-40bf-841f-b8e40317b412",
+          "model": "model.b",
+          "open_requested_t": 62.156,
+          "open_returned_t": 68.668,
+          "open_http": 200,
+          "session": "c8622a8b-44e8-4436-8080-fa7202a220a6",
+          "pod": "duckfleet-session-7ef7e2cc-ac33-427e-a1f5-69470c76b5a7",
+          "uid": "7afe28b9-45f2-4373-8d90-fab68f897c06",
+          "node": "i-05e0da48cdc5fb4c1",
+          "sql_sent_t": 68.784,
+          "sql_done_t": 68.967,
+          "result": 42,
+          "close_requested_t": 88.975,
+          "closed_t": 92.716,
+          "pod_absent_t": 92.806,
+          "timeline": {
+            "node": "i-05e0da48cdc5fb4c1",
+            "created": "2026-12-03T00:09:54Z",
+            "bound": "2026-12-03T00:09:54Z",
+            "ready": "2026-12-03T00:09:59Z",
+            "gone": "2026-12-03T00:10:24.842281+00:00"
+          },
+          "nominated": []
+        }
+      ],
+      "children": [
+        {
+          "t": 85.766,
+          "at": "2026-12-03T00:10:17.395648+00:00",
+          "action": "child_finished",
+          "invocation": "9a9ae8f4-5000-40bf-841f-b8e40317b412",
+          "model": "model.a",
+          "dispatch_t": 60.009,
+          "claim": "ready",
+          "ready_t": 60.028,
+          "started_t": 62.251,
+          "start_delay_s": 2.242,
+          "finished_t": 85.651
+        },
+        {
+          "t": 92.806,
+          "at": "2026-12-03T00:10:24.435826+00:00",
+          "action": "child_finished",
+          "invocation": "9a9ae8f4-5000-40bf-841f-b8e40317b412",
+          "model": "model.b",
+          "dispatch_t": 60.012,
+          "quota_room_at_dispatch": 1,
+          "ready_t": 68.784,
+          "started_t": 68.967,
+          "start_delay_s": 8.955,
+          "finished_t": 92.716
+        }
+      ],
+      "params": {
+        "dispatcher": "9a9ae8f4-5000-40bf-841f-b8e40317b412"
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-B-1-ctl",
+      "case": "B",
+      "policy": "on-demand",
+      "outcome": "complete",
+      "window_s": 231.039,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-7fd9h",
+          "instance_type": "m6a.xlarge",
+          "kubernetes_seconds": 169.119978,
+          "ec2_seconds": 145.0,
+          "billing_delta_s": 24.12
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 169.12,
+      "host_cost_usd": 0.009504,
+      "ec2_host_seconds": 145.0,
+      "ec2_cost_usd": 0.008148,
+      "billing_deviations": [],
+      "max_billing_delta_s": 24.12,
+      "admissions": [],
+      "declines": [],
+      "warms": [],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 0,
+        "cpu": 0,
+        "memory": 0,
+        "pods": 0
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "child",
+          "invocation": "1ab7a833-5562-47ca-8eb2-94e0777536b2",
+          "model": "model.b",
+          "open_requested_t": 60.301,
+          "retried": [
+            {
+              "t": 98.029,
+              "failure_kind": "not_placeable",
+              "error": "the session pod stopped before it was ready (Failed); no statement ran: {}"
+            }
+          ],
+          "open_returned_t": 103.941,
+          "open_http": 200,
+          "session": "b3d2f285-b423-4eb8-befe-83872be1686a",
+          "pod": "duckfleet-session-cc97e08f-b5fa-4729-b3cd-8ea1ca3ef47c",
+          "uid": "b2ede328-001a-4a06-853b-90ac051a6440",
+          "node": "i-03a560dcb292b2be8",
+          "sql_sent_t": 104.059,
+          "sql_done_t": 104.444,
+          "result": 42,
+          "close_requested_t": 124.465,
+          "closed_t": 128.001,
+          "pod_absent_t": 128.101,
+          "timeline": {
+            "node": "i-03a560dcb292b2be8",
+            "created": "2026-12-03T00:06:38Z",
+            "bound": "2026-12-03T00:06:38Z",
+            "ready": "2026-12-03T00:06:44Z",
+            "gone": "2026-12-03T00:07:12.368755+00:00"
+          },
+          "nominated": []
+        },
+        {
+          "role": "child",
+          "invocation": "1ab7a833-5562-47ca-8eb2-94e0777536b2",
+          "model": "model.a",
+          "open_requested_t": 60.307,
+          "open_returned_t": 92.667,
+          "open_http": 200,
+          "session": "5261a992-802a-41f1-b451-817c49c92f5f",
+          "pod": "duckfleet-session-05afebaf-6571-485b-8f08-c88b308aa9e0",
+          "uid": "5a9f5072-169c-4ee2-a53e-2c07054d89e8",
+          "node": "i-03a560dcb292b2be8",
+          "sql_sent_t": 92.792,
+          "sql_done_t": 93.249,
+          "result": 42,
+          "close_requested_t": 113.257,
+          "closed_t": 117.041,
+          "pod_absent_t": 117.128,
+          "timeline": {
+            "node": "i-03a560dcb292b2be8",
+            "created": "2026-12-03T00:06:00Z",
+            "bound": "2026-12-03T00:06:19Z",
+            "ready": "2026-12-03T00:06:32Z",
+            "gone": "2026-12-03T00:06:57.969193+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-7fd9h"
+          ]
+        }
+      ],
+      "children": [
+        {
+          "t": 117.128,
+          "at": "2026-12-03T00:06:57.485188+00:00",
+          "action": "child_finished",
+          "invocation": "1ab7a833-5562-47ca-8eb2-94e0777536b2",
+          "model": "model.a",
+          "dispatch_t": 60.012,
+          "quota_room_at_dispatch": 2,
+          "ready_t": 92.792,
+          "started_t": 93.249,
+          "start_delay_s": 33.237,
+          "finished_t": 117.041
+        },
+        {
+          "t": 128.101,
+          "at": "2026-12-03T00:07:08.458254+00:00",
+          "action": "child_finished",
+          "invocation": "1ab7a833-5562-47ca-8eb2-94e0777536b2",
+          "model": "model.b",
+          "dispatch_t": 60.02,
+          "quota_room_at_dispatch": 2,
+          "ready_t": 104.059,
+          "started_t": 104.444,
+          "start_delay_s": 44.424,
+          "finished_t": 128.001
+        }
+      ],
+      "params": {
+        "dispatcher": "1ab7a833-5562-47ca-8eb2-94e0777536b2"
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-B-2-bounded",
+      "case": "B",
+      "policy": "bounded",
+      "outcome": "complete",
+      "window_s": 204.551,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-fk62k",
+          "instance_type": "m6a.xlarge",
+          "kubernetes_seconds": 200.366404,
+          "ec2_seconds": 171.0,
+          "billing_delta_s": 29.366
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 200.366,
+      "host_cost_usd": 0.01126,
+      "ec2_host_seconds": 171.0,
+      "ec2_cost_usd": 0.00961,
+      "billing_deviations": [],
+      "max_billing_delta_s": 29.366,
+      "admissions": [
+        {
+          "t": 1.839,
+          "reservation": "b0afc3a7-307c-408c-8514-5f061fe281fa",
+          "invocation": "66ca79bd-297a-4571-b2ae-37d02840ae0c",
+          "model": "model.a",
+          "retry": 0,
+          "outcome": "invocation_limit"
+        },
+        {
+          "t": 1.85,
+          "reservation": "b0afc3a7-307c-408c-8514-5f061fe281fa",
+          "invocation": "66ca79bd-297a-4571-b2ae-37d02840ae0c",
+          "model": "model.a",
+          "retry": 1,
+          "outcome": "invocation_limit"
+        },
+        {
+          "t": 1.848,
+          "reservation": "ba57f634-d081-4847-be1f-fe86eaa4e26c",
+          "invocation": "66ca79bd-297a-4571-b2ae-37d02840ae0c",
+          "model": "model.b",
+          "retry": 0,
+          "outcome": "already_reserved"
+        },
+        {
+          "t": 1.835,
+          "reservation": "ba57f634-d081-4847-be1f-fe86eaa4e26c",
+          "invocation": "66ca79bd-297a-4571-b2ae-37d02840ae0c",
+          "model": "model.b",
+          "retry": 1,
+          "outcome": "reserved"
+        },
+        {
+          "t": 1.852,
+          "reservation": "54798728-4db1-48a3-a376-20f17507adce",
+          "invocation": "e9834e4d-24ba-4f7e-bf8e-36c0e50c7896",
+          "model": "model.a",
+          "retry": 0,
+          "outcome": "already_reserved"
+        },
+        {
+          "t": 1.832,
+          "reservation": "54798728-4db1-48a3-a376-20f17507adce",
+          "invocation": "e9834e4d-24ba-4f7e-bf8e-36c0e50c7896",
+          "model": "model.a",
+          "retry": 1,
+          "outcome": "reserved"
+        },
+        {
+          "t": 1.841,
+          "reservation": "d13a2e60-442a-4e04-8501-a82ce9086ad5",
+          "invocation": "e9834e4d-24ba-4f7e-bf8e-36c0e50c7896",
+          "model": "model.b",
+          "retry": 0,
+          "outcome": "invocation_limit"
+        },
+        {
+          "t": 1.855,
+          "reservation": "d13a2e60-442a-4e04-8501-a82ce9086ad5",
+          "invocation": "e9834e4d-24ba-4f7e-bf8e-36c0e50c7896",
+          "model": "model.b",
+          "retry": 1,
+          "outcome": "invocation_limit"
+        },
+        {
+          "t": 1.843,
+          "reservation": "5b75e5c0-9b98-43bc-9343-e08ae261befd",
+          "invocation": "f577d7d6-0936-4683-99c5-a790d8394b90",
+          "model": "model.a",
+          "retry": 0,
+          "outcome": "deployment_limit"
+        },
+        {
+          "t": 1.858,
+          "reservation": "5b75e5c0-9b98-43bc-9343-e08ae261befd",
+          "invocation": "f577d7d6-0936-4683-99c5-a790d8394b90",
+          "model": "model.a",
+          "retry": 1,
+          "outcome": "deployment_limit"
+        },
+        {
+          "t": 1.837,
+          "reservation": "99261272-8bcf-4cd6-9f66-e1eadb96ae44",
+          "invocation": "f577d7d6-0936-4683-99c5-a790d8394b90",
+          "model": "model.b",
+          "retry": 0,
+          "outcome": "deployment_limit"
+        },
+        {
+          "t": 1.846,
+          "reservation": "99261272-8bcf-4cd6-9f66-e1eadb96ae44",
+          "invocation": "f577d7d6-0936-4683-99c5-a790d8394b90",
+          "model": "model.b",
+          "retry": 1,
+          "outcome": "deployment_limit"
+        }
+      ],
+      "declines": [],
+      "warms": [
+        {
+          "reservation": "54798728-4db1-48a3-a376-20f17507adce",
+          "policy": "bounded",
+          "invocation": "e9834e4d-24ba-4f7e-bf8e-36c0e50c7896",
+          "model": "model.a",
+          "admitted_t": 1.868,
+          "ready_t": 30.569,
+          "claimed_t": 60.019,
+          "removed_t": 83.849,
+          "session": "9e7d1d23-66e3-4442-b3f2-1ddd825cefed",
+          "pod": "duckfleet-session-0bdce6d8-33d9-406e-824e-f58e6e9ea316"
+        },
+        {
+          "reservation": "ba57f634-d081-4847-be1f-fe86eaa4e26c",
+          "policy": "bounded",
+          "invocation": "66ca79bd-297a-4571-b2ae-37d02840ae0c",
+          "model": "model.b",
+          "admitted_t": 1.876,
+          "ready_t": 31.846,
+          "fenced_t": 60.104,
+          "fence_reason": "runnable demand needs quota",
+          "removed_t": 63.781,
+          "admission_to_absence_s": 61.905,
+          "session": "b32a3283-a109-4c14-aa8f-29b1e8f5eaf3",
+          "pod": "duckfleet-session-3827edfd-563d-4447-a870-a12ee3e0d5e3"
+        }
+      ],
+      "unused_warm_seconds": 61.905,
+      "peak_outstanding": {
+        "workers": 2,
+        "cpu": 2,
+        "memory": 4294967296,
+        "pods": 2
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "claimed-warm",
+          "invocation": "e9834e4d-24ba-4f7e-bf8e-36c0e50c7896",
+          "model": "model.a",
+          "open_requested_t": 1.868,
+          "open_returned_t": 30.569,
+          "open_http": 200,
+          "session": "9e7d1d23-66e3-4442-b3f2-1ddd825cefed",
+          "pod": "duckfleet-session-0bdce6d8-33d9-406e-824e-f58e6e9ea316",
+          "uid": "7a56aee1-0684-44e4-8afc-12ba772a58e9",
+          "node": "i-032bda6632acae697",
+          "sql_sent_t": 60.019,
+          "sql_done_t": 60.252,
+          "result": 42,
+          "close_requested_t": 80.254,
+          "closed_t": 83.741,
+          "pod_absent_t": 83.832,
+          "timeline": {
+            "node": "i-032bda6632acae697",
+            "created": "2026-12-03T00:12:09Z",
+            "bound": "2026-12-03T00:12:26Z",
+            "ready": "2026-12-03T00:12:37Z",
+            "gone": "2026-12-03T00:13:31.672217+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-fk62k"
+          ]
+        },
+        {
+          "role": "warm",
+          "invocation": "66ca79bd-297a-4571-b2ae-37d02840ae0c",
+          "model": "model.b",
+          "open_requested_t": 1.876,
+          "open_returned_t": 31.846,
+          "open_http": 200,
+          "session": "b32a3283-a109-4c14-aa8f-29b1e8f5eaf3",
+          "pod": "duckfleet-session-3827edfd-563d-4447-a870-a12ee3e0d5e3",
+          "uid": "5c0b7cda-4b2f-4d02-ba6c-c707e7ce872e",
+          "node": "i-032bda6632acae697",
+          "close_requested_t": 60.104,
+          "closed_t": 63.601,
+          "pod_absent_t": 63.686,
+          "timeline": {
+            "node": "i-032bda6632acae697",
+            "created": "2026-12-03T00:12:09Z",
+            "bound": "2026-12-03T00:12:26Z",
+            "ready": "2026-12-03T00:12:38Z",
+            "gone": "2026-12-03T00:13:11.619162+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-fk62k"
+          ]
+        },
+        {
+          "role": "child",
+          "invocation": "e9834e4d-24ba-4f7e-bf8e-36c0e50c7896",
+          "model": "model.b",
+          "open_requested_t": 60.105,
+          "open_returned_t": 70.698,
+          "open_http": 200,
+          "session": "a996c936-d252-4c78-a804-57af7ea09092",
+          "pod": "duckfleet-session-1f3b9c61-7456-409a-a0d1-980e9edc9c68",
+          "uid": "6c3a6b44-4d3f-47bf-bc77-9ee4212e0096",
+          "node": "i-032bda6632acae697",
+          "sql_sent_t": 70.816,
+          "sql_done_t": 71.04,
+          "result": 42,
+          "close_requested_t": 91.047,
+          "closed_t": 94.543,
+          "pod_absent_t": 94.63,
+          "timeline": {
+            "node": "i-032bda6632acae697",
+            "created": "2026-12-03T00:13:11Z",
+            "bound": "2026-12-03T00:13:11Z",
+            "ready": "2026-12-03T00:13:17Z",
+            "gone": "2026-12-03T00:13:42.542858+00:00"
+          },
+          "nominated": []
+        }
+      ],
+      "children": [
+        {
+          "t": 83.849,
+          "at": "2026-12-03T00:13:31.093037+00:00",
+          "action": "child_finished",
+          "invocation": "e9834e4d-24ba-4f7e-bf8e-36c0e50c7896",
+          "model": "model.a",
+          "dispatch_t": 60.002,
+          "claim": "ready",
+          "ready_t": 60.019,
+          "started_t": 60.252,
+          "start_delay_s": 0.25,
+          "finished_t": 83.741
+        },
+        {
+          "t": 94.63,
+          "at": "2026-12-03T00:13:41.874154+00:00",
+          "action": "child_finished",
+          "invocation": "e9834e4d-24ba-4f7e-bf8e-36c0e50c7896",
+          "model": "model.b",
+          "dispatch_t": 60.002,
+          "quota_room_at_dispatch": 0,
+          "withdrew": "ba57f634-d081-4847-be1f-fe86eaa4e26c",
+          "ready_t": 70.816,
+          "started_t": 71.04,
+          "start_delay_s": 11.038,
+          "finished_t": 94.543
+        }
+      ],
+      "params": {
+        "dispatcher": "e9834e4d-24ba-4f7e-bf8e-36c0e50c7896"
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-B-2-ctl",
+      "case": "B",
+      "policy": "on-demand",
+      "outcome": "complete",
+      "window_s": 221.806,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-brxng",
+          "instance_type": "m6a.xlarge",
+          "kubernetes_seconds": 157.026954,
+          "ec2_seconds": 131.0,
+          "billing_delta_s": 26.027
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 157.027,
+      "host_cost_usd": 0.008824,
+      "ec2_host_seconds": 131.0,
+      "ec2_cost_usd": 0.007362,
+      "billing_deviations": [],
+      "max_billing_delta_s": 26.027,
+      "admissions": [],
+      "declines": [],
+      "warms": [],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 0,
+        "cpu": 0,
+        "memory": 0,
+        "pods": 0
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "child",
+          "invocation": "99130069-901b-48de-b9f4-9561d007b0de",
+          "model": "model.a",
+          "open_requested_t": 61.102,
+          "open_returned_t": 91.878,
+          "open_http": 200,
+          "session": "fac41912-1673-4a27-a518-40ea42872079",
+          "pod": "duckfleet-session-a3356b4f-3465-4bd1-83cf-ee7f9271dec9",
+          "uid": "853d7c8c-18a8-4e1c-a558-bafe524afb0e",
+          "node": "i-05fdfef7ea59272b8",
+          "sql_sent_t": 91.992,
+          "sql_done_t": 92.162,
+          "result": 42,
+          "close_requested_t": 112.164,
+          "closed_t": 117.658,
+          "pod_absent_t": 121.028,
+          "timeline": {
+            "node": "i-05fdfef7ea59272b8",
+            "created": "2026-12-03T00:16:33Z",
+            "bound": "2026-12-03T00:16:52Z",
+            "ready": "2026-12-03T00:17:03Z",
+            "gone": "2026-12-03T00:17:35.993980+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-brxng"
+          ]
+        },
+        {
+          "role": "child",
+          "invocation": "99130069-901b-48de-b9f4-9561d007b0de",
+          "model": "model.b",
+          "open_requested_t": 61.104,
+          "open_returned_t": 92.644,
+          "open_http": 200,
+          "session": "7a728822-7729-4d9b-9353-97c92b442c12",
+          "pod": "duckfleet-session-b11f3f63-3511-4278-a0c6-f5d75ae6e7aa",
+          "uid": "932a9001-2a5b-44fc-a51d-9b5861a1f7c0",
+          "node": "i-05fdfef7ea59272b8",
+          "sql_sent_t": 92.758,
+          "sql_done_t": 92.917,
+          "result": 42,
+          "close_requested_t": 112.925,
+          "closed_t": 118.297,
+          "pod_absent_t": 121.3,
+          "timeline": {
+            "node": "i-05fdfef7ea59272b8",
+            "created": "2026-12-03T00:16:33Z",
+            "bound": "2026-12-03T00:16:52Z",
+            "ready": "2026-12-03T00:17:04Z",
+            "gone": "2026-12-03T00:17:35.993251+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-brxng"
+          ]
+        }
+      ],
+      "children": [
+        {
+          "t": 121.028,
+          "at": "2026-12-03T00:17:33.133401+00:00",
+          "action": "child_finished",
+          "invocation": "99130069-901b-48de-b9f4-9561d007b0de",
+          "model": "model.a",
+          "dispatch_t": 60.004,
+          "quota_room_at_dispatch": 2,
+          "ready_t": 91.992,
+          "started_t": 92.162,
+          "start_delay_s": 32.158,
+          "finished_t": 117.658
+        },
+        {
+          "t": 121.3,
+          "at": "2026-12-03T00:17:33.405038+00:00",
+          "action": "child_finished",
+          "invocation": "99130069-901b-48de-b9f4-9561d007b0de",
+          "model": "model.b",
+          "dispatch_t": 60.004,
+          "quota_room_at_dispatch": 2,
+          "ready_t": 92.758,
+          "started_t": 92.917,
+          "start_delay_s": 32.913,
+          "finished_t": 118.297
+        }
+      ],
+      "params": {
+        "dispatcher": "99130069-901b-48de-b9f4-9561d007b0de"
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-C30-1-bounded",
+      "case": "C30",
+      "policy": "bounded",
+      "outcome": "complete",
+      "window_s": 281.92,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-v4spm",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 235.888224,
+          "ec2_seconds": 216.0,
+          "billing_delta_s": 19.888
+        },
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-ct672",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 176.788003,
+          "ec2_seconds": 156.0,
+          "billing_delta_s": 20.788
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 412.676,
+      "host_cost_usd": 0.012098,
+      "ec2_host_seconds": 372.0,
+      "ec2_cost_usd": 0.010906,
+      "billing_deviations": [],
+      "max_billing_delta_s": 20.788,
+      "admissions": [
+        {
+          "t": 102.015,
+          "reservation": "7d317f39-ebec-4eb6-8fe4-eeb461063520",
+          "invocation": "f1af063c-6019-41ca-a1e4-3d3ef5299b07",
+          "model": "model.child",
+          "outcome": "reserved"
+        }
+      ],
+      "declines": [],
+      "warms": [
+        {
+          "reservation": "7d317f39-ebec-4eb6-8fe4-eeb461063520",
+          "policy": "bounded",
+          "invocation": "f1af063c-6019-41ca-a1e4-3d3ef5299b07",
+          "model": "model.child",
+          "admitted_t": 102.031,
+          "claimed_t": 135.23,
+          "ready_t": 149.542,
+          "reclaim": "ready",
+          "removed_t": 176.125,
+          "session": "31ef6e18-5e43-442f-a1eb-1973316c49f1",
+          "pod": "duckfleet-session-72cb9411-418a-46d3-b395-79deed31950c"
+        }
+      ],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 1,
+        "cpu": 1,
+        "memory": 2147483648,
+        "pods": 1
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "parent",
+          "invocation": "f1af063c-6019-41ca-a1e4-3d3ef5299b07",
+          "model": "model.parent",
+          "open_requested_t": 0.366,
+          "open_returned_t": 31.702,
+          "open_http": 200,
+          "session": "56a978a4-f506-4fc0-adec-9281b130745c",
+          "pod": "duckfleet-session-8c7c6774-ba88-4517-947b-0294360d3757",
+          "uid": "0775a7d4-81b7-475c-bbcb-837cf69c07c1",
+          "node": "i-03f55418a85dbdb64",
+          "sql_sent_t": 31.819,
+          "sql_done_t": 31.991,
+          "result": 42,
+          "close_requested_t": 131.995,
+          "closed_t": 134.959,
+          "pod_absent_t": 135.217,
+          "timeline": {
+            "node": "i-03f55418a85dbdb64",
+            "created": "2026-12-03T00:28:39Z",
+            "bound": "2026-12-03T00:28:57Z",
+            "ready": "2026-12-03T00:29:10Z",
+            "gone": "2026-12-03T00:30:55.327907+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-v4spm"
+          ]
+        },
+        {
+          "role": "claimed-warm",
+          "invocation": "f1af063c-6019-41ca-a1e4-3d3ef5299b07",
+          "model": "model.child",
+          "open_requested_t": 102.031,
+          "open_returned_t": 149.542,
+          "open_http": 200,
+          "session": "31ef6e18-5e43-442f-a1eb-1973316c49f1",
+          "pod": "duckfleet-session-72cb9411-418a-46d3-b395-79deed31950c",
+          "uid": "9eecb8f9-53de-49bb-bd86-d19bd3d2ee60",
+          "node": "i-07c61f1b60a5a5fa9",
+          "sql_sent_t": 149.714,
+          "sql_done_t": 149.899,
+          "result": 42,
+          "close_requested_t": 169.903,
+          "closed_t": 175.282,
+          "pod_absent_t": 176.098,
+          "timeline": {
+            "node": "i-07c61f1b60a5a5fa9",
+            "created": "2026-12-03T00:30:21Z",
+            "bound": "2026-12-03T00:30:43Z",
+            "ready": "2026-12-03T00:31:08Z",
+            "gone": "2026-12-03T00:31:36.088186+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-ct672"
+          ]
+        }
+      ],
+      "children": [
+        {
+          "t": 176.125,
+          "at": "2026-12-03T00:31:35.190680+00:00",
+          "action": "child_finished",
+          "invocation": "f1af063c-6019-41ca-a1e4-3d3ef5299b07",
+          "model": "model.child",
+          "dispatch_t": 135.217,
+          "claim": "waiting",
+          "ready_t": 149.714,
+          "started_t": 149.899,
+          "start_delay_s": 14.682,
+          "finished_t": 175.282
+        }
+      ],
+      "params": {
+        "parent_started_t": 31.991,
+        "child_fits_beside_parent": false,
+        "parent_closed_t": 134.959
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-C30-1-ctl",
+      "case": "C30",
+      "policy": "on-demand",
+      "outcome": "complete",
+      "window_s": 285.71,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-tzkvl",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 283.263125,
+          "ec2_seconds": 253.0,
+          "billing_delta_s": 30.263
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 283.263,
+      "host_cost_usd": 0.008304,
+      "ec2_host_seconds": 253.0,
+      "ec2_cost_usd": 0.007417,
+      "billing_deviations": [],
+      "max_billing_delta_s": 30.263,
+      "admissions": [],
+      "declines": [],
+      "warms": [],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 0,
+        "cpu": 0,
+        "memory": 0,
+        "pods": 0
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "parent",
+          "invocation": "65d44dec-9a0f-4dd7-8e32-27f952a7de96",
+          "model": "model.parent",
+          "open_requested_t": 0.535,
+          "open_returned_t": 36.328,
+          "open_http": 200,
+          "session": "70c0a763-bbda-46fd-89b8-73de94932f96",
+          "pod": "duckfleet-session-bfa91629-309c-4727-814f-98f01bd4dbfb",
+          "uid": "1b7e7042-055a-4b57-bb12-2dacec666682",
+          "node": "i-05c740e45f598d45c",
+          "sql_sent_t": 36.45,
+          "sql_done_t": 36.676,
+          "result": 42,
+          "close_requested_t": 136.686,
+          "closed_t": 140.167,
+          "pod_absent_t": 140.422,
+          "timeline": {
+            "node": "i-05c740e45f598d45c",
+            "created": "2026-12-03T00:19:15Z",
+            "bound": "2026-12-03T00:19:33Z",
+            "ready": "2026-12-03T00:19:50Z",
+            "gone": "2026-12-03T00:21:35.113255+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-tzkvl"
+          ]
+        },
+        {
+          "role": "child",
+          "invocation": "65d44dec-9a0f-4dd7-8e32-27f952a7de96",
+          "model": "model.child",
+          "open_requested_t": 140.423,
+          "open_returned_t": 147.236,
+          "open_http": 200,
+          "session": "3ab81413-b0af-4fd2-9d80-8834d13dc5ba",
+          "pod": "duckfleet-session-887ab8ab-8110-4b2d-9dda-6b0432e2bd2e",
+          "uid": "03a29215-1d90-445b-99d9-a2e23b5b7f20",
+          "node": "i-05c740e45f598d45c",
+          "sql_sent_t": 147.348,
+          "sql_done_t": 147.511,
+          "result": 42,
+          "close_requested_t": 167.516,
+          "closed_t": 171.258,
+          "pod_absent_t": 171.348,
+          "timeline": {
+            "node": "i-05c740e45f598d45c",
+            "created": "2026-12-03T00:21:34Z",
+            "bound": "2026-12-03T00:21:34Z",
+            "ready": "2026-12-03T00:21:41Z",
+            "gone": "2026-12-03T00:22:10.512743+00:00"
+          },
+          "nominated": []
+        }
+      ],
+      "children": [
+        {
+          "t": 171.348,
+          "at": "2026-12-03T00:22:05.442704+00:00",
+          "action": "child_finished",
+          "invocation": "65d44dec-9a0f-4dd7-8e32-27f952a7de96",
+          "model": "model.child",
+          "dispatch_t": 140.422,
+          "ready_t": 147.348,
+          "started_t": 147.511,
+          "start_delay_s": 7.089,
+          "finished_t": 171.258
+        }
+      ],
+      "params": {
+        "parent_started_t": 36.676,
+        "child_fits_beside_parent": false,
+        "parent_closed_t": 140.167
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-C30-1-spare",
+      "case": "C30",
+      "policy": "spare-capacity",
+      "outcome": "complete",
+      "window_s": 278.757,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-lq5bf",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 275.680357,
+          "ec2_seconds": 249.0,
+          "billing_delta_s": 26.68
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 275.68,
+      "host_cost_usd": 0.008082,
+      "ec2_host_seconds": 249.0,
+      "ec2_cost_usd": 0.0073,
+      "billing_deviations": [],
+      "max_billing_delta_s": 26.68,
+      "admissions": [],
+      "declines": [
+        {
+          "t": 106.223,
+          "at": "2026-12-03T00:25:46.302686+00:00",
+          "action": "declined",
+          "reason": "no single existing node fits the worker",
+          "read": "first"
+        }
+      ],
+      "warms": [],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 0,
+        "cpu": 0,
+        "memory": 0,
+        "pods": 0
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "parent",
+          "invocation": "f7906e17-32a9-42bb-bf89-6f55ea4c7133",
+          "model": "model.parent",
+          "open_requested_t": 0.415,
+          "open_returned_t": 34.697,
+          "open_http": 200,
+          "session": "cd0c87a1-2124-4e8b-94e2-84175f13657e",
+          "pod": "duckfleet-session-5dd311e5-ed39-4901-b4dd-e04091637b24",
+          "uid": "ae8eddcc-5a3f-423a-a87d-344848369f9c",
+          "node": "i-0a96c61c26705ffcd",
+          "sql_sent_t": 34.815,
+          "sql_done_t": 35.19,
+          "result": 42,
+          "close_requested_t": 135.192,
+          "closed_t": 138.48,
+          "pod_absent_t": 138.566,
+          "timeline": {
+            "node": "i-0a96c61c26705ffcd",
+            "created": "2026-12-03T00:24:00Z",
+            "bound": "2026-12-03T00:24:19Z",
+            "ready": "2026-12-03T00:24:34Z",
+            "gone": "2026-12-03T00:26:19.570808+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-lq5bf"
+          ]
+        },
+        {
+          "role": "child",
+          "invocation": "f7906e17-32a9-42bb-bf89-6f55ea4c7133",
+          "model": "model.child",
+          "open_requested_t": 138.566,
+          "open_returned_t": 145.151,
+          "open_http": 200,
+          "session": "cc1dbfc6-6d38-4386-9619-4c12c2df58ec",
+          "pod": "duckfleet-session-7d2cd71a-651f-4373-8692-8e34ec7784d9",
+          "uid": "83f55030-8bde-4707-9f5c-e05a69a24fa8",
+          "node": "i-0a96c61c26705ffcd",
+          "sql_sent_t": 145.266,
+          "sql_done_t": 145.639,
+          "result": 42,
+          "close_requested_t": 165.641,
+          "closed_t": 169.204,
+          "pod_absent_t": 169.291,
+          "timeline": {
+            "node": "i-0a96c61c26705ffcd",
+            "created": "2026-12-03T00:26:19Z",
+            "bound": "2026-12-03T00:26:19Z",
+            "ready": "2026-12-03T00:26:25Z",
+            "gone": "2026-12-03T00:26:50.217473+00:00"
+          },
+          "nominated": []
+        }
+      ],
+      "children": [
+        {
+          "t": 169.291,
+          "at": "2026-12-03T00:26:49.369801+00:00",
+          "action": "child_finished",
+          "invocation": "f7906e17-32a9-42bb-bf89-6f55ea4c7133",
+          "model": "model.child",
+          "dispatch_t": 138.566,
+          "ready_t": 145.266,
+          "started_t": 145.639,
+          "start_delay_s": 7.073,
+          "finished_t": 169.204
+        }
+      ],
+      "params": {
+        "parent_started_t": 35.19,
+        "child_fits_beside_parent": false,
+        "parent_closed_t": 138.48
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-C30-2-bounded",
+      "case": "C30",
+      "policy": "bounded",
+      "outcome": "complete",
+      "window_s": 267.25,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-s7g62",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 239.583922,
+          "ec2_seconds": 216.0,
+          "billing_delta_s": 23.584
+        },
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-7stld",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 164.869509,
+          "ec2_seconds": 137.0,
+          "billing_delta_s": 27.87
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 404.453,
+      "host_cost_usd": 0.011857,
+      "ec2_host_seconds": 353.0,
+      "ec2_cost_usd": 0.010349,
+      "billing_deviations": [],
+      "max_billing_delta_s": 27.87,
+      "admissions": [
+        {
+          "t": 100.349,
+          "reservation": "02498c54-2d28-442d-9326-c1b2ef535126",
+          "invocation": "e29710e6-7b1d-4e52-8484-1392ca734184",
+          "model": "model.child",
+          "outcome": "reserved"
+        }
+      ],
+      "declines": [],
+      "warms": [
+        {
+          "reservation": "02498c54-2d28-442d-9326-c1b2ef535126",
+          "policy": "bounded",
+          "invocation": "e29710e6-7b1d-4e52-8484-1392ca734184",
+          "model": "model.child",
+          "admitted_t": 100.361,
+          "claimed_t": 133.829,
+          "ready_t": 137.928,
+          "reclaim": "ready",
+          "removed_t": 164.501,
+          "session": "0e9e253c-bcbd-433f-8a89-9e2408575dcf",
+          "pod": "duckfleet-session-77b7eb26-d526-4134-b542-bf15e891ac8f"
+        }
+      ],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 1,
+        "cpu": 1,
+        "memory": 2147483648,
+        "pods": 1
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "parent",
+          "invocation": "e29710e6-7b1d-4e52-8484-1392ca734184",
+          "model": "model.parent",
+          "open_requested_t": 0.358,
+          "open_returned_t": 30.007,
+          "open_http": 200,
+          "session": "5b36dbae-610c-4cc6-a467-d4219fceb10f",
+          "pod": "duckfleet-session-95d3c4a3-4f5e-41ae-82c9-0e0a5b22c460",
+          "uid": "c670c3d5-4905-41a4-afc4-04807b393ea8",
+          "node": "i-0d3c23cba2e2af991",
+          "sql_sent_t": 30.12,
+          "sql_done_t": 30.329,
+          "result": 42,
+          "close_requested_t": 130.335,
+          "closed_t": 133.563,
+          "pod_absent_t": 133.818,
+          "timeline": {
+            "node": "i-0d3c23cba2e2af991",
+            "created": "2026-12-03T00:33:21Z",
+            "bound": "2026-12-03T00:33:38Z",
+            "ready": "2026-12-03T00:33:51Z",
+            "gone": "2026-12-03T00:35:35.769139+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-s7g62"
+          ]
+        },
+        {
+          "role": "claimed-warm",
+          "invocation": "e29710e6-7b1d-4e52-8484-1392ca734184",
+          "model": "model.child",
+          "open_requested_t": 100.361,
+          "open_returned_t": 137.928,
+          "open_http": 200,
+          "session": "0e9e253c-bcbd-433f-8a89-9e2408575dcf",
+          "pod": "duckfleet-session-77b7eb26-d526-4134-b542-bf15e891ac8f",
+          "uid": "3453ba71-ff70-45e8-931d-a6d6df8e31d2",
+          "node": "i-02605c0b1c9d33d92",
+          "sql_sent_t": 138.087,
+          "sql_done_t": 138.282,
+          "result": 42,
+          "close_requested_t": 158.286,
+          "closed_t": 163.663,
+          "pod_absent_t": 164.474,
+          "timeline": {
+            "node": "i-02605c0b1c9d33d92",
+            "created": "2026-12-03T00:35:01Z",
+            "bound": "2026-12-03T00:35:22Z",
+            "ready": "2026-12-03T00:35:38Z",
+            "gone": "2026-12-03T00:36:06.402233+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-7stld"
+          ]
+        }
+      ],
+      "children": [
+        {
+          "t": 164.501,
+          "at": "2026-12-03T00:36:05.726285+00:00",
+          "action": "child_finished",
+          "invocation": "e29710e6-7b1d-4e52-8484-1392ca734184",
+          "model": "model.child",
+          "dispatch_t": 133.818,
+          "claim": "waiting",
+          "ready_t": 138.087,
+          "started_t": 138.282,
+          "start_delay_s": 4.464,
+          "finished_t": 163.663
+        }
+      ],
+      "params": {
+        "parent_started_t": 30.329,
+        "child_fits_beside_parent": false,
+        "parent_closed_t": 133.563
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-C30-2-ctl",
+      "case": "C30",
+      "policy": "on-demand",
+      "outcome": "complete",
+      "window_s": 275.231,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-8cdnw",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 272.711124,
+          "ec2_seconds": 253.0,
+          "billing_delta_s": 19.711
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 272.711,
+      "host_cost_usd": 0.007995,
+      "ec2_host_seconds": 253.0,
+      "ec2_cost_usd": 0.007417,
+      "billing_deviations": [],
+      "max_billing_delta_s": 19.711,
+      "admissions": [],
+      "declines": [],
+      "warms": [],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 0,
+        "cpu": 0,
+        "memory": 0,
+        "pods": 0
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "parent",
+          "invocation": "5214b08b-84ee-453f-a2dd-58ee2173fca7",
+          "model": "model.parent",
+          "open_requested_t": 0.39,
+          "open_returned_t": 35.19,
+          "open_http": 200,
+          "session": "13655a9a-23de-4235-91aa-6524c6a706de",
+          "pod": "duckfleet-session-f707525c-4e5e-4ca7-a665-ec931b91c45f",
+          "uid": "fa95884f-916c-41cc-a591-a0568b210d1f",
+          "node": "i-01fb3584400d79d83",
+          "sql_sent_t": 35.309,
+          "sql_done_t": 35.531,
+          "result": 42,
+          "close_requested_t": 135.536,
+          "closed_t": 138.785,
+          "pod_absent_t": 139.037,
+          "timeline": {
+            "node": "i-01fb3584400d79d83",
+            "created": "2026-12-03T00:42:18Z",
+            "bound": "2026-12-03T00:42:36Z",
+            "ready": "2026-12-03T00:42:52Z",
+            "gone": "2026-12-03T00:44:37.341406+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-8cdnw"
+          ]
+        },
+        {
+          "role": "child",
+          "invocation": "5214b08b-84ee-453f-a2dd-58ee2173fca7",
+          "model": "model.child",
+          "open_requested_t": 139.037,
+          "open_returned_t": 145.881,
+          "open_http": 200,
+          "session": "7ee68767-e628-48f3-af5a-c040f0e9984a",
+          "pod": "duckfleet-session-ce31ce0c-7c8b-4114-9cd5-29db9f78d846",
+          "uid": "6d072009-24c0-4eaf-a9c4-5d92b69570ee",
+          "node": "i-01fb3584400d79d83",
+          "sql_sent_t": 146.033,
+          "sql_done_t": 146.249,
+          "result": 42,
+          "close_requested_t": 166.251,
+          "closed_t": 170.012,
+          "pod_absent_t": 170.098,
+          "timeline": {
+            "node": "i-01fb3584400d79d83",
+            "created": "2026-12-03T00:44:36Z",
+            "bound": "2026-12-03T00:44:36Z",
+            "ready": "2026-12-03T00:44:43Z",
+            "gone": "2026-12-03T00:45:07.957461+00:00"
+          },
+          "nominated": []
+        }
+      ],
+      "children": [
+        {
+          "t": 170.098,
+          "at": "2026-12-03T00:45:07.386372+00:00",
+          "action": "child_finished",
+          "invocation": "5214b08b-84ee-453f-a2dd-58ee2173fca7",
+          "model": "model.child",
+          "dispatch_t": 139.037,
+          "ready_t": 146.033,
+          "started_t": 146.249,
+          "start_delay_s": 7.212,
+          "finished_t": 170.012
+        }
+      ],
+      "params": {
+        "parent_started_t": 35.531,
+        "child_fits_beside_parent": false,
+        "parent_closed_t": 138.785
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-C30-2-spare",
+      "case": "C30",
+      "policy": "spare-capacity",
+      "outcome": "complete",
+      "window_s": 268.367,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-4pkjx",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 265.936578,
+          "ec2_seconds": 245.0,
+          "billing_delta_s": 20.937
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 265.937,
+      "host_cost_usd": 0.007796,
+      "ec2_host_seconds": 245.0,
+      "ec2_cost_usd": 0.007182,
+      "billing_deviations": [],
+      "max_billing_delta_s": 20.937,
+      "admissions": [],
+      "declines": [
+        {
+          "t": 103.914,
+          "at": "2026-12-03T00:39:32.604196+00:00",
+          "action": "declined",
+          "reason": "no single existing node fits the worker",
+          "read": "first"
+        }
+      ],
+      "warms": [],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 0,
+        "cpu": 0,
+        "memory": 0,
+        "pods": 0
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "parent",
+          "invocation": "e17da5fe-36f2-456d-8f06-9ba9c2f4f3ce",
+          "model": "model.parent",
+          "open_requested_t": 0.365,
+          "open_returned_t": 32.591,
+          "open_http": 200,
+          "session": "bf7db897-a52b-4e70-b9b9-b24f96a74c90",
+          "pod": "duckfleet-session-b2f3b476-5224-437d-b54d-4afcb7b4ce82",
+          "uid": "71a80683-e540-4270-ad9b-2fec7ad76397",
+          "node": "i-09288eca812826995",
+          "sql_sent_t": 32.698,
+          "sql_done_t": 32.884,
+          "result": 42,
+          "close_requested_t": 132.889,
+          "closed_t": 136.617,
+          "pod_absent_t": 136.706,
+          "timeline": {
+            "node": "i-09288eca812826995",
+            "created": "2026-12-03T00:37:49Z",
+            "bound": "2026-12-03T00:38:08Z",
+            "ready": "2026-12-03T00:38:21Z",
+            "gone": "2026-12-03T00:40:06.154675+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-4pkjx"
+          ]
+        },
+        {
+          "role": "child",
+          "invocation": "e17da5fe-36f2-456d-8f06-9ba9c2f4f3ce",
+          "model": "model.child",
+          "open_requested_t": 136.706,
+          "open_returned_t": 143.512,
+          "open_http": 200,
+          "session": "889585f7-e9c8-4054-b90c-6a18b1667c62",
+          "pod": "duckfleet-session-531354bc-7bef-4e0d-adf3-9c8827c24f81",
+          "uid": "5aa4509d-8f45-4ea7-aa40-5fc2f224c6c6",
+          "node": "i-09288eca812826995",
+          "sql_sent_t": 143.633,
+          "sql_done_t": 143.809,
+          "result": 42,
+          "close_requested_t": 163.809,
+          "closed_t": 167.549,
+          "pod_absent_t": 167.638,
+          "timeline": {
+            "node": "i-09288eca812826995",
+            "created": "2026-12-03T00:40:05Z",
+            "bound": "2026-12-03T00:40:05Z",
+            "ready": "2026-12-03T00:40:12Z",
+            "gone": "2026-12-03T00:40:36.963534+00:00"
+          },
+          "nominated": []
+        }
+      ],
+      "children": [
+        {
+          "t": 167.638,
+          "at": "2026-12-03T00:40:36.327311+00:00",
+          "action": "child_finished",
+          "invocation": "e17da5fe-36f2-456d-8f06-9ba9c2f4f3ce",
+          "model": "model.child",
+          "dispatch_t": 136.706,
+          "ready_t": 143.633,
+          "started_t": 143.809,
+          "start_delay_s": 7.103,
+          "finished_t": 167.549
+        }
+      ],
+      "params": {
+        "parent_started_t": 32.884,
+        "child_fits_beside_parent": false,
+        "parent_closed_t": 136.617
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-C75-1-bounded",
+      "case": "C75",
+      "policy": "bounded",
+      "outcome": "complete",
+      "window_s": 269.937,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-ww6nv",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 267.031143,
+          "ec2_seconds": 248.0,
+          "billing_delta_s": 19.031
+        }
+      ],
+      "refused_nodeclaims": [
+        "duckfleet-prewarm-trial-jxf8h"
+      ],
+      "host_seconds": 267.031,
+      "host_cost_usd": 0.007828,
+      "ec2_host_seconds": 248.0,
+      "ec2_cost_usd": 0.00727,
+      "billing_deviations": [],
+      "max_billing_delta_s": 19.031,
+      "admissions": [
+        {
+          "t": 58.887,
+          "reservation": "3e1bf906-407a-4ebf-9de7-75482fbaf612",
+          "invocation": "1af1a3a8-569c-4afa-bcd0-7b1b73cfd24d",
+          "model": "model.child",
+          "outcome": "reserved"
+        }
+      ],
+      "declines": [],
+      "warms": [
+        {
+          "reservation": "3e1bf906-407a-4ebf-9de7-75482fbaf612",
+          "policy": "bounded",
+          "invocation": "1af1a3a8-569c-4afa-bcd0-7b1b73cfd24d",
+          "model": "model.child",
+          "admitted_t": 58.901,
+          "claimed_t": 137.382,
+          "ready_t": 142.085,
+          "reclaim": "ready",
+          "removed_t": 166.297,
+          "session": "8025e8c2-f976-425d-942b-9bf3870b4dda",
+          "pod": "duckfleet-session-6a8a88f1-6eaa-4344-9b85-a6d5c7338663"
+        }
+      ],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 1,
+        "cpu": 1,
+        "memory": 2147483648,
+        "pods": 1
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "parent",
+          "invocation": "1af1a3a8-569c-4afa-bcd0-7b1b73cfd24d",
+          "model": "model.parent",
+          "open_requested_t": 0.372,
+          "open_returned_t": 33.555,
+          "open_http": 200,
+          "session": "7053458f-00a3-43c3-99b3-9f6b7a089793",
+          "pod": "duckfleet-session-bea4e7ad-124e-4d70-bc50-f39119adf119",
+          "uid": "d184f9d7-8999-45f3-b8a5-53e7f0326941",
+          "node": "i-0b71624fb340b7401",
+          "sql_sent_t": 33.675,
+          "sql_done_t": 33.861,
+          "result": 42,
+          "close_requested_t": 133.862,
+          "closed_t": 137.102,
+          "pod_absent_t": 137.367,
+          "timeline": {
+            "node": "i-0b71624fb340b7401",
+            "created": "2026-12-03T00:46:53Z",
+            "bound": "2026-12-03T00:47:11Z",
+            "ready": "2026-12-03T00:47:26Z",
+            "gone": "2026-12-03T00:49:10.883478+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-ww6nv"
+          ]
+        },
+        {
+          "role": "claimed-warm",
+          "invocation": "1af1a3a8-569c-4afa-bcd0-7b1b73cfd24d",
+          "model": "model.child",
+          "open_requested_t": 58.901,
+          "open_returned_t": 142.085,
+          "open_http": 200,
+          "session": "8025e8c2-f976-425d-942b-9bf3870b4dda",
+          "pod": "duckfleet-session-6a8a88f1-6eaa-4344-9b85-a6d5c7338663",
+          "uid": "8ed509a6-ebd1-448b-aa2e-6f8d054ca0f2",
+          "node": "i-0b71624fb340b7401",
+          "sql_sent_t": 142.247,
+          "sql_done_t": 142.44,
+          "result": 42,
+          "close_requested_t": 162.443,
+          "closed_t": 166.188,
+          "pod_absent_t": 166.28,
+          "timeline": {
+            "node": "i-0b71624fb340b7401",
+            "created": "2026-12-03T00:47:52Z",
+            "bound": "2026-12-03T00:49:09Z",
+            "ready": "2026-12-03T00:49:14Z",
+            "gone": "2026-12-03T00:49:39.690015+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-jxf8h"
+          ]
+        }
+      ],
+      "children": [
+        {
+          "t": 166.297,
+          "at": "2026-12-03T00:49:39.053415+00:00",
+          "action": "child_finished",
+          "invocation": "1af1a3a8-569c-4afa-bcd0-7b1b73cfd24d",
+          "model": "model.child",
+          "dispatch_t": 137.367,
+          "claim": "waiting",
+          "ready_t": 142.247,
+          "started_t": 142.44,
+          "start_delay_s": 5.073,
+          "finished_t": 166.188
+        }
+      ],
+      "params": {
+        "parent_started_t": 33.861,
+        "child_fits_beside_parent": false,
+        "parent_closed_t": 137.102
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-C75-1-ctl",
+      "case": "C75",
+      "policy": "on-demand",
+      "outcome": "complete",
+      "window_s": 267.942,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-lshqf",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 265.106567,
+          "ec2_seconds": 239.0,
+          "billing_delta_s": 26.107
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 265.107,
+      "host_cost_usd": 0.007772,
+      "ec2_host_seconds": 239.0,
+      "ec2_cost_usd": 0.007006,
+      "billing_deviations": [],
+      "max_billing_delta_s": 26.107,
+      "admissions": [],
+      "declines": [],
+      "warms": [],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 0,
+        "cpu": 0,
+        "memory": 0,
+        "pods": 0
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "parent",
+          "invocation": "7df12445-e852-45a6-8068-533cad0e2e5e",
+          "model": "model.parent",
+          "open_requested_t": 0.381,
+          "open_returned_t": 32.818,
+          "open_http": 200,
+          "session": "85382685-d038-47de-90a8-ffa59e5678dd",
+          "pod": "duckfleet-session-53a6aab8-e5b9-4192-b3f5-6ef2ecfbfa72",
+          "uid": "49abf771-1087-41ea-8fb8-47a31613fc40",
+          "node": "i-0f79d652503b1f18f",
+          "sql_sent_t": 32.933,
+          "sql_done_t": 33.143,
+          "result": 42,
+          "close_requested_t": 133.144,
+          "closed_t": 136.149,
+          "pod_absent_t": 136.467,
+          "timeline": {
+            "node": "i-0f79d652503b1f18f",
+            "created": "2026-12-03T00:51:23Z",
+            "bound": "2026-12-03T00:51:43Z",
+            "ready": "2026-12-03T00:51:55Z",
+            "gone": "2026-12-03T00:53:40.349002+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-lshqf"
+          ]
+        },
+        {
+          "role": "child",
+          "invocation": "7df12445-e852-45a6-8068-533cad0e2e5e",
+          "model": "model.child",
+          "open_requested_t": 136.467,
+          "open_returned_t": 143.066,
+          "open_http": 200,
+          "session": "ec700377-d309-4ba8-a3f6-b5b379f66617",
+          "pod": "duckfleet-session-a5910e64-e4e2-4fb2-952d-d03164599f99",
+          "uid": "4bad19dd-4eef-4a69-8cea-b07dacecac54",
+          "node": "i-0f79d652503b1f18f",
+          "sql_sent_t": 143.187,
+          "sql_done_t": 143.405,
+          "result": 42,
+          "close_requested_t": 163.411,
+          "closed_t": 167.173,
+          "pod_absent_t": 167.266,
+          "timeline": {
+            "node": "i-0f79d652503b1f18f",
+            "created": "2026-12-03T00:53:39Z",
+            "bound": "2026-12-03T00:53:39Z",
+            "ready": "2026-12-03T00:53:45Z",
+            "gone": "2026-12-03T00:54:10.738675+00:00"
+          },
+          "nominated": []
+        }
+      ],
+      "children": [
+        {
+          "t": 167.266,
+          "at": "2026-12-03T00:54:10.188501+00:00",
+          "action": "child_finished",
+          "invocation": "7df12445-e852-45a6-8068-533cad0e2e5e",
+          "model": "model.child",
+          "dispatch_t": 136.467,
+          "ready_t": 143.187,
+          "started_t": 143.405,
+          "start_delay_s": 6.938,
+          "finished_t": 167.173
+        }
+      ],
+      "params": {
+        "parent_started_t": 33.143,
+        "child_fits_beside_parent": false,
+        "parent_closed_t": 136.149
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-C75-2-bounded",
+      "case": "C75",
+      "policy": "bounded",
+      "outcome": "complete",
+      "window_s": 273.328,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-zmvpr",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 238.497006,
+          "ec2_seconds": 214.0,
+          "billing_delta_s": 24.497
+        },
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-q58sc",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 209.348246,
+          "ec2_seconds": 180.0,
+          "billing_delta_s": 29.348
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 447.845,
+      "host_cost_usd": 0.013129,
+      "ec2_host_seconds": 394.0,
+      "ec2_cost_usd": 0.01155,
+      "billing_deviations": [],
+      "max_billing_delta_s": 29.348,
+      "admissions": [
+        {
+          "t": 60.511,
+          "reservation": "db1d7e87-6b13-49ce-9ad6-356d5e793331",
+          "invocation": "fe13798f-aeed-46d5-9c2f-4fef3c5eb37c",
+          "model": "model.child",
+          "outcome": "reserved"
+        }
+      ],
+      "declines": [],
+      "warms": [
+        {
+          "reservation": "db1d7e87-6b13-49ce-9ad6-356d5e793331",
+          "policy": "bounded",
+          "invocation": "fe13798f-aeed-46d5-9c2f-4fef3c5eb37c",
+          "model": "model.child",
+          "admitted_t": 60.527,
+          "ready_t": 91.207,
+          "claimed_t": 139.38,
+          "removed_t": 163.409,
+          "session": "3cb5b41d-21ac-4012-8096-f9012a0b10b0",
+          "pod": "duckfleet-session-ea5d6c77-c8fc-41b8-ada2-426e2508df50"
+        }
+      ],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 1,
+        "cpu": 1,
+        "memory": 2147483648,
+        "pods": 1
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "parent",
+          "invocation": "fe13798f-aeed-46d5-9c2f-4fef3c5eb37c",
+          "model": "model.parent",
+          "open_requested_t": 0.375,
+          "open_returned_t": 35.118,
+          "open_http": 200,
+          "session": "0eca5bd9-77ab-40bb-b966-0f83f5b436ae",
+          "pod": "duckfleet-session-4c41dad3-c70c-471e-b4ee-b49d334ceb3a",
+          "uid": "7d7d885b-1561-4072-bba5-380e817a464d",
+          "node": "i-03e865f897af8fe15",
+          "sql_sent_t": 35.242,
+          "sql_done_t": 35.476,
+          "result": 42,
+          "close_requested_t": 135.478,
+          "closed_t": 139.248,
+          "pod_absent_t": 139.369,
+          "timeline": {
+            "node": "i-03e865f897af8fe15",
+            "created": "2026-12-03T01:00:18Z",
+            "bound": "2026-12-03T01:00:38Z",
+            "ready": "2026-12-03T01:00:53Z",
+            "gone": "2026-12-03T01:02:37.913695+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-zmvpr"
+          ]
+        },
+        {
+          "role": "claimed-warm",
+          "invocation": "fe13798f-aeed-46d5-9c2f-4fef3c5eb37c",
+          "model": "model.child",
+          "open_requested_t": 60.527,
+          "open_returned_t": 91.207,
+          "open_http": 200,
+          "session": "3cb5b41d-21ac-4012-8096-f9012a0b10b0",
+          "pod": "duckfleet-session-ea5d6c77-c8fc-41b8-ada2-426e2508df50",
+          "uid": "03862b75-4380-4a36-91f4-1429198597f9",
+          "node": "i-0d361b14824887367",
+          "sql_sent_t": 139.38,
+          "sql_done_t": 139.558,
+          "result": 42,
+          "close_requested_t": 159.56,
+          "closed_t": 163.299,
+          "pod_absent_t": 163.393,
+          "timeline": {
+            "node": "i-0d361b14824887367",
+            "created": "2026-12-03T01:01:19Z",
+            "bound": "2026-12-03T01:01:36Z",
+            "ready": "2026-12-03T01:01:49Z",
+            "gone": "2026-12-03T01:03:02.082784+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-q58sc"
+          ]
+        }
+      ],
+      "children": [
+        {
+          "t": 163.409,
+          "at": "2026-12-03T01:03:01.500943+00:00",
+          "action": "child_finished",
+          "invocation": "fe13798f-aeed-46d5-9c2f-4fef3c5eb37c",
+          "model": "model.child",
+          "dispatch_t": 139.369,
+          "claim": "ready",
+          "ready_t": 139.38,
+          "started_t": 139.558,
+          "start_delay_s": 0.189,
+          "finished_t": 163.299
+        }
+      ],
+      "params": {
+        "parent_started_t": 35.476,
+        "child_fits_beside_parent": false,
+        "parent_closed_t": 139.248
+      },
+      "probes": null
+    },
+    {
+      "label": "w2-C75-2-ctl",
+      "case": "C75",
+      "policy": "on-demand",
+      "outcome": "complete",
+      "window_s": 266.75,
+      "nodes": [
+        {
+          "nodeclaim": "duckfleet-prewarm-trial-htk8d",
+          "instance_type": "m6a.large",
+          "kubernetes_seconds": 263.270957,
+          "ec2_seconds": 246.0,
+          "billing_delta_s": 17.271
+        }
+      ],
+      "refused_nodeclaims": [],
+      "host_seconds": 263.271,
+      "host_cost_usd": 0.007718,
+      "ec2_host_seconds": 246.0,
+      "ec2_cost_usd": 0.007212,
+      "billing_deviations": [],
+      "max_billing_delta_s": 17.271,
+      "admissions": [],
+      "declines": [],
+      "warms": [],
+      "unused_warm_seconds": 0,
+      "peak_outstanding": {
+        "workers": 0,
+        "cpu": 0,
+        "memory": 0,
+        "pods": 0
+      },
+      "breaches": [],
+      "sessions": [
+        {
+          "role": "parent",
+          "invocation": "e8db7565-a064-4ca8-b17d-4d38806b6646",
+          "model": "model.parent",
+          "open_requested_t": 0.382,
+          "open_returned_t": 33.353,
+          "open_http": 200,
+          "session": "b2a55f61-b453-41e3-9ffe-009e1cf328ed",
+          "pod": "duckfleet-session-3715c078-ae79-4f93-bf88-180086c84394",
+          "uid": "ee18bdbc-df9c-45a5-97bc-ad35334fb37c",
+          "node": "i-04510f8c3a02725a6",
+          "sql_sent_t": 33.468,
+          "sql_done_t": 33.85,
+          "result": 42,
+          "close_requested_t": 133.851,
+          "closed_t": 137.14,
+          "pod_absent_t": 137.408,
+          "timeline": {
+            "node": "i-04510f8c3a02725a6",
+            "created": "2026-12-03T00:55:51Z",
+            "bound": "2026-12-03T00:56:12Z",
+            "ready": "2026-12-03T00:56:24Z",
+            "gone": "2026-12-03T00:58:09.249958+00:00"
+          },
+          "nominated": [
+            "duckfleet-prewarm-trial-htk8d"
+          ]
+        },
+        {
+          "role": "child",
+          "invocation": "e8db7565-a064-4ca8-b17d-4d38806b6646",
+          "model": "model.child",
+          "open_requested_t": 137.408,
+          "open_returned_t": 144.044,
+          "open_http": 200,
+          "session": "88976075-ec4e-4b65-b0b6-4d382931ceaa",
+          "pod": "duckfleet-session-44bc5018-3025-4d56-b67a-706c1426f3e8",
+          "uid": "7888fbc6-d002-414a-8141-5db941ecec26",
+          "node": "i-04510f8c3a02725a6",
+          "sql_sent_t": 144.216,
+          "sql_done_t": 144.631,
+          "result": 42,
+          "close_requested_t": 164.634,
+          "closed_t": 168.165,
+          "pod_absent_t": 168.251,
+          "timeline": {
+            "node": "i-04510f8c3a02725a6",
+            "created": "2026-12-03T00:58:08Z",
+            "bound": "2026-12-03T00:58:08Z",
+            "ready": "2026-12-03T00:58:15Z",
+            "gone": "2026-12-03T00:58:39.964739+00:00"
+          },
+          "nominated": []
+        }
+      ],
+      "children": [
+        {
+          "t": 168.251,
+          "at": "2026-12-03T00:58:39.362304+00:00",
+          "action": "child_finished",
+          "invocation": "e8db7565-a064-4ca8-b17d-4d38806b6646",
+          "model": "model.child",
+          "dispatch_t": 137.408,
+          "ready_t": 144.216,
+          "started_t": 144.631,
+          "start_delay_s": 7.223,
+          "finished_t": 168.165
+        }
+      ],
+      "params": {
+        "parent_started_t": 33.85,
+        "child_fits_beside_parent": false,
+        "parent_closed_t": 137.14
+      },
+      "probes": null
+    }
+  ],
+  "core": {
+    "nodeclaim": "duckfleet-prewarm-trial-h8wmk",
+    "node": "i-0251c0ac27768baf0",
+    "instance_id": "i-0251c0ac27768baf0",
+    "instance_type": "m6a.xlarge",
+    "zone": "us-east-2c",
+    "created": "2026-12-02T23:58:38Z",
+    "conditions": {
+      "Launched": "2026-12-02T23:58:42Z",
+      "Registered": "2026-12-02T23:58:53Z",
+      "Initialized": "2026-12-02T23:58:55Z",
+      "Consolidatable": "2026-12-03T00:00:22Z"
+    },
+    "deleting": null,
+    "gone": null,
+    "kubernetes_seconds": null,
+    "ec2_run": "2026-12-02T23:58:42+00:00",
+    "ec2_terminate": null,
+    "ec2_seconds": null
+  },
+  "hosts": {
+    "duckfleet-prewarm-trial-h8wmk": {
+      "nodeclaim": "duckfleet-prewarm-trial-h8wmk",
+      "node": "i-0251c0ac27768baf0",
+      "instance_id": "i-0251c0ac27768baf0",
+      "instance_type": "m6a.xlarge",
+      "zone": "us-east-2c",
+      "created": "2026-12-02T23:58:38Z",
+      "conditions": {
+        "Launched": "2026-12-02T23:58:42Z",
+        "Registered": "2026-12-02T23:58:53Z",
+        "Initialized": "2026-12-02T23:58:55Z",
+        "Consolidatable": "2026-12-03T00:00:22Z"
+      },
+      "deleting": null,
+      "gone": null,
+      "kubernetes_seconds": null,
+      "ec2_run": "2026-12-02T23:58:42+00:00",
+      "ec2_terminate": null,
+      "ec2_seconds": null
+    },
+    "duckfleet-prewarm-trial-6jqkd": {
+      "nodeclaim": "duckfleet-prewarm-trial-6jqkd",
+      "node": "i-02bc41cf283fbc295",
+      "instance_id": "i-02bc41cf283fbc295",
+      "instance_type": "m6a.xlarge",
+      "zone": "us-east-2b",
+      "created": "2026-12-03T00:00:27Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:00:30Z",
+        "Registered": "2026-12-03T00:00:41Z",
+        "Initialized": "2026-12-03T00:00:44Z",
+        "Consolidatable": "2026-12-03T00:02:01Z"
+      },
+      "deleting": "2026-12-03T00:02:25Z",
+      "gone": "2026-12-03T00:02:52.421670+00:00",
+      "kubernetes_seconds": 145.42167,
+      "ec2_run": "2026-12-03T00:00:30+00:00",
+      "ec2_terminate": "2026-12-03T00:02:31+00:00",
+      "ec2_seconds": 121.0,
+      "billing_delta_s": 24.422,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.006980240160000001,
+        "auto_mode": 0.0008377903988333334,
+        "ebs": 0.00035414714155251143,
+        "total": 0.008172177700385846
+      }
+    },
+    "duckfleet-prewarm-trial-7fd9h": {
+      "nodeclaim": "duckfleet-prewarm-trial-7fd9h",
+      "node": "i-03a560dcb292b2be8",
+      "instance_id": "i-03a560dcb292b2be8",
+      "instance_type": "m6a.xlarge",
+      "zone": "us-east-2a",
+      "created": "2026-12-03T00:06:02Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:06:05Z",
+        "Registered": "2026-12-03T00:06:18Z",
+        "Initialized": "2026-12-03T00:06:20Z",
+        "Consolidatable": "2026-12-03T00:08:05Z"
+      },
+      "deleting": "2026-12-03T00:08:24Z",
+      "gone": "2026-12-03T00:08:51.119978+00:00",
+      "kubernetes_seconds": 169.119978,
+      "ec2_run": "2026-12-03T00:06:05+00:00",
+      "ec2_terminate": "2026-12-03T00:08:30+00:00",
+      "ec2_seconds": 145.0,
+      "billing_delta_s": 24.12,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.008117758944,
+        "auto_mode": 0.0009743189843666668,
+        "ebs": 0.0004118599159817352,
+        "total": 0.009503937844348402
+      }
+    },
+    "duckfleet-prewarm-trial-ksnxt": {
+      "nodeclaim": "duckfleet-prewarm-trial-ksnxt",
+      "node": "i-05e0da48cdc5fb4c1",
+      "instance_id": "i-05e0da48cdc5fb4c1",
+      "instance_type": "m6a.xlarge",
+      "zone": "us-east-2c",
+      "created": "2026-12-03T00:08:54Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:08:58Z",
+        "Registered": "2026-12-03T00:09:10Z",
+        "Initialized": "2026-12-03T00:09:16Z",
+        "Consolidatable": "2026-12-03T00:11:14Z"
+      },
+      "deleting": "2026-12-03T00:11:38Z",
+      "gone": "2026-12-03T00:12:06.062930+00:00",
+      "kubernetes_seconds": 192.06293,
+      "ec2_run": "2026-12-03T00:08:58+00:00",
+      "ec2_terminate": "2026-12-03T00:11:44+00:00",
+      "ec2_seconds": 166.0,
+      "billing_delta_s": 26.063,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.00921902064,
+        "auto_mode": 0.0011064958800555556,
+        "ebs": 0.0004677331628614917,
+        "total": 0.010793249682917049
+      }
+    },
+    "duckfleet-prewarm-trial-fk62k": {
+      "nodeclaim": "duckfleet-prewarm-trial-fk62k",
+      "node": "i-032bda6632acae697",
+      "instance_id": "i-032bda6632acae697",
+      "instance_type": "m6a.xlarge",
+      "zone": "us-east-2b",
+      "created": "2026-12-03T00:12:11Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:12:14Z",
+        "Registered": "2026-12-03T00:12:24Z",
+        "Initialized": "2026-12-03T00:12:27Z",
+        "Consolidatable": "2026-12-03T00:14:38Z"
+      },
+      "deleting": "2026-12-03T00:14:59Z",
+      "gone": "2026-12-03T00:15:31.366404+00:00",
+      "kubernetes_seconds": 200.366404,
+      "ec2_run": "2026-12-03T00:12:14+00:00",
+      "ec2_terminate": "2026-12-03T00:15:05+00:00",
+      "ec2_seconds": 171.0,
+      "billing_delta_s": 29.366,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.009617587392,
+        "auto_mode": 0.0011543331163777779,
+        "ebs": 0.00048795471293759516,
+        "total": 0.011259875221315373
+      }
+    },
+    "duckfleet-prewarm-trial-brxng": {
+      "nodeclaim": "duckfleet-prewarm-trial-brxng",
+      "node": "i-05fdfef7ea59272b8",
+      "instance_id": "i-05fdfef7ea59272b8",
+      "instance_type": "m6a.xlarge",
+      "zone": "us-east-2c",
+      "created": "2026-12-03T00:16:35Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:16:39Z",
+        "Registered": "2026-12-03T00:16:51Z",
+        "Initialized": "2026-12-03T00:16:53Z",
+        "Consolidatable": "2026-12-03T00:18:24Z"
+      },
+      "deleting": "2026-12-03T00:18:45Z",
+      "gone": "2026-12-03T00:19:12.026954+00:00",
+      "kubernetes_seconds": 157.026954,
+      "ec2_run": "2026-12-03T00:16:39+00:00",
+      "ec2_terminate": "2026-12-03T00:18:50+00:00",
+      "ec2_seconds": 131.0,
+      "billing_delta_s": 26.027,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.007537293791999999,
+        "auto_mode": 0.0009046497294333333,
+        "ebs": 0.0003824096292237443,
+        "total": 0.008824353150657077
+      }
+    },
+    "duckfleet-prewarm-trial-tzkvl": {
+      "nodeclaim": "duckfleet-prewarm-trial-tzkvl",
+      "node": "i-05c740e45f598d45c",
+      "instance_id": "i-05c740e45f598d45c",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2c",
+      "created": "2026-12-03T00:19:16Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:19:20Z",
+        "Registered": "2026-12-03T00:19:32Z",
+        "Initialized": "2026-12-03T00:19:34Z",
+        "Consolidatable": "2026-12-03T00:20:33Z"
+      },
+      "deleting": "2026-12-03T00:23:27Z",
+      "gone": "2026-12-03T00:23:59.263125+00:00",
+      "kubernetes_seconds": 283.263125,
+      "ec2_run": "2026-12-03T00:19:20+00:00",
+      "ec2_terminate": "2026-12-03T00:23:33+00:00",
+      "ec2_seconds": 253.0,
+      "billing_delta_s": 30.263,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.006798315,
+        "auto_mode": 0.0008159551684027779,
+        "ebs": 0.000689834094368341,
+        "total": 0.008304104262771119
+      }
+    },
+    "duckfleet-prewarm-trial-lq5bf": {
+      "nodeclaim": "duckfleet-prewarm-trial-lq5bf",
+      "node": "i-0a96c61c26705ffcd",
+      "instance_id": "i-0a96c61c26705ffcd",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2a",
+      "created": "2026-12-03T00:24:02Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:24:06Z",
+        "Registered": "2026-12-03T00:24:18Z",
+        "Initialized": "2026-12-03T00:24:20Z",
+        "Consolidatable": "2026-12-03T00:25:19Z"
+      },
+      "deleting": "2026-12-03T00:28:09Z",
+      "gone": "2026-12-03T00:28:37.680357+00:00",
+      "kubernetes_seconds": 275.680357,
+      "ec2_run": "2026-12-03T00:24:06+00:00",
+      "ec2_terminate": "2026-12-03T00:28:15+00:00",
+      "ec2_seconds": 249.0,
+      "billing_delta_s": 26.68,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.006616328568,
+        "auto_mode": 0.000794112583913889,
+        "ebs": 0.000671367688280061,
+        "total": 0.00808180884019395
+      }
+    },
+    "duckfleet-prewarm-trial-v4spm": {
+      "nodeclaim": "duckfleet-prewarm-trial-v4spm",
+      "node": "i-03f55418a85dbdb64",
+      "instance_id": "i-03f55418a85dbdb64",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2c",
+      "created": "2026-12-03T00:28:41Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:28:44Z",
+        "Registered": "2026-12-03T00:28:56Z",
+        "Initialized": "2026-12-03T00:28:58Z",
+        "Consolidatable": "2026-12-03T00:29:57Z"
+      },
+      "deleting": "2026-12-03T00:32:14Z",
+      "gone": "2026-12-03T00:32:36.888224+00:00",
+      "kubernetes_seconds": 235.888224,
+      "ec2_run": "2026-12-03T00:28:44+00:00",
+      "ec2_terminate": "2026-12-03T00:32:20+00:00",
+      "ec2_seconds": 216.0,
+      "billing_delta_s": 19.888,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.005661317376,
+        "auto_mode": 0.0006794891341333334,
+        "ebs": 0.0005744614283105024,
+        "total": 0.006915267938443836
+      }
+    },
+    "duckfleet-prewarm-trial-ct672": {
+      "nodeclaim": "duckfleet-prewarm-trial-ct672",
+      "node": "i-07c61f1b60a5a5fa9",
+      "instance_id": "i-07c61f1b60a5a5fa9",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2c",
+      "created": "2026-12-03T00:30:22Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:30:26Z",
+        "Registered": "2026-12-03T00:30:41Z",
+        "Initialized": "2026-12-03T00:30:44Z",
+        "Consolidatable": "2026-12-03T00:32:29Z"
+      },
+      "deleting": "2026-12-03T00:32:56Z",
+      "gone": "2026-12-03T00:33:18.788003+00:00",
+      "kubernetes_seconds": 176.788003,
+      "ec2_run": "2026-12-03T00:30:26+00:00",
+      "ec2_terminate": "2026-12-03T00:33:02+00:00",
+      "ec2_seconds": 156.0,
+      "billing_delta_s": 20.788,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.004242912072,
+        "auto_mode": 0.0005092476641972223,
+        "ebs": 0.00043053394946727556,
+        "total": 0.005182693685664499
+      }
+    },
+    "duckfleet-prewarm-trial-s7g62": {
+      "nodeclaim": "duckfleet-prewarm-trial-s7g62",
+      "node": "i-0d3c23cba2e2af991",
+      "instance_id": "i-0d3c23cba2e2af991",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2b",
+      "created": "2026-12-03T00:33:23Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:33:25Z",
+        "Registered": "2026-12-03T00:33:37Z",
+        "Initialized": "2026-12-03T00:33:39Z",
+        "Consolidatable": "2026-12-03T00:34:38Z"
+      },
+      "deleting": "2026-12-03T00:36:55Z",
+      "gone": "2026-12-03T00:37:22.583922+00:00",
+      "kubernetes_seconds": 239.583922,
+      "ec2_run": "2026-12-03T00:33:25+00:00",
+      "ec2_terminate": "2026-12-03T00:37:01+00:00",
+      "ec2_seconds": 216.0,
+      "billing_delta_s": 23.584,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.005750014128000001,
+        "auto_mode": 0.000690134797538889,
+        "ebs": 0.0005834616060882801,
+        "total": 0.00702361053162717
+      }
+    },
+    "duckfleet-prewarm-trial-7stld": {
+      "nodeclaim": "duckfleet-prewarm-trial-7stld",
+      "node": "i-02605c0b1c9d33d92",
+      "instance_id": "i-02605c0b1c9d33d92",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2c",
+      "created": "2026-12-03T00:35:03Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:35:09Z",
+        "Registered": "2026-12-03T00:35:21Z",
+        "Initialized": "2026-12-03T00:35:26Z",
+        "Consolidatable": "2026-12-03T00:36:59Z"
+      },
+      "deleting": "2026-12-03T00:37:21Z",
+      "gone": "2026-12-03T00:37:47.869509+00:00",
+      "kubernetes_seconds": 164.869509,
+      "ec2_run": "2026-12-03T00:35:09+00:00",
+      "ec2_terminate": "2026-12-03T00:37:26+00:00",
+      "ec2_seconds": 137.0,
+      "billing_delta_s": 27.87,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.0039568682160000005,
+        "auto_mode": 0.00047491578009166674,
+        "ebs": 0.000401508697716895,
+        "total": 0.004833292693808562
+      }
+    },
+    "duckfleet-prewarm-trial-4pkjx": {
+      "nodeclaim": "duckfleet-prewarm-trial-4pkjx",
+      "node": "i-09288eca812826995",
+      "instance_id": "i-09288eca812826995",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2c",
+      "created": "2026-12-03T00:37:50Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:37:54Z",
+        "Registered": "2026-12-03T00:38:06Z",
+        "Initialized": "2026-12-03T00:38:09Z",
+        "Consolidatable": "2026-12-03T00:39:08Z"
+      },
+      "deleting": "2026-12-03T00:41:53Z",
+      "gone": "2026-12-03T00:42:15.936578+00:00",
+      "kubernetes_seconds": 265.936578,
+      "ec2_run": "2026-12-03T00:37:54+00:00",
+      "ec2_terminate": "2026-12-03T00:41:59+00:00",
+      "ec2_seconds": 245.0,
+      "billing_delta_s": 20.937,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.006382477872,
+        "auto_mode": 0.0007660450871833334,
+        "ebs": 0.0006476385461187216,
+        "total": 0.007796161505302056
+      }
+    },
+    "duckfleet-prewarm-trial-8cdnw": {
+      "nodeclaim": "duckfleet-prewarm-trial-8cdnw",
+      "node": "i-01fb3584400d79d83",
+      "instance_id": "i-01fb3584400d79d83",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2b",
+      "created": "2026-12-03T00:42:19Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:42:22Z",
+        "Registered": "2026-12-03T00:42:34Z",
+        "Initialized": "2026-12-03T00:42:37Z",
+        "Consolidatable": "2026-12-03T00:43:36Z"
+      },
+      "deleting": "2026-12-03T00:46:29Z",
+      "gone": "2026-12-03T00:46:51.711124+00:00",
+      "kubernetes_seconds": 272.711124,
+      "ec2_run": "2026-12-03T00:42:22+00:00",
+      "ec2_terminate": "2026-12-03T00:46:35+00:00",
+      "ec2_seconds": 253.0,
+      "billing_delta_s": 19.711,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.006545066976,
+        "auto_mode": 0.0007855595433000001,
+        "ebs": 0.0006641366794520548,
+        "total": 0.007994763198752055
+      }
+    },
+    "duckfleet-prewarm-trial-ww6nv": {
+      "nodeclaim": "duckfleet-prewarm-trial-ww6nv",
+      "node": "i-0b71624fb340b7401",
+      "instance_id": "i-0b71624fb340b7401",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2c",
+      "created": "2026-12-03T00:46:54Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:46:57Z",
+        "Registered": "2026-12-03T00:47:10Z",
+        "Initialized": "2026-12-03T00:47:12Z",
+        "Consolidatable": "2026-12-03T00:48:11Z"
+      },
+      "deleting": "2026-12-03T00:50:59Z",
+      "gone": "2026-12-03T00:51:21.031143+00:00",
+      "kubernetes_seconds": 267.031143,
+      "ec2_run": "2026-12-03T00:46:57+00:00",
+      "ec2_terminate": "2026-12-03T00:51:05+00:00",
+      "ec2_seconds": 248.0,
+      "billing_delta_s": 19.031,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.006408747431999999,
+        "auto_mode": 0.000769198042475,
+        "ebs": 0.0006503041534246575,
+        "total": 0.007828249627899658
+      }
+    },
+    "duckfleet-prewarm-trial-jxf8h": {
+      "nodeclaim": "duckfleet-prewarm-trial-jxf8h",
+      "node": null,
+      "instance_id": null,
+      "instance_type": null,
+      "zone": null,
+      "created": "2026-12-03T00:47:53Z",
+      "conditions": {},
+      "deleting": "2026-12-03T00:47:55Z",
+      "gone": "2026-12-03T00:47:56.163260+00:00",
+      "kubernetes_seconds": 3.16326,
+      "ec2_run": null,
+      "ec2_terminate": null,
+      "ec2_seconds": null
+    },
+    "duckfleet-prewarm-trial-lshqf": {
+      "nodeclaim": "duckfleet-prewarm-trial-lshqf",
+      "node": "i-0f79d652503b1f18f",
+      "instance_id": "i-0f79d652503b1f18f",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2b",
+      "created": "2026-12-03T00:51:25Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:51:30Z",
+        "Registered": "2026-12-03T00:51:41Z",
+        "Initialized": "2026-12-03T00:51:46Z",
+        "Consolidatable": "2026-12-03T00:52:43Z"
+      },
+      "deleting": "2026-12-03T00:55:23Z",
+      "gone": "2026-12-03T00:55:50.106567+00:00",
+      "kubernetes_seconds": 265.106567,
+      "ec2_run": "2026-12-03T00:51:29+00:00",
+      "ec2_terminate": "2026-12-03T00:55:28+00:00",
+      "ec2_seconds": 239.0,
+      "billing_delta_s": 26.107,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.006362557608000001,
+        "auto_mode": 0.0007636541943861112,
+        "ebs": 0.0006456172103500762,
+        "total": 0.007771829012736188
+      }
+    },
+    "duckfleet-prewarm-trial-htk8d": {
+      "nodeclaim": "duckfleet-prewarm-trial-htk8d",
+      "node": "i-04510f8c3a02725a6",
+      "instance_id": "i-04510f8c3a02725a6",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2a",
+      "created": "2026-12-03T00:55:53Z",
+      "conditions": {
+        "Launched": "2026-12-03T00:55:58Z",
+        "Registered": "2026-12-03T00:56:10Z",
+        "Initialized": "2026-12-03T00:56:16Z",
+        "Consolidatable": "2026-12-03T00:57:12Z"
+      },
+      "deleting": "2026-12-03T00:59:58Z",
+      "gone": "2026-12-03T01:00:16.270957+00:00",
+      "kubernetes_seconds": 263.270957,
+      "ec2_run": "2026-12-03T00:55:58+00:00",
+      "ec2_terminate": "2026-12-03T01:00:04+00:00",
+      "ec2_seconds": 246.0,
+      "billing_delta_s": 17.271,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.006318502968000001,
+        "auto_mode": 0.0007583666178027779,
+        "ebs": 0.0006411469272450534,
+        "total": 0.007718016513047833
+      }
+    },
+    "duckfleet-prewarm-trial-zmvpr": {
+      "nodeclaim": "duckfleet-prewarm-trial-zmvpr",
+      "node": "i-03e865f897af8fe15",
+      "instance_id": "i-03e865f897af8fe15",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2b",
+      "created": "2026-12-03T01:00:20Z",
+      "conditions": {
+        "Launched": "2026-12-03T01:00:23Z",
+        "Registered": "2026-12-03T01:00:36Z",
+        "Initialized": "2026-12-03T01:00:41Z",
+        "Consolidatable": "2026-12-03T01:01:38Z"
+      },
+      "deleting": "2026-12-03T01:03:51Z",
+      "gone": "2026-12-03T01:04:18.497006+00:00",
+      "kubernetes_seconds": 238.497006,
+      "ec2_run": "2026-12-03T01:00:23+00:00",
+      "ec2_terminate": "2026-12-03T01:03:57+00:00",
+      "ec2_seconds": 214.0,
+      "billing_delta_s": 24.497,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.005723928144,
+        "auto_mode": 0.0006870038756166667,
+        "ebs": 0.0005808146264840183,
+        "total": 0.006991746646100685
+      }
+    },
+    "duckfleet-prewarm-trial-q58sc": {
+      "nodeclaim": "duckfleet-prewarm-trial-q58sc",
+      "node": "i-0d361b14824887367",
+      "instance_id": "i-0d361b14824887367",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2c",
+      "created": "2026-12-03T01:01:20Z",
+      "conditions": {
+        "Launched": "2026-12-03T01:01:23Z",
+        "Registered": "2026-12-03T01:01:35Z",
+        "Initialized": "2026-12-03T01:01:37Z",
+        "Consolidatable": "2026-12-03T01:02:36Z"
+      },
+      "deleting": "2026-12-03T01:04:17Z",
+      "gone": "2026-12-03T01:04:49.348246+00:00",
+      "kubernetes_seconds": 209.348246,
+      "ec2_run": "2026-12-03T01:01:23+00:00",
+      "ec2_terminate": "2026-12-03T01:04:23+00:00",
+      "ec2_seconds": 180.0,
+      "billing_delta_s": 29.348,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.005024357904,
+        "auto_mode": 0.0006030392530611111,
+        "ebs": 0.000509828300761035,
+        "total": 0.006137225457822147
+      }
+    },
+    "duckfleet-prewarm-trial-slmzp": {
+      "nodeclaim": "duckfleet-prewarm-trial-slmzp",
+      "node": "i-043db4fd8dc9d2d89",
+      "instance_id": "i-043db4fd8dc9d2d89",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2b",
+      "created": "2026-12-03T01:04:53Z",
+      "conditions": {
+        "Launched": "2026-12-03T01:04:56Z",
+        "Registered": "2026-12-03T01:05:10Z",
+        "Initialized": "2026-12-03T01:05:12Z",
+        "Consolidatable": "2026-12-03T01:07:09Z"
+      },
+      "deleting": "2026-12-03T01:07:27Z",
+      "gone": "2026-12-03T01:07:54.111743+00:00",
+      "kubernetes_seconds": 181.111743,
+      "ec2_run": "2026-12-03T01:04:56+00:00",
+      "ec2_terminate": "2026-12-03T01:07:33+00:00",
+      "ec2_seconds": 157.0,
+      "billing_delta_s": 24.112,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.004346681832,
+        "auto_mode": 0.000521702437475,
+        "ebs": 0.0004410636054794521,
+        "total": 0.005309447874954453
+      }
+    },
+    "duckfleet-prewarm-trial-5524h": {
+      "nodeclaim": "duckfleet-prewarm-trial-5524h",
+      "node": "i-02bdd8eb2c8f01cfc",
+      "instance_id": "i-02bdd8eb2c8f01cfc",
+      "instance_type": "m6a.large",
+      "zone": "us-east-2b",
+      "created": "2026-12-03T01:07:57Z",
+      "conditions": {
+        "Launched": "2026-12-03T01:08:01Z",
+        "Registered": "2026-12-03T01:08:13Z",
+        "Initialized": "2026-12-03T01:08:16Z",
+        "Consolidatable": "2026-12-03T01:10:13Z"
+      },
+      "deleting": "2026-12-03T01:10:37Z",
+      "gone": "2026-12-03T01:10:58.585296+00:00",
+      "kubernetes_seconds": 181.585296,
+      "ec2_run": "2026-12-03T01:08:01+00:00",
+      "ec2_terminate": "2026-12-03T01:10:42+00:00",
+      "ec2_seconds": 161.0,
+      "billing_delta_s": 20.585,
+      "billing_deviation": false,
+      "cost_usd": {
+        "ec2": 0.004358047104,
+        "auto_mode": 0.0005230665332,
+        "ebs": 0.0004422168547945206,
+        "total": 0.005323330491994521
+      }
+    }
+  }
+}

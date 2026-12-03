@@ -182,3 +182,10 @@ dispatch schedule. Each isolated start event also includes the observed time
 from dbt dispatch to the gateway's pod request in milliseconds. Adding that
 interval to observed requested-to-ready time yields actual dispatch-to-ready
 latency. Forecasts about build duration or paid host time require a live trial.
+
+## Provider scale-out on EKS
+
+`eks_provider.py`, `eks_watch.py` and `eks_report.py` run the spending cases
+against real EKS Auto Mode provisioning on a temporary trial NodePool and
+reconcile them with CloudTrail and list prices. The registered protocol,
+interrupted results and raw evidence are in [`eks-provider/`](eks-provider/README.md).

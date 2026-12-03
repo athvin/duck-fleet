@@ -1,0 +1,137 @@
+{
+  "case": "C30",
+  "policy": "on-demand",
+  "label": "w2-C30-1-ctl",
+  "params": {
+    "parent_started_t": 36.676,
+    "child_fits_beside_parent": false,
+    "parent_closed_t": 140.167
+  },
+  "window": {
+    "from": "2026-12-03T00:19:14.147585+00:00",
+    "until": "2026-12-03T00:23:59.857102+00:00"
+  },
+  "workload_done": "2026-12-03T00:22:05.575373+00:00",
+  "events": [
+    {
+      "t": 106.686,
+      "at": "2026-12-03T00:21:00.781361+00:00",
+      "action": "on_demand",
+      "invocation": "65d44dec-9a0f-4dd7-8e32-27f952a7de96",
+      "model": "model.child"
+    },
+    {
+      "t": 171.348,
+      "at": "2026-12-03T00:22:05.442704+00:00",
+      "action": "child_finished",
+      "invocation": "65d44dec-9a0f-4dd7-8e32-27f952a7de96",
+      "model": "model.child",
+      "dispatch_t": 140.422,
+      "ready_t": 147.348,
+      "started_t": 147.511,
+      "start_delay_s": 7.089,
+      "finished_t": 171.258
+    },
+    {
+      "t": 171.481,
+      "at": "2026-12-03T00:22:05.575358+00:00",
+      "action": "workload_done"
+    },
+    {
+      "t": 285.673,
+      "at": "2026-12-03T00:23:59.767135+00:00",
+      "action": "scaled_down"
+    }
+  ],
+  "admissions": [],
+  "inventories": [
+    {
+      "read": "precondition",
+      "at": "2026-12-03T00:19:50.771349+00:00",
+      "nodes": {
+        "i-05c740e45f598d45c": {
+          "uid": "e4cc67d3-1306-4a73-ba73-a5c1911bc5f1",
+          "free": {
+            "cpu": 780,
+            "memory": 5199372288,
+            "ephemeral-storage": 74025900314
+          },
+          "pods": 2
+        }
+      },
+      "quota_room": 1,
+      "fits": false,
+      "reason": "no single existing node fits the worker"
+    }
+  ],
+  "sessions": [
+    {
+      "role": "parent",
+      "invocation": "65d44dec-9a0f-4dd7-8e32-27f952a7de96",
+      "model": "model.parent",
+      "open_requested_t": 0.535,
+      "open_returned_t": 36.328,
+      "open_http": 200,
+      "session": "70c0a763-bbda-46fd-89b8-73de94932f96",
+      "pod": "duckfleet-session-bfa91629-309c-4727-814f-98f01bd4dbfb",
+      "uid": "1b7e7042-055a-4b57-bb12-2dacec666682",
+      "node": "i-05c740e45f598d45c",
+      "sql_sent_t": 36.45,
+      "sql_done_t": 36.676,
+      "result": 42,
+      "close_requested_t": 136.686,
+      "closed_t": 140.167,
+      "pod_absent_t": 140.422
+    },
+    {
+      "role": "child",
+      "invocation": "65d44dec-9a0f-4dd7-8e32-27f952a7de96",
+      "model": "model.child",
+      "open_requested_t": 140.423,
+      "open_returned_t": 147.236,
+      "open_http": 200,
+      "session": "3ab81413-b0af-4fd2-9d80-8834d13dc5ba",
+      "pod": "duckfleet-session-887ab8ab-8110-4b2d-9dda-6b0432e2bd2e",
+      "uid": "03a29215-1d90-445b-99d9-a2e23b5b7f20",
+      "node": "i-05c740e45f598d45c",
+      "sql_sent_t": 147.348,
+      "sql_done_t": 147.511,
+      "result": 42,
+      "close_requested_t": 167.516,
+      "closed_t": 171.258,
+      "pod_absent_t": 171.348
+    }
+  ],
+  "warms": [],
+  "peak_outstanding": {
+    "workers": 0,
+    "cpu": 0,
+    "memory": 0,
+    "pods": 0
+  },
+  "limits": {
+    "deployment": {
+      "workers": 2,
+      "cpu": 2,
+      "memory_bytes": 4294967296
+    },
+    "invocation": {
+      "workers": 1,
+      "cpu": 1,
+      "memory_bytes": 2147483648
+    },
+    "lease_s": 90.0,
+    "unclaimed_lifetime_s": 120
+  },
+  "breaches": [],
+  "outcome": "complete",
+  "child_record": {
+    "invocation": "65d44dec-9a0f-4dd7-8e32-27f952a7de96",
+    "model": "model.child",
+    "dispatch_t": 140.422,
+    "ready_t": 147.348,
+    "started_t": 147.511,
+    "start_delay_s": 7.089,
+    "finished_t": 171.258
+  }
+}

@@ -1,0 +1,206 @@
+{
+  "case": "P",
+  "policy": "probe",
+  "label": "P-1",
+  "params": {},
+  "window": {
+    "from": "2026-12-02T06:36:10.325373+00:00",
+    "until": "2026-12-02T06:42:04.529372+00:00"
+  },
+  "workload_done": "2026-12-02T06:39:58.561042+00:00",
+  "events": [
+    {
+      "t": 127.678,
+      "at": "2026-12-02T06:38:18.005329+00:00",
+      "action": "probe",
+      "kind": "matchFields",
+      "pod": "prewarm-probe-matchfields-7lhjf",
+      "uid": "311e4797-d297-4bde-b06a-1638b29c13d8",
+      "created_t": 36.847,
+      "nodeclaims": [],
+      "node": null,
+      "conditions": [
+        {
+          "type": "PodScheduled",
+          "status": "False",
+          "reason": "Unschedulable",
+          "message": "0/6 nodes are available: 1 Insufficient cpu, 5 node(s) didn't satisfy plugin(s) [NodeAffinity]. no new claims to deallocate, preemption: 0/6 nodes are available: 1 No preemption victims found for incoming pod, 5 Preemption is not helpful for scheduling."
+        }
+      ],
+      "deleted_t": 127.678
+    },
+    {
+      "t": 218.381,
+      "at": "2026-12-02T06:39:48.709328+00:00",
+      "action": "probe",
+      "kind": "hostname",
+      "pod": "prewarm-probe-hostname-gszlp",
+      "uid": "f0877d6c-7c03-4cdd-bcfa-609b9329a13b",
+      "created_t": 127.891,
+      "nodeclaims": [],
+      "node": null,
+      "conditions": [
+        {
+          "type": "PodScheduled",
+          "status": "False",
+          "reason": "Unschedulable",
+          "message": "0/6 nodes are available: 1 Insufficient cpu, 1 node(s) didn't match Pod's node affinity/selector, 1 node(s) were unschedulable, 3 node(s) had untolerated taint(s). no new claims to deallocate, preemption: 0/6 nodes are available: 1 No preemption victims found for incoming pod, 5 Preemption is not he"
+        }
+      ],
+      "deleted_t": 218.381
+    },
+    {
+      "t": 220.71,
+      "at": "2026-12-02T06:39:51.037724+00:00",
+      "action": "probe",
+      "kind": "unpinned",
+      "pod": "prewarm-probe-unpinned-2vgfc",
+      "uid": "366b36fa-1bda-4e49-aff7-f5fbc01dbaeb",
+      "created_t": 218.596,
+      "nodeclaim_t": 220.5,
+      "nodeclaims": [
+        "duckfleet-prewarm-trial-9d5th"
+      ],
+      "node": null,
+      "conditions": [
+        {
+          "type": "PodScheduled",
+          "status": "False",
+          "reason": "Unschedulable",
+          "message": "0/6 nodes are available: 1 Insufficient cpu, 1 node(s) didn't match Pod's node affinity/selector, 1 node(s) were unschedulable, 3 node(s) had untolerated taint(s). no new claims to deallocate, preemption: 0/6 nodes are available: 1 No preemption victims found for incoming pod, 5 Preemption is not he"
+        }
+      ],
+      "deleted_t": 220.71
+    },
+    {
+      "t": 228.233,
+      "at": "2026-12-02T06:39:58.561024+00:00",
+      "action": "workload_done"
+    },
+    {
+      "t": 353.897,
+      "at": "2026-12-02T06:42:04.226748+00:00",
+      "action": "scaled_down"
+    }
+  ],
+  "admissions": [],
+  "inventories": [
+    {
+      "read": "probe-baseline",
+      "at": "2026-12-02T06:36:46.324710+00:00",
+      "nodes": {
+        "i-0ab7bfa0c7d894674": {
+          "uid": "38a84ef4-4ac5-4960-b219-aee6af03b408",
+          "free": {
+            "cpu": 780,
+            "memory": 5199372288,
+            "ephemeral-storage": 74025900314
+          },
+          "pods": 2
+        }
+      },
+      "quota_room": 1,
+      "fits": false,
+      "reason": "no single existing node fits the worker"
+    }
+  ],
+  "sessions": [
+    {
+      "role": "parent",
+      "invocation": "49db2ec8-706b-45bb-a362-3be0e3eedc65",
+      "model": "model.parent",
+      "open_requested_t": 0.987,
+      "open_returned_t": 35.113,
+      "open_http": 200,
+      "session": "41bf7408-8694-4ef4-83ec-43558dd8213f",
+      "pod": "duckfleet-session-4f436522-126b-447c-a720-89ff0445e142",
+      "uid": "1b3b6db7-b6c4-4333-acb5-941f43fc8e60",
+      "node": "i-0ab7bfa0c7d894674",
+      "sql_sent_t": 35.249,
+      "sql_done_t": 35.999,
+      "result": 42,
+      "close_requested_t": 220.71,
+      "closed_t": 228.151,
+      "pod_absent_t": 228.215
+    }
+  ],
+  "warms": [],
+  "peak_outstanding": {
+    "workers": 0,
+    "cpu": 0,
+    "memory": 0,
+    "pods": 0
+  },
+  "limits": {
+    "deployment": {
+      "workers": 2,
+      "cpu": 2,
+      "memory_bytes": 4294967296
+    },
+    "invocation": {
+      "workers": 1,
+      "cpu": 1,
+      "memory_bytes": 2147483648
+    },
+    "lease_s": 90.0,
+    "unclaimed_lifetime_s": 120
+  },
+  "breaches": [],
+  "outcome": "complete",
+  "probes": [
+    {
+      "kind": "matchFields",
+      "pod": "prewarm-probe-matchfields-7lhjf",
+      "uid": "311e4797-d297-4bde-b06a-1638b29c13d8",
+      "created_t": 36.847,
+      "nodeclaims": [],
+      "node": null,
+      "conditions": [
+        {
+          "type": "PodScheduled",
+          "status": "False",
+          "reason": "Unschedulable",
+          "message": "0/6 nodes are available: 1 Insufficient cpu, 5 node(s) didn't satisfy plugin(s) [NodeAffinity]. no new claims to deallocate, preemption: 0/6 nodes are available: 1 No preemption victims found for incoming pod, 5 Preemption is not helpful for scheduling."
+        }
+      ],
+      "deleted_t": 127.678
+    },
+    {
+      "kind": "hostname",
+      "pod": "prewarm-probe-hostname-gszlp",
+      "uid": "f0877d6c-7c03-4cdd-bcfa-609b9329a13b",
+      "created_t": 127.891,
+      "nodeclaims": [],
+      "node": null,
+      "conditions": [
+        {
+          "type": "PodScheduled",
+          "status": "False",
+          "reason": "Unschedulable",
+          "message": "0/6 nodes are available: 1 Insufficient cpu, 1 node(s) didn't match Pod's node affinity/selector, 1 node(s) were unschedulable, 3 node(s) had untolerated taint(s). no new claims to deallocate, preemption: 0/6 nodes are available: 1 No preemption victims found for incoming pod, 5 Preemption is not he"
+        }
+      ],
+      "deleted_t": 218.381
+    },
+    {
+      "kind": "unpinned",
+      "pod": "prewarm-probe-unpinned-2vgfc",
+      "uid": "366b36fa-1bda-4e49-aff7-f5fbc01dbaeb",
+      "created_t": 218.596,
+      "nodeclaim_t": 220.5,
+      "nodeclaims": [
+        "duckfleet-prewarm-trial-9d5th"
+      ],
+      "node": null,
+      "conditions": [
+        {
+          "type": "PodScheduled",
+          "status": "False",
+          "reason": "Unschedulable",
+          "message": "0/6 nodes are available: 1 Insufficient cpu, 1 node(s) didn't match Pod's node affinity/selector, 1 node(s) were unschedulable, 3 node(s) had untolerated taint(s). no new claims to deallocate, preemption: 0/6 nodes are available: 1 No preemption victims found for incoming pod, 5 Preemption is not he"
+        }
+      ],
+      "deleted_t": 220.71
+    }
+  ]
+}

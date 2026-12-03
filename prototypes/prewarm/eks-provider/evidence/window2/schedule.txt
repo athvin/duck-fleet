@@ -1,0 +1,16 @@
+w2-B-1-ctl=B:on-demand
+w2-B-1-bounded=B:bounded
+w2-B-2-bounded=B:bounded
+w2-B-2-ctl=B:on-demand
+w2-C30-1-ctl=C30:on-demand
+w2-C30-1-spare=C30:spare-capacity
+w2-C30-1-bounded=C30:bounded
+w2-C30-2-bounded=C30:bounded
+w2-C30-2-spare=C30:spare-capacity
+w2-C30-2-ctl=C30:on-demand
+w2-C75-1-bounded=C75:bounded
+w2-C75-1-ctl=C75:on-demand
+w2-C75-2-ctl=C75:on-demand
+w2-C75-2-bounded=C75:bounded
+w2-A5w-1-ctl=A5w:on-demand
+w2-A5w-1-spare=A5w:spare-capacity

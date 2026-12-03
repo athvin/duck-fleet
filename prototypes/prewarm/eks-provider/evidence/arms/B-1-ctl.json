@@ -1,0 +1,111 @@
+{
+  "case": "B",
+  "policy": "on-demand",
+  "label": "B-1-ctl",
+  "params": {
+    "dispatcher": "7454970e-6c35-4ddb-ab5e-1d0ce65644f7"
+  },
+  "window": {
+    "from": "2026-12-02T06:42:04.886082+00:00",
+    "until": "2026-12-02T06:45:29.582379+00:00"
+  },
+  "workload_done": "2026-12-02T06:43:52.087458+00:00",
+  "events": [
+    {
+      "t": 0.83,
+      "at": "2026-12-02T06:42:05.716072+00:00",
+      "action": "on_demand",
+      "invocations": [
+        "7454970e-6c35-4ddb-ab5e-1d0ce65644f7",
+        "90871c47-bdf6-448f-af9a-a1cf9c9d5954",
+        "e9de98bc-152d-4183-b041-842329901970"
+      ]
+    },
+    {
+      "t": 101.053,
+      "at": "2026-12-02T06:43:45.940506+00:00",
+      "action": "arm_failed",
+      "error": "ValueError('on-demand child did not open')"
+    },
+    {
+      "t": 107.2,
+      "at": "2026-12-02T06:43:52.087443+00:00",
+      "action": "workload_done"
+    },
+    {
+      "t": 114.738,
+      "at": "2026-12-02T06:43:59.625058+00:00",
+      "action": "child_finished",
+      "invocation": "7454970e-6c35-4ddb-ab5e-1d0ce65644f7",
+      "model": "model.b",
+      "dispatch_t": 60.009,
+      "quota_room_at_dispatch": 2,
+      "ready_t": 93.643,
+      "started_t": 94.728,
+      "start_delay_s": 34.719,
+      "finished_t": 107.119
+    },
+    {
+      "t": 204.403,
+      "at": "2026-12-02T06:45:29.292192+00:00",
+      "action": "scaled_down"
+    }
+  ],
+  "admissions": [],
+  "inventories": [],
+  "sessions": [
+    {
+      "role": "child",
+      "invocation": "7454970e-6c35-4ddb-ab5e-1d0ce65644f7",
+      "model": "model.a",
+      "open_requested_t": 60.625,
+      "open_returned_t": 101.053,
+      "open_http": 503,
+      "failure": {
+        "failure_kind": "not_placeable",
+        "error": "the session pod stopped before it was ready (Failed); no statement ran: {}"
+      }
+    },
+    {
+      "role": "child",
+      "invocation": "7454970e-6c35-4ddb-ab5e-1d0ce65644f7",
+      "model": "model.b",
+      "open_requested_t": 60.646,
+      "open_returned_t": 93.396,
+      "open_http": 200,
+      "session": "57e64889-ec1e-4cd4-82d1-73534e27e21a",
+      "pod": "duckfleet-session-e6661ade-3201-4237-8916-0a813e1b72c7",
+      "uid": "25994756-32a0-415a-a1ea-d51692c10c1f",
+      "node": "i-002ea8cad8cd07d6a",
+      "sql_sent_t": 93.643,
+      "sql_done_t": 94.728,
+      "result": 42,
+      "close_requested_t": 101.053,
+      "closed_t": 107.119,
+      "pod_absent_t": 107.187
+    }
+  ],
+  "warms": [],
+  "peak_outstanding": {
+    "workers": 0,
+    "cpu": 0,
+    "memory": 0,
+    "pods": 0
+  },
+  "limits": {
+    "deployment": {
+      "workers": 2,
+      "cpu": 2,
+      "memory_bytes": 4294967296
+    },
+    "invocation": {
+      "workers": 1,
+      "cpu": 1,
+      "memory_bytes": 2147483648
+    },
+    "lease_s": 90.0,
+    "unclaimed_lifetime_s": 120
+  },
+  "breaches": [],
+  "outcome": "failed"
+}

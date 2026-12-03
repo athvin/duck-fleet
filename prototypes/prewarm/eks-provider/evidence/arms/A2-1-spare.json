@@ -1,0 +1,171 @@
+{
+  "case": "A2",
+  "policy": "spare-capacity",
+  "label": "A2-1-spare",
+  "params": {},
+  "window": {
+    "from": "2026-12-02T06:03:30.543060+00:00",
+    "until": "2026-12-02T06:07:36.186847+00:00"
+  },
+  "workload_done": "2026-12-02T06:06:01.232168+00:00",
+  "events": [
+    {
+      "t": 46.204,
+      "at": "2026-12-02T06:04:16.747599+00:00",
+      "action": "primer_closed",
+      "node": "i-06a7f0ca5fc7f2219"
+    },
+    {
+      "t": 52.604,
+      "at": "2026-12-02T06:04:23.147171+00:00",
+      "action": "prepared",
+      "reservation": "521ae1be-1779-422f-9440-708071d05734",
+      "policy": "spare-capacity"
+    },
+    {
+      "t": 150.533,
+      "at": "2026-12-02T06:06:01.076965+00:00",
+      "action": "child_finished",
+      "invocation": "36abcf7e-ba4e-484c-98b2-1ac95c88b44c",
+      "model": "model.child",
+      "dispatch_t": 121.205,
+      "claim": "ready",
+      "ready_t": 121.219,
+      "started_t": 122.696,
+      "start_delay_s": 1.491,
+      "finished_t": 148.242
+    },
+    {
+      "t": 150.689,
+      "at": "2026-12-02T06:06:01.232156+00:00",
+      "action": "workload_done"
+    },
+    {
+      "t": 245.244,
+      "at": "2026-12-02T06:07:35.787409+00:00",
+      "action": "scaled_down"
+    }
+  ],
+  "admissions": [
+    {
+      "t": 52.034,
+      "reservation": "521ae1be-1779-422f-9440-708071d05734",
+      "invocation": "36abcf7e-ba4e-484c-98b2-1ac95c88b44c",
+      "model": "model.child",
+      "outcome": "reserved"
+    }
+  ],
+  "inventories": [
+    {
+      "read": "first",
+      "at": "2026-12-02T06:04:21.749018+00:00",
+      "nodes": {
+        "i-06a7f0ca5fc7f2219": {
+          "uid": "f5408c75-e947-4552-b5a3-3394f6753469",
+          "free": {
+            "cpu": 1780,
+            "memory": 7346855936,
+            "ephemeral-storage": 76173383962
+          },
+          "pods": 1
+        }
+      },
+      "quota_room": 2,
+      "fits": true,
+      "node": "i-06a7f0ca5fc7f2219",
+      "uid": "f5408c75-e947-4552-b5a3-3394f6753469"
+    },
+    {
+      "read": "second",
+      "at": "2026-12-02T06:04:22.577001+00:00",
+      "nodes": {
+        "i-06a7f0ca5fc7f2219": {
+          "uid": "f5408c75-e947-4552-b5a3-3394f6753469",
+          "free": {
+            "cpu": 1780,
+            "memory": 7346855936,
+            "ephemeral-storage": 76173383962
+          },
+          "pods": 1
+        }
+      },
+      "quota_room": 2,
+      "fits": true,
+      "node": "i-06a7f0ca5fc7f2219",
+      "uid": "f5408c75-e947-4552-b5a3-3394f6753469"
+    }
+  ],
+  "sessions": [
+    {
+      "role": "primer",
+      "invocation": "ce96954e-461a-453a-9812-9151de510fa7",
+      "model": "model.primer",
+      "open_requested_t": 0.775,
+      "open_returned_t": 38.239,
+      "open_http": 200,
+      "session": "8fab0845-80b7-402e-bebf-646bc0312e4b",
+      "pod": "duckfleet-session-d41b1c1c-c959-4054-8cf9-fadd1517e366",
+      "uid": "26a91081-161f-4df8-a287-f37a4c9f4151",
+      "node": "i-06a7f0ca5fc7f2219",
+      "sql_sent_t": 38.491,
+      "sql_done_t": 39.343,
+      "result": 42,
+      "close_requested_t": 39.343,
+      "closed_t": 46.143,
+      "pod_absent_t": 46.204
+    },
+    {
+      "role": "claimed-warm",
+      "invocation": "36abcf7e-ba4e-484c-98b2-1ac95c88b44c",
+      "model": "model.child",
+      "open_requested_t": 52.604,
+      "open_returned_t": 63.398,
+      "open_http": 200,
+      "session": "a3d95d74-0926-4625-a034-2a349f335970",
+      "pod": "duckfleet-session-cd023d57-c594-45fa-85e3-3d28ca0d0e28",
+      "uid": "dd44caac-43b9-4d54-9035-b19744d3cb4c",
+      "node": "i-06a7f0ca5fc7f2219",
+      "sql_sent_t": 121.219,
+      "sql_done_t": 122.696,
+      "result": 42,
+      "close_requested_t": 142.697,
+      "closed_t": 148.242,
+      "pod_absent_t": 150.059
+    }
+  ],
+  "warms": [
+    {
+      "reservation": "521ae1be-1779-422f-9440-708071d05734",
+      "policy": "spare-capacity",
+      "invocation": "36abcf7e-ba4e-484c-98b2-1ac95c88b44c",
+      "model": "model.child",
+      "verified_node": "i-06a7f0ca5fc7f2219",
+      "admitted_t": 52.604,
+      "ready_t": 63.398,
+      "claimed_t": 121.219,
+      "removed_t": 150.533
+    }
+  ],
+  "peak_outstanding": {
+    "workers": 1,
+    "cpu": 1,
+    "memory": 2147483648,
+    "pods": 1
+  },
+  "limits": {
+    "deployment": {
+      "workers": 2,
+      "cpu": 2,
+      "memory_bytes": 4294967296
+    },
+    "invocation": {
+      "workers": 1,
+      "cpu": 1,
+      "memory_bytes": 2147483648
+    },
+    "lease_s": 90.0,
+    "unclaimed_lifetime_s": 120
+  },
+  "breaches": [],
+  "outcome": "complete"
+}

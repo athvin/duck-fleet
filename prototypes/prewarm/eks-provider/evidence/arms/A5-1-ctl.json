@@ -1,0 +1,105 @@
+{
+  "case": "A5",
+  "policy": "on-demand",
+  "label": "A5-1-ctl",
+  "params": {},
+  "window": {
+    "from": "2026-12-02T05:56:42.916355+00:00",
+    "until": "2026-12-02T05:59:55.253301+00:00"
+  },
+  "workload_done": "2026-12-02T05:58:18.434552+00:00",
+  "events": [
+    {
+      "t": 3.005,
+      "at": "2026-12-02T05:56:45.920623+00:00",
+      "action": "on_demand",
+      "invocation": "b564f638-b0f5-4a5f-9420-e025c382d7f7",
+      "model": "model.child"
+    },
+    {
+      "t": 95.506,
+      "at": "2026-12-02T05:58:18.420819+00:00",
+      "action": "child_finished",
+      "invocation": "b564f638-b0f5-4a5f-9420-e025c382d7f7",
+      "model": "model.child",
+      "dispatch_t": 56.894,
+      "ready_t": 67.603,
+      "started_t": 68.239,
+      "start_delay_s": 11.345,
+      "finished_t": 95.431
+    },
+    {
+      "t": 95.52,
+      "at": "2026-12-02T05:58:18.434542+00:00",
+      "action": "workload_done"
+    },
+    {
+      "t": 191.972,
+      "at": "2026-12-02T05:59:54.886860+00:00",
+      "action": "scaled_down"
+    }
+  ],
+  "admissions": [],
+  "inventories": [],
+  "sessions": [
+    {
+      "role": "runnable",
+      "invocation": "06bd5af5-19a0-4a3d-8b5c-93b3081bffdc",
+      "model": "model.parent",
+      "open_requested_t": 0.901,
+      "open_returned_t": 38.388,
+      "open_http": 200,
+      "session": "7faec222-d022-4038-8ce0-eed272303338",
+      "pod": "duckfleet-session-83b13848-73d6-498c-a3f5-85291b5a4abe",
+      "uid": "d2413c80-29f3-4d70-9986-f584972163d8",
+      "node": "i-04b68d5fb0a18401b",
+      "sql_sent_t": 38.506,
+      "sql_done_t": 40.381,
+      "result": 42,
+      "close_requested_t": 50.382,
+      "closed_t": 56.829,
+      "pod_absent_t": 56.893
+    },
+    {
+      "role": "child",
+      "invocation": "b564f638-b0f5-4a5f-9420-e025c382d7f7",
+      "model": "model.child",
+      "open_requested_t": 56.894,
+      "open_returned_t": 67.481,
+      "open_http": 200,
+      "session": "b0c08f0f-234e-4c85-8f84-71c8e4eb175e",
+      "pod": "duckfleet-session-4dab69c8-949e-4a6f-9053-dd1bd30121b6",
+      "uid": "563e4c02-4c04-4b52-896d-62f62d0cce34",
+      "node": "i-04b68d5fb0a18401b",
+      "sql_sent_t": 67.603,
+      "sql_done_t": 68.239,
+      "result": 42,
+      "close_requested_t": 88.245,
+      "closed_t": 95.431,
+      "pod_absent_t": 95.506
+    }
+  ],
+  "warms": [],
+  "peak_outstanding": {
+    "workers": 0,
+    "cpu": 0,
+    "memory": 0,
+    "pods": 0
+  },
+  "limits": {
+    "deployment": {
+      "workers": 2,
+      "cpu": 2,
+      "memory_bytes": 4294967296
+    },
+    "invocation": {
+      "workers": 1,
+      "cpu": 1,
+      "memory_bytes": 2147483648
+    },
+    "lease_s": 90.0,
+    "unclaimed_lifetime_s": 120
+  },
+  "breaches": [],
+  "outcome": "complete"
+}
