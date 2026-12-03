@@ -88,6 +88,8 @@ def place(args):
         kubectl(args.context, "patch", "deployment", f"worker-pool-{pool}-0", "--type=json",
                 "-p", json.dumps(patch))
         print(f"placed {pool} on the {host} host", flush=True)
+        # A Recreate restarts a floor worker; never start two writers together (#371).
+        time.sleep(45)
 
 
 def caller(url, token, pool, sql, origin):

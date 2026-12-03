@@ -140,3 +140,62 @@ watch gaps longer than 5 minutes.
 time on the dedicated host. On the shared host, a reduction in allocated
 pod-minutes supports only a capacity claim. Any overnight figure is a labelled
 linear model of the measured per-minute host cost, not an observation.
+
+## EKS paid-host result: blocked by a stale namespace boundary
+
+The run stopped at the first sleep pool's first wake. In `duckfleet-dev` the
+gateway is not allowed to read or scale worker Deployments, so a pool at zero
+cannot wake there. No host comparison was possible.
+
+The protocol above was registered and the four pools were placed as declared on
+3 December. The window opened at 01:16:31 UTC with both floor workers ready, both
+sleep pools at zero and no node on the dedicated NodePool except `dfloor`'s.
+
+| Pool | Burst after 30 min idle | Outcome |
+| --- | --- | --- |
+| `dfloor` (dedicated floor) | 01:46:31 | 2/2 verified, first results 0.703 and 0.657 s |
+| `dsleep` (dedicated sleep) | 01:48:01 | 0/2: HTTP 503 after 0.366 and 0.362 s; no pod, no NodeClaim |
+| `sfloor`, `ssleep` | not reached | run stopped at 01:49:07 |
+
+The gateway logged the refusal at once for both callers:
+
+```
+WARN duckfleet_server::gateway: failed to wake a sleeping pool pool="dsleep" error=reading a worker deployment failed
+```
+
+`kubectl auth can-i get deployments/worker-pool-dsleep-0 --as system:serviceaccount:duckfleet-dev:duckfleet-gateway`
+answered `no`. The live `duckfleet-isolated-pods` Role in `duckfleet-dev`
+dates from 2026-11-19 and grants only `pods`. The boundary in this repository
+(`infra/kubernetes/boundary/10-isolated-compute.yaml`, since `184ad5a` on
+23 November) also grants `pods/log` get, `deployments` get/list/patch and
+`deployments/scale` patch. The `duckfleet-demo` Role, created 2026-11-27, has
+all four rules. The development namespace's boundary was not re-applied after
+autoscaling landed. The same gap explains why the gateway could not keep a
+failed session pod's log (403) in the prewarming trial.
+
+A refused wake created no capacity, so the sleep pool cost nothing while it
+could not serve. That is a failure of the trial's precondition, not a result
+about sleep.
+
+### Host time observed
+
+| Host | Interval (Kubernetes) | Cost |
+| --- | --- | ---: |
+| `dfloor`'s dedicated m6a.large | 01:12:47–01:52:25 | $0.070 |
+| Rollout spill-over m6a.large, no pod placed | 01:12:11–01:14:27 | $0.004 |
+| Shared m6a.xlarge, from the end of the prewarming arms | 01:10:59–01:52:30 | $0.140 |
+| **Total** | | **$0.21** |
+
+Prices are the AWS list price effective 2026-11-01 (on-demand EC2, the Auto
+Mode fee and gp3 for the 80 GiB node volume). The rollout launched one extra
+node because the migration Job and two new floor workers briefly exceeded the
+shared host's room. It emptied within about two minutes.
+
+### To finish
+
+An operator re-applies the `duckfleet-dev` boundary Role from
+`infra/kubernetes/boundary/10-isolated-compute.yaml`, for example with
+`scripts/aws/apply-boundary.sh`, and the registered schedule is rerun
+unchanged. `eks_hosts.py place`, `run` and `report` reproduce it. Bursts must
+stay offset, because two workers starting together can fail (#372, cause in
+#371).

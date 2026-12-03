@@ -1,0 +1,56 @@
+[
+  {
+    "pool": "dfloor",
+    "burst": 0,
+    "started": "2026-12-03T01:46:31.763141+00:00",
+    "callers": [
+      {
+        "pool": "dfloor",
+        "sql": "SELECT 21 * 2 AS answer",
+        "open_requested": "2026-12-03T01:46:31.766429+00:00",
+        "session": "000edcab-4ad0-446c-97a6-45c6fba65fcd",
+        "worker": "pool-dfloor-0",
+        "open_ms": 436.895,
+        "first_result_ms": 703.447,
+        "verified": true
+      },
+      {
+        "pool": "dfloor",
+        "sql": "SELECT 6 * 7 AS answer",
+        "open_requested": "2026-12-03T01:46:31.766685+00:00",
+        "session": "2e5a95bb-a458-42bc-8fea-f79059a70f87",
+        "worker": "pool-dfloor-0",
+        "open_ms": 420.023,
+        "first_result_ms": 657.075,
+        "verified": true
+      }
+    ],
+    "one_worker": true,
+    "distinct_sessions": true
+  },
+  {
+    "pool": "dsleep",
+    "burst": 0,
+    "started": "2026-12-03T01:48:01.707715+00:00",
+    "callers": [
+      {
+        "pool": "dsleep",
+        "sql": "SELECT 21 * 2 AS answer",
+        "open_requested": "2026-12-03T01:48:01.708662+00:00",
+        "verified": false,
+        "error": "RuntimeError('POST /v1/sessions returned HTTP 503')",
+        "failed_ms": 366.129
+      },
+      {
+        "pool": "dsleep",
+        "sql": "SELECT 6 * 7 AS answer",
+        "open_requested": "2026-12-03T01:48:01.712606+00:00",
+        "verified": false,
+        "error": "RuntimeError('POST /v1/sessions returned HTTP 503')",
+        "failed_ms": 362.035
+      }
+    ],
+    "one_worker": false,
+    "distinct_sessions": false
+  }
+]
