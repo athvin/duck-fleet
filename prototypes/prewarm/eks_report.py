@@ -10,6 +10,7 @@ observation file per arm and a JSON summary.
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -92,7 +93,8 @@ def instance_id(provider_id):
     return provider_id.rsplit("/", 1)[-1] if provider_id else None
 
 
-def collect_trail(run_dir, profile="er-platform", region="us-east-2"):
+def collect_trail(run_dir, profile=None, region="us-east-2"):
+    profile = profile or os.environ.get("AWS_PROFILE", "er-platform")
     claims, _, _, _ = load_watch(run_dir / "watch.jsonl")
     out = {}
     for claim in claims.values():

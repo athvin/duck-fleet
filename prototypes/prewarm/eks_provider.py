@@ -250,10 +250,22 @@ class Session:
         return self
 
     def _open(self):
-        try:
-            status, payload = open_child(self.client, self.invocation, self.model)
-        except Exception as error:  # noqa: BLE001 - recorded as a failed open
-            status, payload = None, {"error": repr(error)[:300]}
+        # dbt retries an HTTP 503 open, so ordinary demand does too (#371 makes
+        # a simultaneous start fail). A warm preparation is withdrawn instead.
+        retries = 0 if self.role == "warm" else 2
+        while True:
+            try:
+                status, payload = open_child(self.client, self.invocation, self.model)
+            except Exception as error:  # noqa: BLE001 - recorded as a failed open
+                status, payload = None, {"error": repr(error)[:300]}
+            if status == 503 and retries > 0:
+                retries -= 1
+                self.record.setdefault("retried", []).append(
+                    {"t": self.arm.t(), "failure_kind": payload.get("failure_kind"),
+                     "error": (payload.get("error") or "")[:200]}
+                )
+                continue
+            break
         self.record.update(open_returned_t=self.arm.t(), open_http=status)
         if status in (200, 201):
             self.sid = payload["session_id"]
@@ -919,7 +931,39 @@ def case_c(arm, lead):
     arm.child_record = arm.child(warm, inv, "model.child")
 
 
+def case_pair(arm, pairs=8):
+    """Diagnostic: two isolated sessions requested together on a fresh node."""
+    arm.pairs = []
+    for index in range(pairs):
+        inv = str(uuid4())
+        sessions = [arm.session("pair", inv, m) for m in ("model.a", "model.b")]
+        for s in sessions:
+            s.start_open()
+        opened = [s.opened() for s in sessions]
+        record = {
+            "pair": index,
+            "opened": opened,
+            "nodes": sorted({s.record.get("node") or "" for s in sessions}),
+            "pods": [s.record.get("pod") for s in sessions],
+            "failures": [s.record.get("failure") for s in sessions],
+        }
+        for s in sessions:
+            if s.sid:
+                s.run_model()
+                s.close()
+        # Cordon the used node so the next pair starts on a fresh one; an empty
+        # cordoned node is still consolidated.
+        for node in record["nodes"]:
+            if node:
+                arm.trial.api.patch_node(node, {"spec": {"unschedulable": True}})
+        arm.pairs.append(record)
+        arm.log("pair", **record)
+        if not all(opened):
+            break
+
+
 CASES = {
+    "PAIR": case_pair,
     "A2": lambda arm: case_a2(arm, True),
     "A2u": lambda arm: case_a2(arm, False),
     "A4": case_a4,
@@ -962,7 +1006,7 @@ def run_arm(trial, case, policy, label):
             arm.pool.shutdown(wait=False)
     result = arm.result()
     result["outcome"] = arm.outcome
-    for name in ("probes", "children", "child_record"):
+    for name in ("probes", "children", "child_record", "pairs"):
         if hasattr(arm, name):
             result[name] = getattr(arm, name)
     path = trial.run_dir / f"{label}.json"

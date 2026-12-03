@@ -7,6 +7,7 @@ Kubernetes API, with one JSON line per watch event.
 import argparse
 import json
 import os
+import subprocess
 import threading
 import time
 from datetime import datetime, timezone
@@ -14,8 +15,73 @@ from datetime import datetime, timezone
 from kubernetes import client, config, watch
 from kubernetes.client.exceptions import ApiException
 
-POOL = "duckfleet-prewarm-trial"
+POOL = os.environ.get("TRIAL_POOL", "duckfleet-prewarm-trial")
 LOCK = threading.Lock()
+
+
+class Logs:
+    """Stream every trial pod's container log to a file from the moment it starts.
+
+    The gateway deletes a failed session pod within about a second and cannot
+    always keep its log, so the follow starts as soon as the container runs and
+    a one-shot read, with --previous, is taken when the container terminates.
+    """
+
+    def __init__(self, directory, context, namespace):
+        self.directory, self.context, self.namespace = directory, context, namespace
+        self.following, self.captured, self.alive = {}, set(), set()
+        self.lock = threading.Lock()
+        os.makedirs(directory, exist_ok=True)
+        threading.Thread(target=self.retry, daemon=True).start()
+
+    def follow(self, name):
+        # A fresh node's kubelet serving certificate can be unready for several
+        # seconds, which fails the follow with a TLS error. Retry until the pod goes.
+        out = open(os.path.join(self.directory, name + ".log"), "ab")
+        self.following[name] = subprocess.Popen(
+            self.kubectl("logs", "-f", "--timestamps", name), stdout=out, stderr=subprocess.STDOUT
+        )
+
+    def retry(self):
+        while True:
+            time.sleep(1)
+            with self.lock:
+                for name in list(self.alive):
+                    proc = self.following.get(name)
+                    if proc is not None and proc.poll() is not None and name not in self.captured:
+                        self.follow(name)
+
+    def kubectl(self, *args):
+        return ["kubectl", "--context", self.context, "--namespace", self.namespace, *args]
+
+    def observe(self, obj, event="MODIFIED"):
+        with self.lock:
+            self._observe(obj, event)
+
+    def _observe(self, obj, event):
+        meta, status = obj["metadata"], obj.get("status") or {}
+        labels = meta.get("labels") or {}
+        if not (labels.get("duckfleet-compute") or labels.get("prewarm-trial/role")
+                or labels.get("app") == "duckfleet-worker"):
+            return
+        name = meta["name"]
+        if event == "DELETED":
+            self.alive.discard(name)
+            return
+        states = [c.get("state") or {} for c in status.get("containerStatuses") or []]
+        if any("running" in st or "terminated" in st for st in states):
+            self.alive.add(name)
+            if name not in self.following:
+                self.follow(name)
+        if name not in self.captured and any("terminated" in st for st in states):
+            self.captured.add(name)
+            for suffix, extra in ((".final.log", []), (".previous.log", ["--previous"])):
+                with open(os.path.join(self.directory, name + suffix), "ab") as out:
+                    subprocess.run(self.kubectl("logs", "--timestamps", *extra, name),
+                                   stdout=out, stderr=subprocess.STDOUT, timeout=20, check=False)
+
+
+LOGS = None
 
 
 def stamp():
@@ -132,6 +198,13 @@ def stream(out, kind, lister, keep=lambda obj: True):
                 resource_version = obj["metadata"].get("resourceVersion")
                 if not keep(obj):
                     continue
+                if kind == "Pod" and LOGS is not None:
+                    try:
+                        LOGS.observe(obj, event["type"])
+                    except Exception as error:  # noqa: BLE001 - never stop the watch for a log
+                        with LOCK:
+                            out.write(json.dumps({"received": stamp(), "kind": "Logs",
+                                                  "error": repr(error)[:300]}) + "\n")
                 line = json.dumps(
                     {
                         "received": stamp(),
@@ -174,7 +247,11 @@ def main():
     parser.add_argument("output")
     parser.add_argument("--context", default="er-dev-ro")
     parser.add_argument("--namespace", default="duckfleet-dev")
+    parser.add_argument("--logs-dir", help="stream trial pod logs into this directory")
     args = parser.parse_args()
+    global LOGS
+    if args.logs_dir:
+        LOGS = Logs(args.logs_dir, args.context, args.namespace)
     config.load_kube_config(context=args.context)
     core = client.CoreV1Api()
     custom = client.CustomObjectsApi()

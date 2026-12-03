@@ -186,3 +186,10 @@ the following before any of its arms runs.
   spare capacity and bounded, 2 sets. C75: control and bounded, 2 pairs. A5w,
   the launching-node follow-up to A5: control and spare capacity, 1 pair. All
   limits and decision rules above are unchanged.
+
+Added before the second window's first registered arm: the first diagnostic
+pair reproduced the worker failure on the optimized image and its log named
+the cause, a serialization failure on the DuckLake data-inlining option when
+two writers start together (#371). The diagnostic stops there. Ordinary
+on-demand opens now retry an HTTP 503 up to twice, as dbt does, and record each
+retry. Warm preparations are not retried.
