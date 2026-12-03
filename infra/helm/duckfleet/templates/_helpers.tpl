@@ -357,6 +357,9 @@ spec:
         # the mode to history from this rather than from the request, so a caller
         # cannot relabel where their statement ran.
         - {name: DUCKFLEET_ISOLATED, value: "true"}
+      # A worker that fails before readiness leaves the tail of its log in its own
+      # status, where the gateway reads it without a pods/log grant (#372).
+      terminationMessagePolicy: FallbackToLogsOnError
       {{- include "duckfleet.health" . | nindent 6 }}
       volumeMounts:
         - {name: tmp, mountPath: /tmp}
