@@ -100,9 +100,10 @@ jobs:
           # The 110-model scale build, the longest single stage, on its own stack.
           - shard: scale
             targets: test-scale
-          # Native CLI smoke, PTY shell, catalog, history, worker file access, pgwire clients.
+          # Native CLI smoke, PTY shell, catalog, history, worker file access, pgwire
+          # clients, then writer workers starting together (last: it restarts the worker).
           - shard: cli
-            targets: test-cli test-shell test-catalog test-history test-local-io test-pgwire-clients
+            targets: test-cli test-shell test-catalog test-history test-local-io test-pgwire-clients test-startup-race
             up: true
           # Imports, exports, DuckLake snapshots, compute advice.
           - shard: data
