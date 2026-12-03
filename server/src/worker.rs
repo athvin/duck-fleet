@@ -229,6 +229,128 @@ fn catalog_attach_pending(message: &str) -> bool {
             && message.contains("key (typname, typnamespace)=(ducklake_metadata,")
 }
 
+const DISABLE_INLINING: &str = "CALL ducklake_set_option('lake', 'data_inlining_row_limit', 0)";
+const INLINING_WRITE_ATTEMPTS: u32 = 8;
+
+/// The lake-wide `data_inlining_row_limit` as the catalog records it now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RecordedInlining {
+    /// No row: no writer has configured this lake yet.
+    Unset,
+    /// Every row is 0. "Every", not "the": `ducklake_metadata` has no key, so two
+    /// first writers that both find no row each insert one.
+    Disabled,
+    /// Anything else, such as a limit an operator set through a writer session.
+    Other,
+}
+
+fn recorded_inlining(conn: &Connection) -> Result<RecordedInlining> {
+    let mut statement = conn.prepare(
+        "SELECT value FROM ducklake_options('lake') \
+         WHERE option_name = 'data_inlining_row_limit' AND scope = 'GLOBAL'",
+    )?;
+    let values = statement
+        .query_map([], |row| row.get::<_, Option<String>>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(if values.is_empty() {
+        RecordedInlining::Unset
+    } else if values.iter().all(|value| value.as_deref() == Some("0")) {
+        RecordedInlining::Disabled
+    } else {
+        RecordedInlining::Other
+    })
+}
+
+/// PostgreSQL's serialization failure (SQLSTATE 40001) on the option row, as
+/// DuckLake relays it. `ducklake_set_option` runs `UPDATE ducklake_metadata` in a
+/// REPEATABLE READ transaction even when the value is unchanged, so two writers
+/// that start together collide on the same row and PostgreSQL aborts the later one
+/// (#371). Only that collision is retried; every other failure stays fatal.
+fn inlining_write_conflict(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    message.contains("failed to insert config option in ducklake")
+        && message.contains("could not serialize access due to concurrent update")
+}
+
+/// Makes this writer's inlining limit 0 without the write racing its peers.
+///
+/// The limit a connection writes with is fixed at ATTACH: the catalog's value if
+/// it has one, otherwise the ATTACH option, which managed writers set to 0. A
+/// later change by another worker reaches the catalog but not this connection, so
+/// what `recorded` reads now is not necessarily what this connection does. Hence:
+///
+/// - Already 0 (every start after a lake's first): nothing is written, so a
+///   concurrent start has no row to collide on.
+/// - Unset: this connection is at 0 from the ATTACH option already, and the write
+///   only records it for the lake. A peer's 0 that wins the race is enough.
+/// - Another value: this connection loaded that value, and only its own write
+///   replaces it, so a peer's 0 is not enough and the write is retried until it
+///   succeeds.
+///
+/// The read does leave one gap: a catalog holding another value at ATTACH, reset
+/// to 0 by a peer before the read, is skipped while this connection keeps the old
+/// value. DuckFleet never writes anything but 0, so that takes an operator's
+/// override racing two worker starts.
+fn disable_data_inlining(
+    mut recorded: impl FnMut() -> Result<RecordedInlining>,
+    mut write: impl FnMut() -> Result<()>,
+    mut pause: impl FnMut(u32),
+) -> Result<()> {
+    let found = recorded()?;
+    if found == RecordedInlining::Disabled {
+        return Ok(());
+    }
+    let mut attempt = 1;
+    loop {
+        let error = match write() {
+            Ok(()) => {
+                if attempt > 1 {
+                    tracing::info!(attempts = attempt, "disabled data inlining");
+                }
+                return Ok(());
+            }
+            Err(error) => error,
+        };
+        let cause = format!("{error:#}");
+        if !inlining_write_conflict(&cause) {
+            return Err(error);
+        }
+        if attempt == INLINING_WRITE_ATTEMPTS {
+            return Err(error.context(format!(
+                "other workers kept updating the data inlining option; gave up after \
+                 {INLINING_WRITE_ATTEMPTS} attempts"
+            )));
+        }
+        if found == RecordedInlining::Unset && recorded()? == RecordedInlining::Disabled {
+            tracing::info!(
+                attempts = attempt,
+                "another worker disabled data inlining first"
+            );
+            return Ok(());
+        }
+        tracing::warn!(
+            attempt,
+            cause,
+            "another worker updated the data inlining option at the same moment; retrying"
+        );
+        pause(attempt);
+        attempt += 1;
+    }
+}
+
+/// Half to all of a ceiling that doubles from 50 ms to 1.6 s. Two workers that
+/// collided once would collide again if they retried in lockstep; the random half
+/// separates them, and the fixed half keeps a failed draw from removing the wait.
+fn inlining_retry_pause(attempt: u32) -> Duration {
+    use ring::rand::SecureRandom;
+    let ceiling = 50u64 << (attempt.clamp(1, 6) - 1);
+    let mut bytes = [0u8; 8];
+    let draw = ring::rand::SystemRandom::new()
+        .fill(&mut bytes)
+        .map_or(0, |()| u64::from_le_bytes(bytes));
+    Duration::from_millis(ceiling / 2 + draw % (ceiling / 2 + 1))
+}
+
 const EXPECTED_DUCKDB_VERSION: &str = "v2.0.1";
 const EXPECTED_EXTENSIONS: &[(&str, &str)] = &[
     ("aws", "9ba41b09a0"),
@@ -753,8 +875,18 @@ impl Worker {
                 )
             })
             .unwrap_or_default();
+        // New managed lakes always materialize Parquet, even for tiny seed data. A
+        // separately managed existing lake owns its own inlining policy. The ATTACH
+        // option covers only a lake whose catalog records no limit; one it records
+        // wins, which is why disable_data_inlining below still checks.
+        let managed_writer = authority == Authority::Writer && existing_schema.is_none();
+        let inlining = if managed_writer {
+            ", DATA_INLINING_ROW_LIMIT 0"
+        } else {
+            ""
+        };
         let attach = format!(
-            "ATTACH {} AS lake (DATA_PATH {}, DUCKLAKE_VERSION '1.0'{schema_options}{read_only}); USE lake;",
+            "ATTACH {} AS lake (DATA_PATH {}, DUCKLAKE_VERSION '1.0'{schema_options}{inlining}{read_only}); USE lake;",
             literal(&format!("ducklake:postgres:{catalog_dsn}")),
             literal(&required("S3_DATA_PATH")?)
         );
@@ -765,12 +897,11 @@ impl Worker {
             catalog_attach_pending,
             || startup.run("attaching the DuckLake catalog", &attach),
         )?;
-        if authority == Authority::Writer && existing_schema.is_none() {
-            // New managed lakes always materialize Parquet, even for tiny seed data.
-            // A separately managed existing lake owns its own inlining policy.
-            startup.run(
-                "disabling data inlining",
-                "CALL ducklake_set_option('lake', 'data_inlining_row_limit', 0)",
+        if managed_writer {
+            disable_data_inlining(
+                || startup.inspect("reading the data inlining option", recorded_inlining),
+                || startup.run("disabling data inlining", DISABLE_INLINING),
+                |attempt| std::thread::sleep(inlining_retry_pause(attempt)),
             )?;
         }
         startup.inspect("verifying the engine and catalog manifest", |conn| {
@@ -2603,6 +2734,137 @@ DETAIL: Key (typname, typnamespace)=(ducklake_metadata, 2200) already exists."#;
             "duplicate key value violates unique constraint pg_type_typname_nsp_index".into(),
         ] {
             assert!(!catalog_attach_pending(&fatal), "must not replay: {fatal}");
+        }
+    }
+
+    /// What a writer that lost the race printed before exiting (#371).
+    const INLINING_CONFLICT: &str = "disabling data inlining: Invalid Error: Failed to insert config option in DuckLake: Failed to execute query: ERROR:  could not serialize access due to concurrent update\n: Error code 1: Unknown error code";
+
+    #[test]
+    fn only_the_option_row_collision_is_an_inlining_conflict() {
+        assert!(inlining_write_conflict(INLINING_CONFLICT));
+        for fatal in [
+            INLINING_CONFLICT.replace(
+                "could not serialize access due to concurrent update",
+                "permission denied for table ducklake_metadata",
+            ),
+            INLINING_CONFLICT.replace(
+                "could not serialize access due to concurrent update",
+                "could not connect to server: Connection refused",
+            ),
+            INLINING_CONFLICT.replace(
+                "Failed to insert config option in DuckLake",
+                "Failed to commit DuckLake transaction",
+            ),
+            "Catalog Error: Table Function with name ducklake_set_option does not exist".into(),
+        ] {
+            assert!(!inlining_write_conflict(&fatal), "must stay fatal: {fatal}");
+        }
+    }
+
+    /// Drives `disable_data_inlining` against scripted reads and writes, returning
+    /// the outcome, the number of writes and the pauses taken between them.
+    fn disable_inlining_scripted(
+        reads: &[RecordedInlining],
+        writes: &[Result<(), &str>],
+    ) -> (Result<()>, usize, Vec<u32>) {
+        let mut reads = reads.iter().copied();
+        let mut writes = writes.iter().cloned();
+        let mut written = 0;
+        let mut pauses = Vec::new();
+        let outcome = disable_data_inlining(
+            || Ok(reads.next().expect("an unscripted read")),
+            || {
+                written += 1;
+                writes
+                    .next()
+                    .expect("an unscripted write")
+                    .map_err(|e| anyhow::anyhow!("{e}"))
+            },
+            |attempt| pauses.push(attempt),
+        );
+        (outcome, written, pauses)
+    }
+
+    #[test]
+    fn an_already_disabled_lake_is_not_written() {
+        let (outcome, written, pauses) =
+            disable_inlining_scripted(&[RecordedInlining::Disabled], &[]);
+        assert!(outcome.is_ok());
+        assert_eq!((written, pauses.len()), (0, 0));
+    }
+
+    #[test]
+    fn a_peer_disabling_an_unset_lake_first_is_success() {
+        let (outcome, written, pauses) = disable_inlining_scripted(
+            &[RecordedInlining::Unset, RecordedInlining::Disabled],
+            &[Err(INLINING_CONFLICT)],
+        );
+        assert!(outcome.is_ok());
+        assert_eq!((written, pauses.len()), (1, 0));
+        // Still unset after the collision: back off and write it ourselves.
+        let (outcome, written, pauses) = disable_inlining_scripted(
+            &[RecordedInlining::Unset, RecordedInlining::Unset],
+            &[Err(INLINING_CONFLICT), Ok(())],
+        );
+        assert!(outcome.is_ok());
+        assert_eq!((written, pauses), (2, vec![1]));
+    }
+
+    #[test]
+    fn a_connection_that_loaded_another_limit_must_write_its_own() {
+        // The catalog reads 0 once a peer wins, but this connection still holds the
+        // value it attached with: only its own write changes that, so no re-read is
+        // consulted (an unscripted read would panic) and it retries until it writes.
+        let (outcome, written, pauses) = disable_inlining_scripted(
+            &[RecordedInlining::Other],
+            &[Err(INLINING_CONFLICT), Err(INLINING_CONFLICT), Ok(())],
+        );
+        assert!(outcome.is_ok());
+        assert_eq!((written, pauses), (3, vec![1, 2]));
+    }
+
+    #[test]
+    fn any_other_inlining_failure_is_fatal_at_once() {
+        let fatal = "disabling data inlining: Invalid Error: Failed to insert config option in DuckLake: Failed to execute query: ERROR:  permission denied for table ducklake_metadata";
+        let (outcome, written, pauses) =
+            disable_inlining_scripted(&[RecordedInlining::Other], &[Err(fatal)]);
+        assert_eq!(format!("{:#}", outcome.unwrap_err()), fatal);
+        assert_eq!((written, pauses.len()), (1, 0));
+    }
+
+    #[test]
+    fn inlining_conflicts_are_bounded() {
+        let attempts = INLINING_WRITE_ATTEMPTS as usize;
+        let (outcome, written, pauses) = disable_inlining_scripted(
+            &[RecordedInlining::Other],
+            &vec![Err(INLINING_CONFLICT); attempts],
+        );
+        let error = format!("{:#}", outcome.unwrap_err());
+        assert!(error.starts_with("other workers kept updating"), "{error}");
+        assert!(error.contains("could not serialize access"), "{error}");
+        assert_eq!(written, attempts);
+        assert_eq!(pauses, (1..INLINING_WRITE_ATTEMPTS).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn inlining_retry_pauses_are_jittered_within_a_doubling_ceiling() {
+        for (attempt, ceiling) in [
+            (1, 50),
+            (2, 100),
+            (3, 200),
+            (6, 1600),
+            (7, 1600),
+            (40, 1600),
+        ] {
+            for _ in 0..50 {
+                let pause = inlining_retry_pause(attempt).as_millis();
+                assert!(
+                    (ceiling / 2..=ceiling).contains(&pause),
+                    "attempt {attempt}: {pause} ms outside {}..={ceiling}",
+                    ceiling / 2
+                );
+            }
         }
     }
 
