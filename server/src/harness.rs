@@ -26,6 +26,7 @@ mod aws_harness;
 mod catalog_discovery;
 mod concurrency;
 mod engine_qualification;
+mod execution_defaults;
 mod group_lifecycle;
 mod jobs;
 mod jobs_storage;
@@ -688,7 +689,7 @@ async fn isolated_checks(ctx: &Ctx) -> anyhow::Result<()> {
         require(refused.retry_safe, format!("{refused}"))?;
         println!("PASS: an isolated request {what} cannot serve was refused, not downgraded");
     }
-    Ok(())
+    execution_defaults::check(ctx).await
 }
 
 async fn timed_open(ctx: &Ctx, compute: Option<Value>) -> anyhow::Result<(RemoteConnection, f64)> {

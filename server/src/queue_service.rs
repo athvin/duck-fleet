@@ -2,6 +2,7 @@
 //! Durable queue rows own work; response waiters and wakeups never own permits.
 use crate::{
     ApiError, Output, Reply, authz,
+    compute::Mode,
     credentials::Identity,
     failure,
     query::{Acceptance, Protocol, QueryRequest},
@@ -90,6 +91,10 @@ struct Waiting {
 
 pub(crate) struct Service {
     pub epoch: WorkerEpoch,
+    /// Where this process runs sessions, which settles a statement's execution
+    /// allowance when its request names none. Read from the deployment, never from
+    /// a request, for the reason the worker reads its own mode that way.
+    mode: Mode,
     intake: Lane,
     control: Lane,
     state: Mutex<State>,
@@ -106,6 +111,7 @@ impl Service {
     pub fn new(
         dsn: String,
         epoch: WorkerEpoch,
+        mode: Mode,
         ready: Arc<AtomicBool>,
         draining: Arc<AtomicBool>,
         active: Arc<Mutex<Option<worker::Active>>>,
@@ -115,6 +121,7 @@ impl Service {
         let (control_tx, control_rx) = mpsc::sync_channel(CONTROL_CAPACITY);
         let service = Arc::new(Self {
             epoch,
+            mode,
             intake: Lane(intake_tx),
             control: Lane(control_tx),
             state: Mutex::new(State::default()),
@@ -236,11 +243,11 @@ impl Service {
     pub async fn submit(
         self: &Arc<Self>,
         session: Uuid,
-        request: QueryRequest,
+        mut request: QueryRequest,
         actor: Identity,
         protocol: Protocol,
     ) -> (Acceptance, Reply) {
-        if let Err(error) = request.validate() {
+        if let Err(error) = request.resolve(self.mode) {
             return (Acceptance::NotAccepted, Err(error));
         }
         if !self.ready.load(Ordering::Acquire) || self.stopped.load(Ordering::Acquire) {
@@ -693,6 +700,7 @@ mod tests {
                 worker_id: "test".into(),
                 boot_id: status.boot_id(),
             },
+            Mode::Persistent,
             ready,
             draining,
             Arc::new(Mutex::new(None)),

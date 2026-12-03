@@ -245,8 +245,9 @@ dnsEgressCidrs:
 isolatedCompute:
   enabled: false
   # Hard ceiling on a session pod's life, enforced by the kubelet rather than by the
-  # gateway, so a pod cannot outlive the gateway that forgot it. Well above the 60s
-  # statement timeout: this bounds leaks, it does not time out queries.
+  # gateway, so a pod cannot outlive the gateway that forgot it. Well above the 600s
+  # an isolated statement may run, which is also its default when the request names
+  # no timeout: this bounds leaks, it does not time out queries.
   maxSessionSeconds: 1800
   # How long to wait for a pod to become ready before giving up and deleting it.
   readySeconds: 120

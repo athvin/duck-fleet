@@ -184,7 +184,7 @@ fn submit(
         sql: sql.into(),
         parameters: vec![],
         context: json!({}),
-        timeout_seconds: 30,
+        timeout_seconds: Some(30),
         queue_timeout_seconds: 120,
     };
     anyhow::ensure!(

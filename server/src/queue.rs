@@ -501,7 +501,7 @@ pub(crate) fn submit(
         sql: &request.sql,
         parameters: &request.parameters,
         context: &request.context,
-        timeout_seconds: request.timeout_seconds,
+        timeout_seconds: request.resolved_timeout(),
         queue_timeout_seconds: request.queue_timeout_seconds,
         compute: &compute,
         worker_id: &epoch.worker_id,
@@ -830,7 +830,7 @@ pub(crate) fn reserve(
             &mut tx,
             &id,
             resources.units(),
-            selected.payload.request.timeout_seconds,
+            selected.payload.request.resolved_timeout(),
             &selected.payload.epoch.worker_id,
             rate,
         )?;
