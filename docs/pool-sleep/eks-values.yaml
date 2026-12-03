@@ -1,0 +1,23 @@
+# Applied after the deploy's own overlay (DUCKFLEET_PLACEMENT_VALUES). The release
+# stays on the prewarm trial pool's core node, which is the shared host. Four
+# matched pools differ only in their floor; worker placement is patched per pool.
+nodeSelector:
+  kubernetes.io/os: linux
+  eks.amazonaws.com/compute-type: null
+  karpenter.sh/nodepool: duckfleet-prewarm-trial
+tolerations:
+  - key: duckfleet.io/prewarm-trial
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+persistentPools:
+  small: {cpu: 1, memory: 1Gi, disk: 2Gi, workers: 1}
+  dfloor: {cpu: 1, memory: 1Gi, disk: 2Gi, workers: 1}
+  dsleep: {cpu: 1, memory: 1Gi, disk: 2Gi, workers: 1}
+  sfloor: {cpu: 1, memory: 1Gi, disk: 2Gi, workers: 1}
+  ssleep: {cpu: 1, memory: 1Gi, disk: 2Gi, workers: 1}
+autoscaling:
+  dfloor: &floor {min_workers: 1, max_workers: 1, max_cpu: 1, max_memory_bytes: 1073741824, queue_wait_target_ms: 0, scale_up_cooldown_seconds: 0, scale_down_cooldown_seconds: 60, idle_seconds: 60, paused: false, wake_timeout_seconds: 300}
+  sfloor: *floor
+  dsleep: &sleep {min_workers: 0, max_workers: 1, max_cpu: 1, max_memory_bytes: 1073741824, queue_wait_target_ms: 0, scale_up_cooldown_seconds: 0, scale_down_cooldown_seconds: 60, idle_seconds: 60, paused: false, wake_timeout_seconds: 300}
+  ssleep: *sleep

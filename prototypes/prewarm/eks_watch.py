@@ -15,7 +15,9 @@ from datetime import datetime, timezone
 from kubernetes import client, config, watch
 from kubernetes.client.exceptions import ApiException
 
-POOL = os.environ.get("TRIAL_POOL", "duckfleet-prewarm-trial")
+# One or more trial NodePools, comma-separated.
+POOLS = set(os.environ.get("TRIAL_POOL", "duckfleet-prewarm-trial").split(","))
+POOL = sorted(POOLS)[0]
 LOCK = threading.Lock()
 
 
@@ -262,7 +264,9 @@ def main():
         )
 
     def nodes(**kwargs):
-        return core.list_node(label_selector="karpenter.sh/nodepool=" + POOL, **kwargs)
+        return core.list_node(
+            label_selector="karpenter.sh/nodepool in (" + ",".join(sorted(POOLS)) + ")", **kwargs
+        )
 
     def pods(**kwargs):
         return core.list_namespaced_pod(args.namespace, **kwargs)
@@ -277,7 +281,7 @@ def main():
         involved = obj.get("involvedObject") or {}
         name = involved.get("name") or ""
         return involved.get("kind") in ("NodeClaim", "Node", "NodePool") and (
-            POOL in name or name.startswith("i-")
+            any(p in name for p in POOLS) or name.startswith("i-")
         )
 
     out = open(args.output, "a", buffering=1)
@@ -292,7 +296,7 @@ def main():
                 lambda o: (o["metadata"].get("labels") or {}).get(
                     "karpenter.sh/nodepool"
                 )
-                == POOL,
+                in POOLS,
             ),
             daemon=True,
         ),

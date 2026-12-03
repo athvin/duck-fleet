@@ -83,3 +83,60 @@ with the same request ID, checks the duplicate refusal, counts exactly one
 inserted row and waits for the pool to return to zero. The artifact includes the observed
 session events, statement IDs and replica transitions. Run this study with
 the `Disposable pool wake recovery` workflow on GitHub Actions.
+
+## Paid host windows on EKS
+
+Registered 2026-12-03 before the first burst. Results follow in a separate
+section.
+
+The cluster is `er-dev` (EKS Auto Mode, us-east-2) and the namespace is
+`duckfleet-dev`. The release runs the optimized runtime image from `dfd6190`
+(worker `sha256:92866fe4…`, dbt `sha256:9f3e0cab…`); all four arms share it.
+The gateway, PostgreSQL and the default `small` worker stay on one m6a.xlarge,
+the **shared host**, which those pods keep up throughout.
+
+Four matched pools run concurrently, each with one 1 CPU, 1 GiB, 2 GiB-disk
+worker:
+
+| Pool | Policy | Host |
+| --- | --- | --- |
+| `dfloor` | one-worker floor | its own node on the temporary `duckfleet-pool-sleep-trial` NodePool |
+| `dsleep` | sleep to zero | its own node on the same NodePool |
+| `sfloor` | one-worker floor | the shared host |
+| `ssleep` | sleep to zero | the shared host |
+
+Helm renders one placement for every pod, so `eks_hosts.py place` patches
+each pool's worker Deployment after the deploy: the dedicated pools select the
+trial NodePool and repel each other with required pod anti-affinity, and the
+shared pools select the shared host by name. The trial NodePool copies the
+`duckfleet` NodePool's requirements and NodeClass, adds its own taint and has an
+8 CPU limit with `WhenEmpty` consolidation after 1 minute.
+
+Every pool uses `max_workers` 1, `idle_seconds` 60, `scale_down_cooldown_seconds`
+60, `scale_up_cooldown_seconds` 0 and `wake_timeout_seconds` 300. The floor
+pools use `min_workers` 1 and the sleep pools 0.
+
+**Schedule.** After every floor worker is ready and both sleep pools are at
+zero, each pool waits **30 minutes idle**, then receives a burst of two
+concurrent callers, then three more bursts 8 minutes apart. Bursts are offset by
+0, 90, 180 and 270 s per pool so that no two workers start together (#371).
+Each caller opens a session, runs `SELECT 21 * 2` or `SELECT 6 * 7` and must
+verify 42. Each arm's window is the 60 minutes from its own start.
+
+**Targets.** A first cold wake after the 30-minute idle, including any node
+provisioning, is held to the overnight target: 90 s p95 to the verified first
+result, with at least 99% completion. A single failure therefore misses the
+completion target.
+
+**Measurements.** NodeClaims, Nodes, Pods and Events come from the Kubernetes
+watch, and EC2 lifetimes from CloudTrail `RunInstances` and
+`TerminateInstances`. Hosts are priced at the AWS list price effective
+2026-11-01 (on-demand EC2, the Auto Mode fee and gp3 for the 80 GiB node
+volume). For each arm: host-minutes through scale-down, cost, worker
+pod-minutes, wakes, first-result p50 and p95 with N, completion, failures, and
+watch gaps longer than 5 minutes.
+
+**Decision rule.** A cost-saving claim needs a reduction in observed paid host
+time on the dedicated host. On the shared host, a reduction in allocated
+pod-minutes supports only a capacity claim. Any overnight figure is a labelled
+linear model of the measured per-minute host cost, not an observation.
