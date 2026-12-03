@@ -1,0 +1,155 @@
+{
+  "case": "C30",
+  "policy": "spare-capacity",
+  "label": "w2-C30-2-spare",
+  "params": {
+    "parent_started_t": 32.884,
+    "child_fits_beside_parent": false,
+    "parent_closed_t": 136.617
+  },
+  "window": {
+    "from": "2026-12-03T00:37:48.690712+00:00",
+    "until": "2026-12-03T00:42:17.057882+00:00"
+  },
+  "workload_done": "2026-12-03T00:40:36.335930+00:00",
+  "events": [
+    {
+      "t": 103.914,
+      "at": "2026-12-03T00:39:32.604196+00:00",
+      "action": "declined",
+      "reason": "no single existing node fits the worker",
+      "read": "first"
+    },
+    {
+      "t": 167.638,
+      "at": "2026-12-03T00:40:36.327311+00:00",
+      "action": "child_finished",
+      "invocation": "e17da5fe-36f2-456d-8f06-9ba9c2f4f3ce",
+      "model": "model.child",
+      "dispatch_t": 136.706,
+      "ready_t": 143.633,
+      "started_t": 143.809,
+      "start_delay_s": 7.103,
+      "finished_t": 167.549
+    },
+    {
+      "t": 167.646,
+      "at": "2026-12-03T00:40:36.335921+00:00",
+      "action": "workload_done"
+    },
+    {
+      "t": 268.279,
+      "at": "2026-12-03T00:42:16.968709+00:00",
+      "action": "scaled_down"
+    }
+  ],
+  "admissions": [],
+  "inventories": [
+    {
+      "read": "precondition",
+      "at": "2026-12-03T00:38:21.574416+00:00",
+      "nodes": {
+        "i-09288eca812826995": {
+          "uid": "312e9992-3e92-46d8-a618-bca0e4df93de",
+          "free": {
+            "cpu": 780,
+            "memory": 5199364096,
+            "ephemeral-storage": 74025900314
+          },
+          "pods": 2
+        }
+      },
+      "quota_room": 1,
+      "fits": false,
+      "reason": "no single existing node fits the worker"
+    },
+    {
+      "read": "first",
+      "at": "2026-12-03T00:39:31.575888+00:00",
+      "nodes": {
+        "i-09288eca812826995": {
+          "uid": "312e9992-3e92-46d8-a618-bca0e4df93de",
+          "free": {
+            "cpu": 780,
+            "memory": 5199364096,
+            "ephemeral-storage": 74025900314
+          },
+          "pods": 2
+        }
+      },
+      "quota_room": 1,
+      "fits": false,
+      "reason": "no single existing node fits the worker"
+    }
+  ],
+  "sessions": [
+    {
+      "role": "parent",
+      "invocation": "e17da5fe-36f2-456d-8f06-9ba9c2f4f3ce",
+      "model": "model.parent",
+      "open_requested_t": 0.365,
+      "open_returned_t": 32.591,
+      "open_http": 200,
+      "session": "bf7db897-a52b-4e70-b9b9-b24f96a74c90",
+      "pod": "duckfleet-session-b2f3b476-5224-437d-b54d-4afcb7b4ce82",
+      "uid": "71a80683-e540-4270-ad9b-2fec7ad76397",
+      "node": "i-09288eca812826995",
+      "sql_sent_t": 32.698,
+      "sql_done_t": 32.884,
+      "result": 42,
+      "close_requested_t": 132.889,
+      "closed_t": 136.617,
+      "pod_absent_t": 136.706
+    },
+    {
+      "role": "child",
+      "invocation": "e17da5fe-36f2-456d-8f06-9ba9c2f4f3ce",
+      "model": "model.child",
+      "open_requested_t": 136.706,
+      "open_returned_t": 143.512,
+      "open_http": 200,
+      "session": "889585f7-e9c8-4054-b90c-6a18b1667c62",
+      "pod": "duckfleet-session-531354bc-7bef-4e0d-adf3-9c8827c24f81",
+      "uid": "5aa4509d-8f45-4ea7-aa40-5fc2f224c6c6",
+      "node": "i-09288eca812826995",
+      "sql_sent_t": 143.633,
+      "sql_done_t": 143.809,
+      "result": 42,
+      "close_requested_t": 163.809,
+      "closed_t": 167.549,
+      "pod_absent_t": 167.638
+    }
+  ],
+  "warms": [],
+  "peak_outstanding": {
+    "workers": 0,
+    "cpu": 0,
+    "memory": 0,
+    "pods": 0
+  },
+  "limits": {
+    "deployment": {
+      "workers": 2,
+      "cpu": 2,
+      "memory_bytes": 4294967296
+    },
+    "invocation": {
+      "workers": 1,
+      "cpu": 1,
+      "memory_bytes": 2147483648
+    },
+    "lease_s": 90.0,
+    "unclaimed_lifetime_s": 120
+  },
+  "breaches": [],
+  "outcome": "complete",
+  "child_record": {
+    "invocation": "e17da5fe-36f2-456d-8f06-9ba9c2f4f3ce",
+    "model": "model.child",
+    "dispatch_t": 136.706,
+    "ready_t": 143.633,
+    "started_t": 143.809,
+    "start_delay_s": 7.103,
+    "finished_t": 167.549
+  }
+}

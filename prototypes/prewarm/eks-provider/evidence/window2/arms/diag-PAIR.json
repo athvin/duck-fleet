@@ -1,0 +1,129 @@
+{
+  "case": "PAIR",
+  "policy": "on-demand",
+  "label": "diag-PAIR",
+  "params": {},
+  "window": {
+    "from": "2026-12-03T00:00:25.298543+00:00",
+    "until": "2026-12-03T00:02:54.827145+00:00"
+  },
+  "workload_done": "2026-12-03T00:01:06.010230+00:00",
+  "events": [
+    {
+      "t": 40.7,
+      "at": "2026-12-03T00:01:05.998810+00:00",
+      "action": "pair",
+      "pair": 0,
+      "opened": [
+        false,
+        true
+      ],
+      "nodes": [
+        "",
+        "i-02bc41cf283fbc295"
+      ],
+      "pods": [
+        null,
+        "duckfleet-session-b3e7aeba-6a89-4277-9b8f-5198949d44e1"
+      ],
+      "failures": [
+        {
+          "failure_kind": "not_placeable",
+          "error": "the session pod stopped before it was ready (Failed); no statement ran: {}"
+        },
+        null
+      ]
+    },
+    {
+      "t": 40.711,
+      "at": "2026-12-03T00:01:06.010219+00:00",
+      "action": "workload_done"
+    },
+    {
+      "t": 149.428,
+      "at": "2026-12-03T00:02:54.726964+00:00",
+      "action": "scaled_down"
+    }
+  ],
+  "admissions": [],
+  "inventories": [],
+  "sessions": [
+    {
+      "role": "pair",
+      "invocation": "493ea2a0-532e-496b-ad09-6beaee5c43ba",
+      "model": "model.a",
+      "open_requested_t": 0.39,
+      "open_returned_t": 36.731,
+      "open_http": 503,
+      "failure": {
+        "failure_kind": "not_placeable",
+        "error": "the session pod stopped before it was ready (Failed); no statement ran: {}"
+      }
+    },
+    {
+      "role": "pair",
+      "invocation": "493ea2a0-532e-496b-ad09-6beaee5c43ba",
+      "model": "model.b",
+      "open_requested_t": 0.391,
+      "open_returned_t": 31.083,
+      "open_http": 200,
+      "session": "34948af1-97ef-4523-a69e-4df45d2911dd",
+      "pod": "duckfleet-session-b3e7aeba-6a89-4277-9b8f-5198949d44e1",
+      "uid": "5c066aab-ae21-489a-af7b-8f21852915d0",
+      "node": "i-02bc41cf283fbc295",
+      "sql_sent_t": 36.731,
+      "sql_done_t": 37.021,
+      "result": 42,
+      "close_requested_t": 37.021,
+      "closed_t": 40.51,
+      "pod_absent_t": 40.592
+    }
+  ],
+  "warms": [],
+  "peak_outstanding": {
+    "workers": 0,
+    "cpu": 0,
+    "memory": 0,
+    "pods": 0
+  },
+  "limits": {
+    "deployment": {
+      "workers": 2,
+      "cpu": 2,
+      "memory_bytes": 4294967296
+    },
+    "invocation": {
+      "workers": 1,
+      "cpu": 1,
+      "memory_bytes": 2147483648
+    },
+    "lease_s": 90.0,
+    "unclaimed_lifetime_s": 120
+  },
+  "breaches": [],
+  "outcome": "complete",
+  "pairs": [
+    {
+      "pair": 0,
+      "opened": [
+        false,
+        true
+      ],
+      "nodes": [
+        "",
+        "i-02bc41cf283fbc295"
+      ],
+      "pods": [
+        null,
+        "duckfleet-session-b3e7aeba-6a89-4277-9b8f-5198949d44e1"
+      ],
+      "failures": [
+        {
+          "failure_kind": "not_placeable",
+          "error": "the session pod stopped before it was ready (Failed); no statement ran: {}"
+        },
+        null
+      ]
+    }
+  ]
+}

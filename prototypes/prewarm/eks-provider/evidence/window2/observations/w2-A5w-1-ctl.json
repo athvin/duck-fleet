@@ -1,0 +1,64 @@
+{
+  "window": {
+    "from": "2026-12-03T01:04:51.647737+00:00",
+    "until": "2026-12-03T01:07:54.699952+00:00"
+  },
+  "cost_boundary": "Instances created by the duckfleet-prewarm-trial NodePool during the arm, excluding the cordoned core node. EC2 on-demand, EKS Auto Mode management fee and the 80 GiB gp3 node volume; excludes cluster, network and PVC charges.",
+  "host_source": "NodeClaim creationTimestamp to the watch's DELETED receipt time.",
+  "placement_source": "PodScheduled transition to the pod's DELETED receipt time, from the watch log.",
+  "host_coverage_complete": true,
+  "placement_coverage_complete": false,
+  "currency": "USD",
+  "price_source": "AWS Price List API effective 2026-11-01, us-east-2: on-demand Linux shared-tenancy EC2, EKS Auto Mode management fee per instance type and gp3 storage at $0.08/GB-month for the 80 GiB node volume",
+  "hosts": [
+    {
+      "id": "i-043db4fd8dc9d2d89",
+      "host_type": "m6a.large",
+      "window": {
+        "from": "2026-12-03T01:04:53+00:00",
+        "until": "2026-12-03T01:07:54.111743+00:00"
+      },
+      "cpu": 2,
+      "memory_bytes": 8589934592,
+      "hourly_micros": 105537
+    }
+  ],
+  "placements": [
+    {
+      "attempt": "duckfleet-session-c88a8e33-1724-4e8c-80a8-49951aa945a4",
+      "workload": "runnable:model.parent",
+      "host": "i-043db4fd8dc9d2d89",
+      "cpu": 1,
+      "memory_bytes": 2147483648,
+      "outcome": "succeeded",
+      "window": {
+        "from": "2026-12-03T01:05:11+00:00",
+        "until": "2026-12-03T01:05:44.154207+00:00"
+      }
+    },
+    {
+      "attempt": "duckfleet-session-6faa02be-0bf7-4285-8117-d1f9190035d6",
+      "workload": "child:model.child",
+      "host": "i-043db4fd8dc9d2d89",
+      "cpu": 1,
+      "memory_bytes": 2147483648,
+      "outcome": "succeeded",
+      "window": {
+        "from": "2026-12-03T01:05:43+00:00",
+        "until": "2026-12-03T01:06:13.912058+00:00"
+      }
+    }
+  ],
+  "reference": {
+    "window": {
+      "from": "2026-12-03T01:04:51.647737+00:00",
+      "until": "2026-12-03T01:07:54.699952+00:00"
+    },
+    "source": "CloudTrail RunInstances to TerminateInstances event times for each trial instance.",
+    "cost_boundary": "Instances created by the duckfleet-prewarm-trial NodePool during the arm, excluding the cordoned core node. EC2 on-demand, EKS Auto Mode management fee and the 80 GiB gp3 node volume; excludes cluster, network and PVC charges.",
+    "currency": "USD",
+    "host_minutes_by_type": {
+      "m6a.large": 2.6166666666666667
+    }
+  }
+}

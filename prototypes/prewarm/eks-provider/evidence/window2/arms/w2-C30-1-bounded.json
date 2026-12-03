@@ -1,0 +1,159 @@
+{
+  "case": "C30",
+  "policy": "bounded",
+  "label": "w2-C30-1-bounded",
+  "params": {
+    "parent_started_t": 31.991,
+    "child_fits_beside_parent": false,
+    "parent_closed_t": 134.959
+  },
+  "window": {
+    "from": "2026-12-03T00:28:39.066554+00:00",
+    "until": "2026-12-03T00:33:20.986498+00:00"
+  },
+  "workload_done": "2026-12-03T00:31:35.204397+00:00",
+  "events": [
+    {
+      "t": 102.031,
+      "at": "2026-12-03T00:30:21.097347+00:00",
+      "action": "prepared",
+      "reservation": "7d317f39-ebec-4eb6-8fe4-eeb461063520",
+      "policy": "bounded"
+    },
+    {
+      "t": 176.125,
+      "at": "2026-12-03T00:31:35.190680+00:00",
+      "action": "child_finished",
+      "invocation": "f1af063c-6019-41ca-a1e4-3d3ef5299b07",
+      "model": "model.child",
+      "dispatch_t": 135.217,
+      "claim": "waiting",
+      "ready_t": 149.714,
+      "started_t": 149.899,
+      "start_delay_s": 14.682,
+      "finished_t": 175.282
+    },
+    {
+      "t": 176.139,
+      "at": "2026-12-03T00:31:35.204379+00:00",
+      "action": "workload_done"
+    },
+    {
+      "t": 281.828,
+      "at": "2026-12-03T00:33:20.893389+00:00",
+      "action": "scaled_down"
+    }
+  ],
+  "admissions": [
+    {
+      "t": 102.015,
+      "reservation": "7d317f39-ebec-4eb6-8fe4-eeb461063520",
+      "invocation": "f1af063c-6019-41ca-a1e4-3d3ef5299b07",
+      "model": "model.child",
+      "outcome": "reserved"
+    }
+  ],
+  "inventories": [
+    {
+      "read": "precondition",
+      "at": "2026-12-03T00:29:11.057496+00:00",
+      "nodes": {
+        "i-03f55418a85dbdb64": {
+          "uid": "daf96a9d-4ad8-417e-8e5e-77ac20f91c71",
+          "free": {
+            "cpu": 780,
+            "memory": 5199364096,
+            "ephemeral-storage": 74025900314
+          },
+          "pods": 2
+        }
+      },
+      "quota_room": 1,
+      "fits": false,
+      "reason": "no single existing node fits the worker"
+    }
+  ],
+  "sessions": [
+    {
+      "role": "parent",
+      "invocation": "f1af063c-6019-41ca-a1e4-3d3ef5299b07",
+      "model": "model.parent",
+      "open_requested_t": 0.366,
+      "open_returned_t": 31.702,
+      "open_http": 200,
+      "session": "56a978a4-f506-4fc0-adec-9281b130745c",
+      "pod": "duckfleet-session-8c7c6774-ba88-4517-947b-0294360d3757",
+      "uid": "0775a7d4-81b7-475c-bbcb-837cf69c07c1",
+      "node": "i-03f55418a85dbdb64",
+      "sql_sent_t": 31.819,
+      "sql_done_t": 31.991,
+      "result": 42,
+      "close_requested_t": 131.995,
+      "closed_t": 134.959,
+      "pod_absent_t": 135.217
+    },
+    {
+      "role": "claimed-warm",
+      "invocation": "f1af063c-6019-41ca-a1e4-3d3ef5299b07",
+      "model": "model.child",
+      "open_requested_t": 102.031,
+      "open_returned_t": 149.542,
+      "open_http": 200,
+      "session": "31ef6e18-5e43-442f-a1eb-1973316c49f1",
+      "pod": "duckfleet-session-72cb9411-418a-46d3-b395-79deed31950c",
+      "uid": "9eecb8f9-53de-49bb-bd86-d19bd3d2ee60",
+      "node": "i-07c61f1b60a5a5fa9",
+      "sql_sent_t": 149.714,
+      "sql_done_t": 149.899,
+      "result": 42,
+      "close_requested_t": 169.903,
+      "closed_t": 175.282,
+      "pod_absent_t": 176.098
+    }
+  ],
+  "warms": [
+    {
+      "reservation": "7d317f39-ebec-4eb6-8fe4-eeb461063520",
+      "policy": "bounded",
+      "invocation": "f1af063c-6019-41ca-a1e4-3d3ef5299b07",
+      "model": "model.child",
+      "admitted_t": 102.031,
+      "claimed_t": 135.23,
+      "ready_t": 149.542,
+      "reclaim": "ready",
+      "removed_t": 176.125
+    }
+  ],
+  "peak_outstanding": {
+    "workers": 1,
+    "cpu": 1,
+    "memory": 2147483648,
+    "pods": 1
+  },
+  "limits": {
+    "deployment": {
+      "workers": 2,
+      "cpu": 2,
+      "memory_bytes": 4294967296
+    },
+    "invocation": {
+      "workers": 1,
+      "cpu": 1,
+      "memory_bytes": 2147483648
+    },
+    "lease_s": 90.0,
+    "unclaimed_lifetime_s": 120
+  },
+  "breaches": [],
+  "outcome": "complete",
+  "child_record": {
+    "invocation": "f1af063c-6019-41ca-a1e4-3d3ef5299b07",
+    "model": "model.child",
+    "dispatch_t": 135.217,
+    "claim": "waiting",
+    "ready_t": 149.714,
+    "started_t": 149.899,
+    "start_delay_s": 14.682,
+    "finished_t": 175.282
+  }
+}

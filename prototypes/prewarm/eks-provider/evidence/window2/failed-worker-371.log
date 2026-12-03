@@ -1,0 +1,4 @@
+2026-12-03T00:00:49.999350439Z [2m2026-12-03T00:00:49.999046Z[0m [32m INFO[0m [2mduckfleet_server[0m[2m:[0m DuckFleet local server listening; worker starting [3mport[0m[2m=[0m8080
+2026-12-03T00:00:52.121765634Z Error: disabling data inlining: Invalid Error: Failed to insert config option in DuckLake: Failed to execute query: ERROR:  could not serialize access due to concurrent update
+2026-12-03T00:00:52.121812306Z : Error code 1: Unknown error code
+error: error from server (NotFound): pods "duckfleet-session-c5f0d81a-73b8-4d68-b596-96d93bc10e69" not found in namespace "duckfleet-dev"

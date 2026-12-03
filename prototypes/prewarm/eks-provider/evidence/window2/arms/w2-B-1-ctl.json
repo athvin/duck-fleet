@@ -1,0 +1,153 @@
+{
+  "case": "B",
+  "policy": "on-demand",
+  "label": "w2-B-1-ctl",
+  "params": {
+    "dispatcher": "1ab7a833-5562-47ca-8eb2-94e0777536b2"
+  },
+  "window": {
+    "from": "2026-12-03T00:05:00.356319+00:00",
+    "until": "2026-12-03T00:08:51.395736+00:00"
+  },
+  "workload_done": "2026-12-03T00:07:08.641523+00:00",
+  "events": [
+    {
+      "t": 0.485,
+      "at": "2026-12-03T00:05:00.841182+00:00",
+      "action": "on_demand",
+      "invocations": [
+        "1ab7a833-5562-47ca-8eb2-94e0777536b2",
+        "cc95d18d-452f-4e3d-9215-3f6f84506add",
+        "edcb6b37-281f-4f88-bd26-168daed72939"
+      ]
+    },
+    {
+      "t": 117.128,
+      "at": "2026-12-03T00:06:57.485188+00:00",
+      "action": "child_finished",
+      "invocation": "1ab7a833-5562-47ca-8eb2-94e0777536b2",
+      "model": "model.a",
+      "dispatch_t": 60.012,
+      "quota_room_at_dispatch": 2,
+      "ready_t": 92.792,
+      "started_t": 93.249,
+      "start_delay_s": 33.237,
+      "finished_t": 117.041
+    },
+    {
+      "t": 128.101,
+      "at": "2026-12-03T00:07:08.458254+00:00",
+      "action": "child_finished",
+      "invocation": "1ab7a833-5562-47ca-8eb2-94e0777536b2",
+      "model": "model.b",
+      "dispatch_t": 60.02,
+      "quota_room_at_dispatch": 2,
+      "ready_t": 104.059,
+      "started_t": 104.444,
+      "start_delay_s": 44.424,
+      "finished_t": 128.001
+    },
+    {
+      "t": 128.285,
+      "at": "2026-12-03T00:07:08.641504+00:00",
+      "action": "workload_done"
+    },
+    {
+      "t": 230.95,
+      "at": "2026-12-03T00:08:51.307614+00:00",
+      "action": "scaled_down"
+    }
+  ],
+  "admissions": [],
+  "inventories": [],
+  "sessions": [
+    {
+      "role": "child",
+      "invocation": "1ab7a833-5562-47ca-8eb2-94e0777536b2",
+      "model": "model.b",
+      "open_requested_t": 60.301,
+      "retried": [
+        {
+          "t": 98.029,
+          "failure_kind": "not_placeable",
+          "error": "the session pod stopped before it was ready (Failed); no statement ran: {}"
+        }
+      ],
+      "open_returned_t": 103.941,
+      "open_http": 200,
+      "session": "b3d2f285-b423-4eb8-befe-83872be1686a",
+      "pod": "duckfleet-session-cc97e08f-b5fa-4729-b3cd-8ea1ca3ef47c",
+      "uid": "b2ede328-001a-4a06-853b-90ac051a6440",
+      "node": "i-03a560dcb292b2be8",
+      "sql_sent_t": 104.059,
+      "sql_done_t": 104.444,
+      "result": 42,
+      "close_requested_t": 124.465,
+      "closed_t": 128.001,
+      "pod_absent_t": 128.101
+    },
+    {
+      "role": "child",
+      "invocation": "1ab7a833-5562-47ca-8eb2-94e0777536b2",
+      "model": "model.a",
+      "open_requested_t": 60.307,
+      "open_returned_t": 92.667,
+      "open_http": 200,
+      "session": "5261a992-802a-41f1-b451-817c49c92f5f",
+      "pod": "duckfleet-session-05afebaf-6571-485b-8f08-c88b308aa9e0",
+      "uid": "5a9f5072-169c-4ee2-a53e-2c07054d89e8",
+      "node": "i-03a560dcb292b2be8",
+      "sql_sent_t": 92.792,
+      "sql_done_t": 93.249,
+      "result": 42,
+      "close_requested_t": 113.257,
+      "closed_t": 117.041,
+      "pod_absent_t": 117.128
+    }
+  ],
+  "warms": [],
+  "peak_outstanding": {
+    "workers": 0,
+    "cpu": 0,
+    "memory": 0,
+    "pods": 0
+  },
+  "limits": {
+    "deployment": {
+      "workers": 2,
+      "cpu": 2,
+      "memory_bytes": 4294967296
+    },
+    "invocation": {
+      "workers": 1,
+      "cpu": 1,
+      "memory_bytes": 2147483648
+    },
+    "lease_s": 90.0,
+    "unclaimed_lifetime_s": 120
+  },
+  "breaches": [],
+  "outcome": "complete",
+  "children": [
+    {
+      "invocation": "1ab7a833-5562-47ca-8eb2-94e0777536b2",
+      "model": "model.a",
+      "dispatch_t": 60.012,
+      "quota_room_at_dispatch": 2,
+      "ready_t": 92.792,
+      "started_t": 93.249,
+      "start_delay_s": 33.237,
+      "finished_t": 117.041
+    },
+    {
+      "invocation": "1ab7a833-5562-47ca-8eb2-94e0777536b2",
+      "model": "model.b",
+      "dispatch_t": 60.02,
+      "quota_room_at_dispatch": 2,
+      "ready_t": 104.059,
+      "started_t": 104.444,
+      "start_delay_s": 44.424,
+      "finished_t": 128.001
+    }
+  ]
+}

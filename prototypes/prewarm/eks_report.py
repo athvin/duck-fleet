@@ -208,13 +208,14 @@ def summarize(run_dir, out_dir):
     for path in sorted((run_dir / "arms").glob("*.json")):
         arm = json.loads(path.read_text())
         frm, until = parse(arm["window"]["from"]), parse(arm["window"]["until"])
-        arm_hosts = []
+        arm_hosts, refused = [], []
         for name, host in summary["hosts"].items():
             if host["node"] == core["node"]:
                 continue
             created = parse(host["created"])
             if frm <= created < until:
-                arm_hosts.append(host)
+                # A NodeClaim the provider never launched has no instance or bill.
+                (arm_hosts if host.get("instance_type") else refused).append(host)
         roles = {}
         for session in arm["sessions"]:
             if session.get("pod"):
@@ -313,6 +314,7 @@ def summarize(run_dir, out_dir):
                     {k: h.get(k) for k in ("nodeclaim", "instance_type", "kubernetes_seconds", "ec2_seconds", "billing_delta_s")}
                     for h in arm_hosts
                 ],
+                "refused_nodeclaims": [h["nodeclaim"] for h in refused],
                 "host_seconds": round(sum((parse(h["gone"]) - parse(h["created"])).total_seconds() for h in arm_hosts), 3),
                 "host_cost_usd": round(host_cost, 6),
                 "ec2_host_seconds": round(sum(h["ec2_seconds"] or 0 for h in arm_hosts), 3),
