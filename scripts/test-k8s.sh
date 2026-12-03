@@ -278,6 +278,13 @@ for ceiling in 'the namespace quota' 'the scheduler'; do
   grep -q "PASS: an isolated request $ceiling cannot serve was refused" \
     artifacts/kind/duckfleet-isolated.log
 done
+# A statement naming no timeout runs for its session's default: past 30 seconds on
+# an isolated pod, over HTTP and pgwire, while a shared worker still stops it at 30.
+for default in 'an isolated statement naming no timeout ran' \
+  'a persistent statement naming no timeout was still stopped' \
+  'an isolated pgwire statement ran'; do
+  grep -q "PASS: $default" artifacts/kind/duckfleet-isolated.log
+done
 # Closed sessions leave no pods. Checked after the run rather than during it, because
 # "the pod existed" is proven by the session having answered at all.
 for _ in $(seq 1 30); do
