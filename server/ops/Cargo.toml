@@ -7,7 +7,6 @@ edition = "2024"
 anyhow = "1.0.104"
 arrow-array = "60.0.0"
 arrow-ipc = "60.0.0"
-axum = "0.8"
 base64 = "0.22"
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 futures-util = "0.3.32"

@@ -1010,11 +1010,12 @@ and reports `acceptance: unknown`. Results are not retained for later download.
 
 Reproduce the long-statement boundary on disposable Compose volumes with
 `bash scripts/ops.sh test-long-deadline --image <built-image> --output artifacts/long-deadline.json`
-(uses the Rust Arrow reader). It delays a synthetic HTTP CSV response by 65 seconds,
-checks success with a 120-second allowance and refusal with a one-second
-allowance, and rejects 601 seconds. External I/O can defer when DuckDB observes
-an interrupt; the report records actual elapsed time rather than claiming an
-HTTP read stops immediately at the statement deadline.
+(uses the Rust Arrow reader). Workers refuse files and URLs outside the lake and
+private import staging, so the check keeps the statement busy inside the engine:
+it times a `count(*)` over `range()` on the worker, sizes the long statement to
+about 90 seconds from that rate, and checks the exact count. It checks success
+with a 120-second allowance and refusal with a one-second allowance, and rejects
+601 seconds. The report records the calibrated rate and the actual elapsed time.
 
 Parsed query responses carry `x-query-id`, `x-query-status-url` and
 `x-query-acceptance` (`accepted`, `not_accepted`, or `unknown`). Classified JSON

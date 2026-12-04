@@ -1,7 +1,6 @@
 use crate::util;
 use anyhow::{Context, Result, bail, ensure};
 use arrow_array::{Array, Int64Array};
-use axum::{Router, extract::State, routing::any};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use std::{
@@ -9,12 +8,17 @@ use std::{
     io::Write,
     path::PathBuf,
     process::{Command, Output},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+/// How long the long statement is sized to run. It has to exceed 60 seconds,
+/// which is what the check exists to prove, and finish well inside its
+/// 120-second allowance on a machine slower or busier than the one calibrated.
+const LONG_TARGET_SECONDS: f64 = 90.0;
+
+/// The shortest calibration run trusted to predict a long one. Shorter runs are
+/// dominated by the gateway round trip and the worker's first-statement costs.
+const CALIBRATION_SECONDS: f64 = 4.0;
 
 fn logged(
     base: &[String],
@@ -100,16 +104,63 @@ async fn query(
     Ok((id, status, body))
 }
 
-#[derive(Clone)]
-struct Slow {
-    delayed: Arc<AtomicBool>,
+/// Work that stays inside what a worker exposes to SQL. Workers refuse every
+/// file and URL outside the lake and private import staging
+/// (`engine_file_access`), so the check cannot wait on a slow external source
+/// any more; it waits on the engine instead. `calibrate` sizes `rows` on the
+/// same worker, and the count is known in advance: every third value from zero.
+fn work(rows: u64) -> String {
+    format!("SELECT count(*) AS n FROM range({rows}) t(i) WHERE i % 3 = 0")
 }
 
-async fn slow_csv(State(state): State<Slow>) -> &'static [u8] {
-    if !state.delayed.swap(true, Ordering::SeqCst) {
-        tokio::time::sleep(Duration::from_secs(65)).await;
+fn expected(rows: u64) -> i64 {
+    rows.div_ceil(3) as i64
+}
+
+/// Reads the single BIGINT a `work` statement returns.
+fn count(body: Vec<u8>) -> Result<i64> {
+    let mut reader = arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(body), None)?;
+    let batch = reader.next().context("empty Arrow result")??;
+    let values = batch
+        .column(0)
+        .as_any()
+        .downcast_ref::<Int64Array>()
+        .context("result is not BIGINT")?;
+    ensure!(batch.num_rows() == 1, "expected one row");
+    ensure!(
+        reader.next().is_none(),
+        "multiple Arrow batches were unexpected"
+    );
+    Ok(values.value(0))
+}
+
+/// Measures this worker's rate for `work`, through the gateway, so the long
+/// statement can be sized in rows rather than guessed.
+async fn calibrate(client: &reqwest::Client, url: &str, token: &str, session: &str) -> Result<f64> {
+    let mut rows: u64 = 10_000_000;
+    loop {
+        let started = Instant::now();
+        let (_, status, body) = query(client, url, token, session, &work(rows), 60).await?;
+        let elapsed = started.elapsed().as_secs_f64();
+        ensure!(
+            status.is_success(),
+            "calibration statement failed: {}",
+            String::from_utf8_lossy(&body)
+        );
+        ensure!(count(body)? == expected(rows), "wrong calibration result");
+        if elapsed >= CALIBRATION_SECONDS {
+            return Ok(rows as f64 / elapsed);
+        }
+        ensure!(
+            rows < 1 << 44,
+            "calibration never reached {CALIBRATION_SECONDS} seconds"
+        );
+        rows *= if elapsed < CALIBRATION_SECONDS / 8.0 {
+            8
+        } else {
+            2
+        };
     }
-    b"n\n42\n"
 }
 
 pub async fn run(args: Vec<String>) -> Result<()> {
@@ -166,17 +217,6 @@ pub async fn run(args: Vec<String>) -> Result<()> {
         environment: environment.clone(),
         log: log.clone(),
     };
-    let delayed = Arc::new(AtomicBool::new(false));
-    let router = Router::new()
-        .route("/{*path}", any(slow_csv))
-        .with_state(Slow {
-            delayed: delayed.clone(),
-        });
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:0").await?;
-    let slow_port = listener.local_addr()?.port();
-    let server = tokio::spawn(async move {
-        let _ = axum::serve(listener, router).await;
-    });
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(160))
         .build()?;
@@ -190,35 +230,28 @@ pub async fn run(args: Vec<String>) -> Result<()> {
         let session = util::text(opened.get("session_id")).to_owned();
         let (_, status, _) = query(&client, &url, &token, &session, "SELECT 1", 601).await?;
         ensure!(status == StatusCode::BAD_REQUEST, "601-second statement was accepted");
-        for setting in ["SET http_timeout=120", "SET http_retries=0"] {
-            let (_, status, body) = query(&client, &url, &token, &session, setting, 30).await?;
-            ensure!(status.is_success(), "setting failed: {}", String::from_utf8_lossy(&body));
-        }
-        let sql = format!("SELECT * FROM read_csv('http://host.docker.internal:{slow_port}/slow.csv',header=true,columns={{'n':'BIGINT'}})");
-        let started = std::time::Instant::now();
-        let (_, status, body) = query(&client, &url, &token, &session, &sql, 120).await?;
+        let rate = calibrate(&client, &url, &token, &session).await?;
+        let long_rows = (rate * LONG_TARGET_SECONDS) as u64;
+        let started = Instant::now();
+        let (_, status, body) = query(&client, &url, &token, &session, &work(long_rows), 120).await?;
         let elapsed = started.elapsed().as_secs_f64();
         ensure!(status.is_success(), "long statement failed: {}", String::from_utf8_lossy(&body));
         ensure!(elapsed > 60.0 && elapsed < 150.0, "unexpected statement time: {elapsed}");
-        let mut reader = arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(body), None)?;
-        let batch = reader.next().context("empty Arrow result")??;
-        let values = batch.column(0).as_any().downcast_ref::<Int64Array>().context("result is not BIGINT")?;
-        ensure!(batch.num_rows() == 1 && values.value(0) == 42, "wrong Arrow result");
-        ensure!(reader.next().is_none(), "multiple Arrow batches were unexpected");
+        let n = count(body)?;
+        ensure!(n == expected(long_rows), "wrong Arrow result: {n}");
 
-        delayed.store(false, Ordering::SeqCst);
-        let sql = format!("SELECT * FROM read_csv('http://host.docker.internal:{slow_port}/short.csv',header=true,columns={{'n':'BIGINT'}})");
-        let short_started = std::time::Instant::now();
-        let (last_request_id, status, body) = query(&client, &url, &token, &session, &sql, 1).await?;
+        let short_rows = (rate * 30.0) as u64;
+        let short_started = Instant::now();
+        let (last_request_id, status, body) = query(&client, &url, &token, &session, &work(short_rows), 1).await?;
         ensure!(!status.is_success(), "short deadline unexpectedly succeeded");
         let refusal: Value = serde_json::from_slice(&body)?;
         ensure!(matches!(refusal["failure_kind"].as_str(), Some("timeout" | "unavailable")), "unexpected short failure: {refusal}");
-        let until = std::time::Instant::now() + Duration::from_secs(90);
+        let until = Instant::now() + Duration::from_secs(90);
         let outcome = loop {
             let (_, body) = request(&client, &url, &token, Method::GET, &format!("/v1/requests/{last_request_id}"), None).await?;
             let outcome: Value = serde_json::from_slice(&body)?;
             if outcome["status"] == "timed_out" { break outcome; }
-            ensure!(std::time::Instant::now() < until, "short query did not settle: {outcome}");
+            ensure!(Instant::now() < until, "short query did not settle: {outcome}");
             tokio::time::sleep(Duration::from_secs(1)).await;
         };
         let short_elapsed = short_started.elapsed().as_secs_f64();
@@ -227,20 +260,22 @@ pub async fn run(args: Vec<String>) -> Result<()> {
         let report = json!({
             "elapsed_seconds":elapsed,
             "statement_deadline_seconds":120,
-            "rows":[{"n":42}],
+            "target_seconds":LONG_TARGET_SECONDS,
+            "calibrated_rows_per_second":rate,
+            "long_statement_rows":long_rows,
+            "rows":[{"n":n}],
             "out_of_range_601_refused":true,
             "short_deadline_refused":true,
             "short_initial_failure":refusal["failure_kind"],
             "short_final_status":outcome["status"],
             "short_deadline_elapsed_seconds":short_elapsed,
-            "scope":"actual DuckDB statement through gateway; delayed synthetic HTTP CSV",
+            "scope":"actual DuckDB statement through gateway; single-threaded in-engine work sized from a calibration run",
         });
         util::write_json(&output, &report)?;
         println!("{}", serde_json::to_string_pretty(&report)?);
         Ok(())
     }
     .await;
-    server.abort();
     drop(cleanup);
     result
 }
