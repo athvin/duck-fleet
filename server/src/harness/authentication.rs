@@ -30,6 +30,78 @@ async fn issue(admin: &Client, principal: &str, seconds: Option<u64>) -> Result<
     })
 }
 
+/// The longest lifetime the expiry checks try. A start slower than this is a
+/// failure rather than a slow runner.
+const MAX_EXPIRY_SECONDS: u64 = 64;
+
+/// A short-lived credential and what the harness's own clock can say about it.
+/// The server stamps the expiry as `now() + seconds` inside the issue request,
+/// so it lands between `sent + seconds` and `received + seconds`. Before
+/// `valid_until` the credential is certainly valid, and after `expired_by` it
+/// is certainly expired, however long the request itself took.
+struct Expiring {
+    credential: Credential,
+    seconds: u64,
+    valid_until: Instant,
+    expired_by: Instant,
+}
+
+impl Expiring {
+    async fn issue(admin: &Client, principal: &str, seconds: u64) -> Result<Self> {
+        let lifetime = Duration::from_secs(seconds);
+        let sent = Instant::now();
+        let credential = issue(admin, principal, Some(seconds)).await?;
+        Ok(Self {
+            credential,
+            seconds,
+            valid_until: sent + lifetime,
+            expired_by: Instant::now() + lifetime,
+        })
+    }
+
+    /// Whether the lifetime may have ended by `at`. A refusal before then refused
+    /// a valid credential; a refusal after it proves nothing.
+    fn may_have_expired(&self, at: Instant) -> bool {
+        at >= self.valid_until
+    }
+
+    /// Sleeps past the latest moment the credential could expire.
+    async fn wait_expired(&self) {
+        tokio::time::sleep_until((self.expired_by + Duration::from_millis(300)).into()).await;
+    }
+
+    /// The failure when setup was refused at `at`: a valid credential refused, or
+    /// a setup that never fit inside the longest lifetime tried.
+    fn refused(&self, what: &str, at: Instant, error: impl std::fmt::Display) -> anyhow::Error {
+        if self.may_have_expired(at) {
+            anyhow::anyhow!(
+                "{what} did not complete within a {}-second credential: {error}",
+                self.seconds
+            )
+        } else {
+            anyhow::anyhow!(
+                "{what} refused a credential inside its {}-second lifetime: {error}",
+                self.seconds
+            )
+        }
+    }
+
+    /// The longer lifetime to retry with when setup was refused at `at`, after
+    /// the credential may have expired; this credential is revoked first.
+    async fn retry(&self, admin: &Client, what: &str, at: Instant) -> Result<Option<u64>> {
+        if !self.may_have_expired(at) || self.seconds >= MAX_EXPIRY_SECONDS {
+            return Ok(None);
+        }
+        revoke(admin, &self.credential).await?;
+        let longer = self.seconds * 2;
+        println!(
+            "RETRY: {what} outlasted a {}-second credential; trying {longer} seconds",
+            self.seconds
+        );
+        Ok(Some(longer))
+    }
+}
+
 async fn revoke(admin: &Client, credential: &Credential) -> Result<()> {
     request_json(
         admin,
@@ -111,31 +183,50 @@ impl Pg {
     }
 }
 
+/// The ways pgwire refuses a credential: an authentication SQLSTATE, or the
+/// gateway closing the connection.
+fn auth_refusal(error: &postgres::Error) -> bool {
+    error.is_closed()
+        || error
+            .code()
+            .is_some_and(|code| matches!(code.code(), "28000" | "28P01"))
+}
+
 fn denied_pg(result: Result<Vec<postgres::SimpleQueryMessage>, postgres::Error>) -> Result<()> {
     let error = result
         .err()
         .context("invalid credential executed pgwire SQL")?;
     require(
-        error.is_closed()
-            || error
-                .code()
-                .is_some_and(|code| matches!(code.code(), "28000" | "28P01")),
+        auth_refusal(&error),
         format!("expected authentication refusal or terminated connection, got {error}"),
     )
 }
 
 async fn http_expiry(ctx: &Ctx, admin: &Client) -> Result<()> {
-    let credential = issue(admin, "auth-expiry", Some(2)).await?;
-    let client = Client::new(&ctx.url, &credential.token)?;
-    request_json(&client, Method::GET, "/v1/queries?limit=1", None).await?;
-    tokio::time::sleep(Duration::from_millis(2300)).await;
+    let mut seconds = 2;
+    let (expiring, client) = loop {
+        let expiring = Expiring::issue(admin, "auth-expiry", seconds).await?;
+        let client = Client::new(&ctx.url, &expiring.credential.token)?;
+        match request_json(&client, Method::GET, "/v1/queries?limit=1", None).await {
+            Ok(_) => break (expiring, client),
+            Err(error) if error.status == Some(401) => {
+                let at = Instant::now();
+                match expiring.retry(admin, "the first HTTP request", at).await? {
+                    Some(longer) => seconds = longer,
+                    None => return Err(expiring.refused("HTTP", at, error)),
+                }
+            }
+            Err(error) => return Err(error.into()),
+        }
+    };
+    expiring.wait_expired().await;
     // A read endpoint exercises the gateway cache itself, without a worker check
     // masking an expired entry that is still accepted by middleware.
     expect_status(
         request_json(&client, Method::GET, "/v1/queries?limit=1", None).await,
         401,
     )?;
-    revoke(admin, &credential).await?;
+    revoke(admin, &expiring.credential).await?;
     let unknown = Client::new(&ctx.url, "dfk_unknown")?;
     expect_status(
         request_json(&unknown, Method::GET, "/v1/queries", None).await,
@@ -156,15 +247,39 @@ async fn pgwire_continuity(ctx: &Ctx, admin: &Client) -> Result<()> {
     denied_pg(pg.query("select 1 /* revoked-before-lazy-open */").await)?;
     pg.close().await;
 
-    // The TTL must comfortably outlive worst-case connect plus lazy session
-    // creation for `select 1`, while still expiring before `select 2` below.
-    let expiring = issue(admin, "auth-pg-expiry", Some(15)).await?;
-    let mut pg = Pg::connect(ctx, &expiring.token).await?;
-    pg.query("select 1").await?;
-    tokio::time::sleep(Duration::from_millis(15300)).await;
+    // Establish the session inside the credential's lifetime, then cross its end.
+    // Connect plus the lazy session behind `select 1` can outlast a short
+    // lifetime on a loaded runner. That refusal is correct, so it retries with a
+    // longer lifetime instead of failing; a refusal while the credential is
+    // still certainly valid fails.
+    let mut seconds = 4;
+    let (expiring, mut pg) = loop {
+        let expiring = Expiring::issue(admin, "auth-pg-expiry", seconds).await?;
+        let refusal = match Pg::connect(ctx, &expiring.credential.token).await {
+            Ok(mut pg) => match pg.query("select 1").await {
+                Ok(_) => break (expiring, pg),
+                Err(error) if auth_refusal(&error) => error,
+                Err(error) => return Err(error.into()),
+            },
+            Err(error) => match error.downcast::<postgres::Error>() {
+                Ok(error) if auth_refusal(&error) => error,
+                Ok(error) => return Err(error.into()),
+                Err(error) => return Err(error),
+            },
+        };
+        let at = Instant::now();
+        match expiring
+            .retry(admin, "pgwire connect and first statement", at)
+            .await?
+        {
+            Some(longer) => seconds = longer,
+            None => return Err(expiring.refused("pgwire", at, refusal)),
+        }
+    };
+    expiring.wait_expired().await;
     denied_pg(pg.query("select 2 /* expired-established-pgwire */").await)?;
     pg.close().await;
-    revoke(admin, &expiring).await?;
+    revoke(admin, &expiring.credential).await?;
 
     let revoked = issue(admin, "auth-pg-revoke", None).await?;
     let mut pg = Pg::connect(ctx, &revoked.token).await?;
