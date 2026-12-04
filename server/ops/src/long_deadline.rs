@@ -1,6 +1,8 @@
-use crate::util;
+use crate::{
+    util,
+    workload::{calibrate, count, expected, work},
+};
 use anyhow::{Context, Result, bail, ensure};
-use arrow_array::{Array, Int64Array};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use std::{
@@ -15,10 +17,6 @@ use std::{
 /// which is what the check exists to prove, and finish well inside its
 /// 120-second allowance on a machine slower or busier than the one calibrated.
 const LONG_TARGET_SECONDS: f64 = 90.0;
-
-/// The shortest calibration run trusted to predict a long one. Shorter runs are
-/// dominated by the gateway round trip and the worker's first-statement costs.
-const CALIBRATION_SECONDS: f64 = 4.0;
 
 fn logged(
     base: &[String],
@@ -102,65 +100,6 @@ async fn query(
     )
     .await?;
     Ok((id, status, body))
-}
-
-/// Work that stays inside what a worker exposes to SQL. Workers refuse every
-/// file and URL outside the lake and private import staging
-/// (`engine_file_access`), so the check cannot wait on a slow external source
-/// any more; it waits on the engine instead. `calibrate` sizes `rows` on the
-/// same worker, and the count is known in advance: every third value from zero.
-fn work(rows: u64) -> String {
-    format!("SELECT count(*) AS n FROM range({rows}) t(i) WHERE i % 3 = 0")
-}
-
-fn expected(rows: u64) -> i64 {
-    rows.div_ceil(3) as i64
-}
-
-/// Reads the single BIGINT a `work` statement returns.
-fn count(body: Vec<u8>) -> Result<i64> {
-    let mut reader = arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(body), None)?;
-    let batch = reader.next().context("empty Arrow result")??;
-    let values = batch
-        .column(0)
-        .as_any()
-        .downcast_ref::<Int64Array>()
-        .context("result is not BIGINT")?;
-    ensure!(batch.num_rows() == 1, "expected one row");
-    ensure!(
-        reader.next().is_none(),
-        "multiple Arrow batches were unexpected"
-    );
-    Ok(values.value(0))
-}
-
-/// Measures this worker's rate for `work`, through the gateway, so the long
-/// statement can be sized in rows rather than guessed.
-async fn calibrate(client: &reqwest::Client, url: &str, token: &str, session: &str) -> Result<f64> {
-    let mut rows: u64 = 10_000_000;
-    loop {
-        let started = Instant::now();
-        let (_, status, body) = query(client, url, token, session, &work(rows), 60).await?;
-        let elapsed = started.elapsed().as_secs_f64();
-        ensure!(
-            status.is_success(),
-            "calibration statement failed: {}",
-            String::from_utf8_lossy(&body)
-        );
-        ensure!(count(body)? == expected(rows), "wrong calibration result");
-        if elapsed >= CALIBRATION_SECONDS {
-            return Ok(rows as f64 / elapsed);
-        }
-        ensure!(
-            rows < 1 << 44,
-            "calibration never reached {CALIBRATION_SECONDS} seconds"
-        );
-        rows *= if elapsed < CALIBRATION_SECONDS / 8.0 {
-            8
-        } else {
-            2
-        };
-    }
 }
 
 pub async fn run(args: Vec<String>) -> Result<()> {

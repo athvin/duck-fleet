@@ -21,6 +21,7 @@ mod scale;
 mod team;
 mod util;
 mod worker_resources;
+mod workload;
 
 use anyhow::{Context, Result, bail};
 
@@ -71,6 +72,7 @@ async fn main() -> Result<()> {
         "kind-harness-job" => kind_transform::harness_job(args),
         "kind-await-job" => kind_transform::await_job(args),
         "kind-team-namespace-probe" => team::run_probe(args).await,
+        "kind-active-statement" => team::run_active_statement(args).await,
         "kind-gateway-ownership" => team::run_gateway_ownership(args).await,
         "aws-ci-test" => aws_ci::run(args),
         "aws-wait-rollout" => aws_rollout::run(args),
