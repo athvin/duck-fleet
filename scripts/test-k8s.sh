@@ -730,18 +730,29 @@ if kubectl --context "$CONTEXT" get namespace "$TEAM" > /dev/null 2>&1; then
   echo "namespace $TEAM survived deprovisioning" >&2
   exit 1
 fi
-removed=$(sed -n "s/^Namespace $TEAM removed in \([0-9]*\)s\.$/\1/p" artifacts/kind/team-teardown.log)
+drained=$(sed -n "s/^Compute in $TEAM drained in \\([0-9]*\\)s\\.$/\\1/p" artifacts/kind/team-teardown.log)
+removed=$(sed -n "s/^Namespace $TEAM removed in \\([0-9]*\\)s\\.$/\\1/p" artifacts/kind/team-teardown.log)
+if [ -z "$drained" ] || [ -z "$removed" ]; then
+  echo 'the teardown log lacks its drain or removal time' >&2
+  exit 1
+fi
 # Half the remaining time leaves room for a worker that ran faster than its
-# calibration; an idle teardown of the same namespace takes about 16 seconds.
-if [ -z "$removed" ] || ((removed < remaining / 2)); then
-  echo "teardown took ${removed:-?}s with ${remaining}s of active work left: the drain did not wait" >&2
+# calibration; an idle drain takes seconds.
+if ((drained < remaining / 2)); then
+  echo "compute drained in ${drained}s with ${remaining}s of active work left: the drain did not wait" >&2
   exit 1
 fi
 if ! grep -F 'finishing active SQL' artifacts/kind/team-teardown.log > /dev/null; then
   echo 'the team worker never logged that it was finishing active SQL' >&2
   exit 1
 fi
-echo "PASS: teardown with ${remaining}s of active work left finished in ${removed}s, inside its bound"
+# With no pods left when the namespace is deleted, Kubernetes has no reason to
+# wait out half a pod grace before removing the rest.
+if ((removed - drained > 60)); then
+  echo "the namespace took $((removed - drained))s to go after its compute drained" >&2
+  exit 1
+fi
+echo "PASS: with ${remaining}s of active work left, compute drained in ${drained}s and the namespace was gone at ${removed}s"
 "${KUBE[@]}" get deployment server > /dev/null
 echo 'PASS: a second namespace was provisioned, isolated at the network even with the'
 echo '      right password, and removed whole while the first namespace felt nothing'
