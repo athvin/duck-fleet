@@ -707,14 +707,41 @@ then
 fi
 bash scripts/ops.sh kind-team-namespace-probe --port "$team_port" \
   --source-port "$source_port" --context "$CONTEXT" --namespace "$TEAM" --source-namespace "$NS"
+# Tear the namespace down with work in flight (#129). A statement still
+# executing when the namespace is deleted must hold the worker's drain open
+# rather than be cut, and the deletion must still finish inside the bound
+# deprovision-namespace.sh derives from the pods' termination grace.
+finish=$(bash scripts/ops.sh kind-active-statement --port "$team_port" --context "$CONTEXT" \
+  --namespace "$TEAM" --seconds 120 --output artifacts/kind/team-active-statement.json)
 kill "$team_forward" 2> /dev/null || true
 kill "$source_forward" 2> /dev/null || true
-DUCKFLEET_CONFIRM_DEPROVISION=yes DUCKFLEET_KUBE_CONTEXT="$CONTEXT" \
-  bash scripts/deprovision-namespace.sh "$TEAM"
+remaining=$((finish - $(date +%s)))
+if ((remaining < 60)); then
+  echo "the active statement is due to finish in ${remaining}s, too soon to show the drain waits" >&2
+  exit 1
+fi
+if ! DUCKFLEET_CONFIRM_DEPROVISION=yes DUCKFLEET_KUBE_CONTEXT="$CONTEXT" \
+  bash scripts/deprovision-namespace.sh "$TEAM" > artifacts/kind/team-teardown.log 2>&1; then
+  cat artifacts/kind/team-teardown.log
+  exit 1
+fi
+cat artifacts/kind/team-teardown.log
 if kubectl --context "$CONTEXT" get namespace "$TEAM" > /dev/null 2>&1; then
   echo "namespace $TEAM survived deprovisioning" >&2
   exit 1
 fi
+removed=$(sed -n "s/^Namespace $TEAM removed in \([0-9]*\)s\.$/\1/p" artifacts/kind/team-teardown.log)
+# Half the remaining time leaves room for a worker that ran faster than its
+# calibration; an idle teardown of the same namespace takes about 16 seconds.
+if [ -z "$removed" ] || ((removed < remaining / 2)); then
+  echo "teardown took ${removed:-?}s with ${remaining}s of active work left: the drain did not wait" >&2
+  exit 1
+fi
+if ! grep -F 'finishing active SQL' artifacts/kind/team-teardown.log > /dev/null; then
+  echo 'the team worker never logged that it was finishing active SQL' >&2
+  exit 1
+fi
+echo "PASS: teardown with ${remaining}s of active work left finished in ${removed}s, inside its bound"
 "${KUBE[@]}" get deployment server > /dev/null
 echo 'PASS: a second namespace was provisioned, isolated at the network even with the'
 echo '      right password, and removed whole while the first namespace felt nothing'

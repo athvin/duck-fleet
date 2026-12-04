@@ -1,11 +1,11 @@
-use crate::util;
+use crate::{util, workload};
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     process::{Child, Command, Stdio},
-    time::Duration,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub fn secret_values(context: &str, namespace: &str) -> Result<BTreeMap<String, String>> {
@@ -274,6 +274,116 @@ pub async fn run_probe(args: Vec<String>) -> Result<()> {
     println!(
         "PASS: the team namespace serves its own lake, and the neighbour's catalog is unreachable even with the right password"
     );
+    Ok(())
+}
+
+/// Starts a statement in `--namespace` and returns while the worker is still
+/// executing it, so the teardown that follows deletes the namespace with work in
+/// flight. The statement is sized from a calibration run to last `--seconds`.
+/// Returning drops the client mid-request; a disconnect does not cancel
+/// accepted work, so the worker carries on. Prints only the Unix second the
+/// worker should finish it, for the caller's arithmetic, and writes the detail
+/// to `--output`.
+pub async fn run_active_statement(args: Vec<String>) -> Result<()> {
+    let mut args = args;
+    let port: u16 = util::option(&mut args, "--port")
+        .context("--port is required")?
+        .parse()?;
+    let context = util::option(&mut args, "--context").context("--context is required")?;
+    let namespace = util::option(&mut args, "--namespace").context("--namespace is required")?;
+    let seconds: f64 = util::option(&mut args, "--seconds")
+        .context("--seconds is required")?
+        .parse()?;
+    let output = util::option(&mut args, "--output").context("--output is required")?;
+    util::reject_extra(&args, 0)?;
+    ensure!(
+        (10.0..=300.0).contains(&seconds),
+        "--seconds must be between 10 and 300"
+    );
+    let token = secret_values(&context, &namespace)?["DUCKFLEET_TOKEN"].clone();
+    let url = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(600))
+        .build()?;
+    let opened = call(
+        port,
+        &token,
+        Method::POST,
+        "/v1/sessions",
+        Some(json!({})),
+        70,
+    )
+    .await?;
+    let opened: Value = serde_json::from_slice(&opened)?;
+    let session = util::text(opened.get("session_id")).to_owned();
+    let rate = workload::calibrate(&client, &url, &token, &session).await?;
+    let rows = (rate * seconds) as u64;
+    // Twice the expected run, so a slower worker still finishes rather than
+    // timing out while the namespace is being deleted.
+    let allowance = (seconds * 2.0).ceil() as u64;
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let statement = {
+        let (client, url, token, session, request_id) = (
+            client.clone(),
+            url.clone(),
+            token.clone(),
+            session.clone(),
+            request_id.clone(),
+        );
+        tokio::spawn(async move {
+            let sql = workload::work(rows);
+            workload::submit(
+                &client,
+                &url,
+                &token,
+                &session,
+                &request_id,
+                &sql,
+                allowance,
+            )
+            .await
+        })
+    };
+    let until = Instant::now() + Duration::from_secs(60);
+    let record = loop {
+        if statement.is_finished() {
+            let (status, body) = statement.await??;
+            bail!(
+                "the long statement ended before teardown: HTTP {status}: {}",
+                String::from_utf8_lossy(&body)
+            );
+        }
+        let path = format!("/v1/requests/{request_id}");
+        let (status, body) = response(port, &token, Method::GET, &path, None, 30).await?;
+        // 404 until the gateway has recorded the request.
+        if status.is_success() {
+            let record: Value = serde_json::from_slice(&body)?;
+            match record["status"].as_str() {
+                Some("executing" | "running") => break record,
+                Some("queued" | "preparing") => {}
+                _ => bail!("the long statement settled before teardown: {record}"),
+            }
+        }
+        ensure!(
+            Instant::now() < until,
+            "the long statement never started executing"
+        );
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    let executing = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+    let finish = executing + rows as f64 / rate;
+    let report = json!({
+        "request_id": request_id,
+        "status_at_handoff": record["status"],
+        "target_seconds": seconds,
+        "calibrated_rows_per_second": rate,
+        "rows": rows,
+        "allowance_seconds": allowance,
+        "executing_at_unix": executing,
+        "expected_finish_unix": finish,
+    });
+    util::write_json(std::path::PathBuf::from(output), &report)?;
+    println!("{}", finish.ceil() as u64);
     Ok(())
 }
 
