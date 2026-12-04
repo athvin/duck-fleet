@@ -45,6 +45,25 @@ if [[ -n "${DUCKFLEET_PLACEMENT_VALUES:-}" ]]; then
   [[ -f "$DUCKFLEET_PLACEMENT_VALUES" ]] || { echo 'DUCKFLEET_PLACEMENT_VALUES is not a file' >&2; exit 1; }
   fan_values+=(-f "$DUCKFLEET_PLACEMENT_VALUES")
 fi
+# The lake a running namespace already uses is a fact about that namespace, like the
+# API server address above. provision-namespace.sh gives each namespace its own
+# `<namespace>/lake`. Without this, the chart default `lake` points new workers at
+# another data path: DuckLake refuses to attach, and the rollout crash-loops until it
+# times out. That happened on duckfleet-demo on 2026-12-04. An explicit lakePrefix
+# in values.json still wins.
+if [[ -z $(jq -r '.lakePrefix // empty' artifacts/aws/values.json) ]]; then
+  live_data_path=$("${KUBE[@]}" get deployments -o json |
+    jq -r '[.items[].spec.template.spec.containers[].env[]? | select(.name == "S3_DATA_PATH") | .value] | unique | if length > 1 then error("workloads disagree on S3_DATA_PATH") else (.[0] // "") end')
+  if [[ -n "$live_data_path" ]]; then
+    live_prefix=${live_data_path#s3://*/}
+    live_prefix=${live_prefix%/}
+    [[ -n "$live_prefix" && "$live_prefix" != "$live_data_path" ]] || {
+      echo "Cannot read the lake prefix from S3_DATA_PATH=$live_data_path" >&2; exit 1;
+    }
+    echo "Keeping the namespace's existing lake prefix: $live_prefix"
+    fan_values+=(--set-string "lakePrefix=$live_prefix")
+  fi
+fi
 # `${a[@]+"${a[@]}"}` rather than `"${a[@]}"`: macOS ships bash 3.2, where an
 # empty array under `set -u` is an unbound variable and aborts the deploy.
 helm upgrade --install duckfleet infra/helm/duckfleet --kube-context "$KUBE_CONTEXT" \

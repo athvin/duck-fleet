@@ -34,6 +34,13 @@ spec:
     metadata:
       annotations:
         duckfleet.io/platform-schema: {{ include "duckfleet.platformSchema" . | quote }}
+        {{- if .Values.isolatedCompute.enabled }}
+        # The gateway reads the isolated pod template once, at startup (`configure` in
+        # isolated.rs). A change to it must roll the gateway, or new sessions keep the
+        # old spec. On duckfleet-demo (2026-12-04) a lake prefix correction reached the
+        # workers, while isolated pods kept the stale data path and could not attach.
+        checksum/isolated-pod: {{ include "duckfleet.isolatedPod" . | sha256sum | quote }}
+        {{- end }}
       labels: {app: duckfleet-gateway}
     spec:
       # The gateway drains like a worker: proxied statements share the same 600-second
