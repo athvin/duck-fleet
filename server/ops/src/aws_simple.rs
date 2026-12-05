@@ -19,6 +19,8 @@ pub fn validate_plan(plan: &Value) -> Result<()> {
         "aws_s3_bucket_lifecycle_configuration.lake",
         "aws_ecr_repository.images[\"worker\"]",
         "aws_ecr_repository.images[\"dbt\"]",
+        "aws_ecr_lifecycle_policy.images[\"worker\"]",
+        "aws_ecr_lifecycle_policy.images[\"dbt\"]",
     ]
     .into_iter()
     .collect();
@@ -781,6 +783,8 @@ mod tests {
         validate_plan(&plan).unwrap();
         plan["resource_changes"][0]["change"]["actions"] = json!(["delete"]);
         assert!(validate_plan(&plan).is_err());
+        let lifecycle = json!({"complete":true,"errored":false,"resource_changes":[{"address":"aws_ecr_lifecycle_policy.images[\"worker\"]","mode":"managed","change":{"actions":["create"]}}]});
+        validate_plan(&lifecycle).unwrap();
         let index = json!({"manifests":[
             {"platform":{"os":"linux","architecture":"amd64"}},
             {"platform":{"os":"linux","architecture":"arm64"}},
