@@ -97,6 +97,30 @@ resource "aws_ecr_repository" "images" {
   image_scanning_configuration { scan_on_push = true }
   encryption_configuration { encryption_type = "AES256" }
 }
+# Without a policy every CI build stays forever: ~760 manifests each by 2026-12-05,
+# growing ~30 a day. Expiry keys on the last PULL, not the push, because the demo
+# runs a pinned digest for weeks. EKS Auto Mode replaces a node at least every 21
+# days and each new node pulls the image, so a running release is re-pulled inside
+# the 30-day window. A release left suspended for longer than 30 days must be
+# re-published before it is resumed. ECR never expires a platform image while an
+# index that references it remains, so a multi-arch release is removed whole.
+resource "aws_ecr_lifecycle_policy" "images" {
+  for_each   = aws_ecr_repository.images
+  repository = each.value.name
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "Expire images not pulled in 30 days"
+      selection = {
+        tagStatus   = "any"
+        countType   = "sinceImagePulled"
+        countUnit   = "days"
+        countNumber = 30
+      }
+      action = { type = "expire" }
+    }]
+  })
+}
 output "namespace" { value = local.namespace }
 output "bucket" { value = aws_s3_bucket.lake.id }
 output "image_repositories" { value = { for name, repo in aws_ecr_repository.images : name => repo.repository_url } }

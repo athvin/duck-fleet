@@ -11,6 +11,12 @@ run "isolated_dev_resources" {
   }
   assert {
     condition     = alltrue([for repo in aws_ecr_repository.images : repo.image_tag_mutability == "IMMUTABLE" && !repo.force_delete])
-    error_message = "Published revisions must be immutable and retained."
+    error_message = "Published revisions must be immutable, and a repository never deleted with its images."
+  }
+  assert {
+    condition = alltrue([for name, policy in aws_ecr_lifecycle_policy.images : [for rule in jsondecode(policy.policy).rules :
+      rule.selection.countType == "sinceImagePulled" && rule.selection.countNumber >= 30
+    ] == [true]])
+    error_message = "Expire only on last pull, after at least 30 days: a running release is re-pulled at most every 21 days, when Auto Mode replaces its node."
   }
 }
