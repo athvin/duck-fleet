@@ -5,7 +5,7 @@ cd "$ROOT"
 assert_cluster
 
 case "${DUCKFLEET_DEMO_TRIAL:?}" in
-  scale-1|scale-10|scale-100|fanout|https-default) ;;
+  scale-1|scale-10|scale-100|fanout) ;;
   *) echo "unknown demo trial" >&2; exit 64 ;;
 esac
 umask 077
@@ -14,13 +14,12 @@ forward=''
 credential_id=''
 schema=''
 issuer_url=http://127.0.0.1:18080
-analyst_url=$issuer_url
 
 analyst() {
   (
     cd "$ROOT/demo-project"
     env -i HOME="$work/home" PATH="$work/bin:/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 \
-      DUCKFLEET_URL="$analyst_url" DUCKFLEET_SCHEMA="$schema" DBT_SEND_ANONYMOUS_USAGE_STATS=false \
+      DUCKFLEET_URL="$issuer_url" DUCKFLEET_SCHEMA="$schema" DBT_SEND_ANONYMOUS_USAGE_STATS=false \
       bash -c 'IFS= read -r DUCKFLEET_TOKEN; export DUCKFLEET_TOKEN; exec "$@"' analyst "$@" < "$work/analyst"
   )
 }
@@ -70,14 +69,6 @@ curl -sf -o /dev/null http://127.0.0.1:18080/healthz
   "${KUBE[@]}" get secret duckfleet-dev -o jsonpath='{.data.DUCKFLEET_TOKEN}' | base64 -d
   printf '\n'
 } > "$work/issuer"
-if [[ "$DUCKFLEET_DEMO_TRIAL" == https-default ]]; then
-  host=$("${KUBE[@]}" get configmap duckfleet-exposure -o jsonpath='{.data.host}')
-  [[ "$host" == duckfleet-demo.dupezero.com ]] || {
-    echo 'HTTPS demo requires the configured duckfleet-demo.dupezero.com Ingress.' >&2; exit 1;
-  }
-  bash scripts/aws/check-exposure.sh
-  analyst_url="https://$host"
-fi
 trial_id=$(bash scripts/ops.sh random-id)
 principal="demo-eks-$trial_id"
 jq -nc --arg name "$principal" '{principal:$name,expires_seconds:7200}' | \
@@ -92,8 +83,6 @@ case "$DUCKFLEET_DEMO_TRIAL" in
   fanout)
     schema="demo_verify_$trial_id"
     analyst timeout 6900 ./fanout ;;
-  https-default)
-    analyst timeout 6900 ./verify --scale 1 --measure-storage ;;
   scale-*)
     analyst timeout 6900 ./verify --scale "${DUCKFLEET_DEMO_TRIAL#scale-}" --measure-storage ;;
 esac

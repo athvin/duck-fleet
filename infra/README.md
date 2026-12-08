@@ -57,27 +57,15 @@ For a namespace configured with the optional EKS Auto Mode ALB, deployment waits
 
 The operator boundary records the ARN in the namespace's `duckfleet-exposure` ConfigMap. For an existing boundary, the operator can refresh it, set `DUCKFLEET_EXPOSURE_CERTIFICATE_ARN` for the deploy, or run with read access to its IngressClassParams. For a proxied record, set the DNS record to DNS only and point it at the hostname in the Ingress status.
 
-The disposable AWS harness runs in `duckfleet-dev`. The public EKS demo runs in
-`duckfleet-demo`, with its own analyst credential and Ingress. Run the public
-checks from a fresh checkout of the [demo project](https://github.com/athvin/duck-fleet-demo-dbt)
-with `./verify` or `./ci/verify_contract.py --fresh-build`. The demo repository's
-manual workflow runs the same checks with its configured named analyst:
+The disposable AWS harness runs in `duckfleet-dev`. To verify your own gateway,
+use a named analyst credential and run `./verify` or
+`./ci/verify_contract.py --fresh-build` from the
+[demo project](https://github.com/athvin/duck-fleet-demo-dbt). Its pull
+requests run in disposable Kind clusters.
 
-```sh
-gh workflow run eks-demo.yml --repo athvin/duck-fleet-demo-dbt --ref main -f trial=default
-gh workflow run eks-demo.yml --repo athvin/duck-fleet-demo-dbt --ref main -f trial=contract
-```
-
-The same demo workflow accepts `trial=scale-1`, `scale-10`, `scale-100`
-and `fanout`. Use a runner whose egress is approved for the endpoint.
 Private verification through the AWS workflow needs a Kubernetes port-forward.
 The standard er-dev deploy identity lacks this permission. A private trial
 checks the effective identity before provisioning resources or publishing images.
-
-The default run publishes `verification.json`. The contract run publishes
-`verified-contract.json` with the fresh and stale source observations and the
-serving model's rejected type. The namespace operator retains the existing
-`https-default` shell trial for a local checkout pointed at the public demo namespace.
 
 ### Restrict clients reaching the ALB
 
@@ -87,7 +75,7 @@ The renderer sets the native EKS Auto Mode `IngressClassParams.spec.inboundCIDRs
 field. This controls client connections to the HTTPS listener. The separate
 `exposure.loadBalancer.sourceCidrs` setting permits the ALB's VPC addresses to
 reach gateway pods. Before applying, include the egress of every approved dbt
-client, including any runner that must reach the public demo.
+client, including any runner that must reach your gateway.
 
 For clients with a private route such as VPN or peering, set
 `DUCKFLEET_EXPOSURE_SCHEME=internal`. You may also provide a client allowlist.
