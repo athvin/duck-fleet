@@ -1,4 +1,4 @@
-use crate::client::{Client, RemoteError};
+use duckfleet::client::{Client, RemoteError};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -13,7 +13,7 @@ pub struct HistoryOptions {
 }
 
 pub async fn history(url: &str, token: &str, options: HistoryOptions) -> Result<(), RemoteError> {
-    let client = crate::client::cli_client(url, token)?;
+    let client = crate::cli::cli_client(url, token)?;
     let interrupt = tokio::signal::ctrl_c();
     tokio::pin!(interrupt);
     let mut previous = BTreeSet::new();
@@ -145,7 +145,7 @@ pub struct ProfileOptions {
 }
 
 pub async fn profile(url: &str, token: &str, options: ProfileOptions) -> Result<(), RemoteError> {
-    let client = crate::client::cli_client(url, token)?;
+    let client = crate::cli::cli_client(url, token)?;
     let detail = get_value(&client, &format!("/v1/queries/{}", options.id)).await?;
     if options.raw {
         let profile = detail["profile"].clone();

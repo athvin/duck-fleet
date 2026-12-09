@@ -1,4 +1,4 @@
-use crate::client::{Client, RemoteConnection, RemoteError};
+use duckfleet::client::{Client, RemoteConnection, RemoteError};
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::Path;
@@ -39,7 +39,7 @@ pub async fn run(url: &str, token: &str, options: Options) -> Result<(), RemoteE
     }
     let id = Uuid::new_v4();
     let digest = file_digest(path).await?;
-    let client = crate::client::cli_client(url, token)?;
+    let client = crate::cli::cli_client(url, token)?;
     eprintln!(
         "transfer: request_id {id}; uploading {} bytes",
         metadata.len()
@@ -140,7 +140,7 @@ async fn execute(
     staging_url: &str,
     options: &Options,
 ) -> Result<(), RemoteError> {
-    let mut connection = crate::client::open_cli(
+    let mut connection = crate::cli::open_cli(
         url,
         token,
         "import",

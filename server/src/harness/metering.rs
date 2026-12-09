@@ -6,7 +6,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use super::{Ctx, request_json, require, rows_eq, sql};
-use crate::client::Client;
+use duckfleet::client::Client;
 
 async fn budget(client: &Client) -> anyhow::Result<Value> {
     Ok(request_json(client, Method::GET, "/v1/budget", None).await?)

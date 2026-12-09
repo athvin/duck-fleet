@@ -1,7 +1,7 @@
 //! End-to-end constrained metadata SQL over HTTP and the reserved pgwire database.
 use super::{Ctx, expect_status, request_json, require};
-use crate::client::{Client, RemoteConnection, RemoteError};
 use anyhow::{Context, Result};
+use duckfleet::client::{Client, RemoteConnection, RemoteError};
 use reqwest::Method;
 use serde_json::{Value, json};
 use std::time::Duration;

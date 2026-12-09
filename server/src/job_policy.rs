@@ -354,10 +354,6 @@ mod tests {
             duckfleet::protocol::MAX_MANIFEST_BYTES,
             crate::artifacts::MAX_MANIFEST_BYTES
         );
-        assert_eq!(
-            duckfleet::protocol::DEFAULT_QUEUE_TIMEOUT,
-            crate::query::DEFAULT_QUEUE_TIMEOUT
-        );
     }
 
     use super::*;

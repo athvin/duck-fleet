@@ -6,7 +6,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use super::{Ctx, expect_status, request_json, require, rows_eq, sql};
-use crate::client::{Client, RemoteConnection};
+use duckfleet::client::{Client, RemoteConnection};
 
 struct Credential {
     id: String,

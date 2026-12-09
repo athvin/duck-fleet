@@ -1,4 +1,4 @@
-//! Shared policy and projection boundary for HTTP metadata and future system SQL.
+//! Shared policy and projection boundary for HTTP metadata and system SQL.
 //! Visibility is applied by PostgreSQL before pagination; sensitive columns are
 //! independent permissions, never inferred from permission to see a row.
 use crate::{

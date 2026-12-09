@@ -6,7 +6,7 @@
 //! IDs and the observed metrics it relies on, and falls back to
 //! `insufficient_evidence` rather than inventing precision.
 
-use crate::client::{Client, RemoteError};
+use duckfleet::client::{Client, RemoteError};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -97,7 +97,7 @@ pub async fn run(
     thresholds: Thresholds,
     format: &str,
 ) -> Result<(), RemoteError> {
-    let client = crate::client::cli_client(url, token)?;
+    let client = crate::cli::cli_client(url, token)?;
     let (subject_json, records) = match subject {
         Subject::Query { id, samples } => {
             let detail = get(&client, &format!("/v1/queries/{id}")).await?;

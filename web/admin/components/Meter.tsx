@@ -1,10 +1,10 @@
 import { StatusIcon, type Severity } from "./Status";
 
 /** Usage at or above these shares of the limit changes the fill's severity. */
-export const WARN_AT = 0.8;
-export const CRITICAL_AT = 0.95;
+const WARN_AT = 0.8;
+const CRITICAL_AT = 0.95;
 
-export function meterSeverity(share: number): Severity {
+function meterSeverity(share: number): Severity {
   if (share >= CRITICAL_AT) return "critical";
   if (share >= WARN_AT) return "warning";
   return "info";

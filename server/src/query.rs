@@ -44,7 +44,6 @@ pub(crate) fn pgwire_execution_timeout(mode: Mode) -> u64 {
     }
 }
 
-pub(crate) const DEFAULT_QUEUE_TIMEOUT: u64 = 10;
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Acceptance {
@@ -62,7 +61,7 @@ impl Acceptance {
     }
 }
 fn queue_timeout() -> u64 {
-    DEFAULT_QUEUE_TIMEOUT
+    duckfleet::protocol::DEFAULT_QUEUE_TIMEOUT
 }
 fn context() -> Value {
     json!({})
@@ -304,7 +303,7 @@ mod tests {
         // settled it, or it would stop waiting while the statement still runs.
         assert_eq!(
             request.transport_timeout(Mode::Isolated).as_secs(),
-            MAX_EXECUTION_TIMEOUT + DEFAULT_QUEUE_TIMEOUT + 15
+            MAX_EXECUTION_TIMEOUT + duckfleet::protocol::DEFAULT_QUEUE_TIMEOUT + 15
         );
 
         // An explicit value is the caller's on either tier, and stays bounded.

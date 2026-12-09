@@ -10,7 +10,7 @@ use tokio::process::Command;
 use uuid::Uuid;
 
 use super::{Ctx, request_json, rows_eq, sql};
-use crate::client::RemoteConnection;
+use duckfleet::client::RemoteConnection;
 
 const LIST: &str = "SELECT table_name, table_type FROM information_schema.tables WHERE table_catalog = 'lake' AND table_schema = 'target'";
 const TYPE: &str = "SELECT table_type FROM information_schema.tables WHERE table_catalog = 'lake' AND table_schema = 'target' AND table_name = 'Fixed Table' LIMIT 1";

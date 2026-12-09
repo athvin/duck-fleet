@@ -1,7 +1,7 @@
 //! Real reader/writer authority over HTTP and pgwire, with no credential mocks.
 use super::{Ctx, request_json, require, sql};
-use crate::client::{Client, RemoteConnection};
 use anyhow::{Context, Result};
+use duckfleet::client::{Client, RemoteConnection};
 use reqwest::Method;
 use serde_json::{Value, json};
 use std::time::Duration;

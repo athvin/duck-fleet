@@ -33,7 +33,7 @@ pub(super) async fn exercise(ctx: &Ctx) -> Result<()> {
                 }
             }
         }
-        Ok::<(), crate::client::RemoteError>(())
+        Ok::<(), duckfleet::client::RemoteError>(())
     });
     let started = Instant::now();
     let now = chrono::Utc::now();
@@ -185,13 +185,13 @@ pub(super) async fn exercise(ctx: &Ctx) -> Result<()> {
     Ok(())
 }
 
-async fn open_member(client: &crate::client::Client, body: &Value) -> Result<Value> {
+async fn open_member(client: &duckfleet::client::Client, body: &Value) -> Result<Value> {
     let bytes = client
         .request(
             Method::POST,
             "/v1/sessions",
             Some(body),
-            crate::client::OPEN_TIMEOUT,
+            duckfleet::client::OPEN_TIMEOUT,
         )
         .await?;
     Ok(serde_json::from_slice(&bytes)?)

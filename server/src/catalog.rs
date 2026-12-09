@@ -1,4 +1,5 @@
-use crate::client::{QueryResult, RemoteConnection, RemoteError};
+use crate::cli::local_error;
+use duckfleet::client::{QueryResult, RemoteConnection, RemoteError};
 use serde_json::Value;
 
 pub enum Request {
@@ -54,7 +55,7 @@ pub(crate) async fn resolve_table(
     name: &str,
 ) -> Result<ResolvedRelation, RemoteError> {
     let parsed = parse_relation(name)?;
-    let queue = crate::query::DEFAULT_QUEUE_TIMEOUT;
+    let queue = duckfleet::protocol::DEFAULT_QUEUE_TIMEOUT;
     let current = query(connection, "SELECT current_catalog()", Vec::new(), queue).await?;
     if let Some(catalog) = &parsed.catalog
         && current.rows.first().and_then(|row| row[0].as_deref()) != Some(catalog.as_str())
@@ -95,7 +96,7 @@ pub async fn run(
     format: &str,
     queue_timeout: u64,
 ) -> Result<(), RemoteError> {
-    let mut connection = crate::client::open_cli(url, token, "catalog", None, None, 90).await?;
+    let mut connection = crate::cli::open_cli(url, token, "catalog", None, None, 90).await?;
     let result = execute(&connection, request, queue_timeout).await;
     let close = connection.close().await;
     let (rows, notice) = result?;
@@ -312,18 +313,6 @@ async fn query(
 
 fn quote_identifier(identifier: &str) -> String {
     format!("\"{}\"", identifier.replace('"', "\"\""))
-}
-
-fn local_error(kind: &str, message: impl Into<String>) -> RemoteError {
-    RemoteError {
-        status: None,
-        failure_kind: Some(kind.into()),
-        retry_safe: true,
-        message: message.into(),
-        request_id: None,
-        acceptance: Some("not_accepted".into()),
-        status_url: None,
-    }
 }
 
 pub fn validate_relation(name: &str) -> Result<(), String> {

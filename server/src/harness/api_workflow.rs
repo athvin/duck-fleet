@@ -9,7 +9,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use super::{Ctx, request_json, require, rows_eq, sql_params};
-use crate::client::RemoteConnection;
+use duckfleet::client::RemoteConnection;
 
 const SCHEMA: &str = "api_demo";
 

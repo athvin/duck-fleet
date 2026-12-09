@@ -324,7 +324,7 @@ Debug builds read `web/admin/out` from disk on every request, so after the first
 
 ## Source-based development
 
-The native crate reuses the command implementation in `server/src/cli.rs` and HTTP/Arrow transport in `server/src/client.rs`; it is not a second client implementation.
+The native crate reuses the command implementation in `server/src/cli.rs` and HTTP/Arrow transport in `server/sdk/src/client.rs`; it is not a second client implementation.
 
 ```sh
 cd server

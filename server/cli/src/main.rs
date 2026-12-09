@@ -8,9 +8,6 @@ mod catalog;
 mod cli;
 #[path = "../../src/cli_config.rs"]
 mod cli_config;
-#[allow(dead_code)]
-#[path = "../../src/client.rs"]
-mod client;
 #[path = "../../src/dev.rs"]
 mod dev;
 #[path = "../../src/export_cli.rs"]
@@ -31,9 +28,6 @@ mod credentials {
 }
 mod metadata {
     pub(crate) use crate::protocol::find_relation;
-}
-mod query {
-    pub(crate) const DEFAULT_QUEUE_TIMEOUT: u64 = duckfleet::protocol::DEFAULT_QUEUE_TIMEOUT;
 }
 
 #[tokio::main]

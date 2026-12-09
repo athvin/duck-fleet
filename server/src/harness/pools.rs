@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 use super::{Ctx, cli, expect_status, request_json, require, rows_eq, sql};
-use crate::client::Client;
+use duckfleet::client::Client;
 
 async fn refused(ctx: &Ctx, compute: Value, status: u16, kind: &str) -> Result<()> {
     let error = expect_status(
