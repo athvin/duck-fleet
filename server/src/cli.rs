@@ -1,6 +1,7 @@
-//! Command-line access to a DuckFleet warehouse, with no dbt involved — the
-//! `cli` role of the one binary. It covers what a warehouse needs from a shell:
-//! run statements, choose the compute they run on, and read back what ran and
+//! Command-line access to a DuckFleet warehouse, with no dbt involved. This
+//! implementation is shared by the server's `cli` role and native executable.
+//! It covers what a warehouse needs from a shell: run statements, choose the
+//! compute they run on, and read back what ran and
 //! what it cost. Statements given together share one session, because a DDL, a
 //! load and a query are usually one unit of work and a session is what pins them
 //! to a single worker.
@@ -12,9 +13,9 @@
 use serde_json::{Map, Value, json};
 use std::io::IsTerminal;
 
-use crate::client::{Client, QueryResult, RemoteError};
+use duckfleet::client::{Client, QueryResult, RemoteConnection, RemoteError};
 
-/// Entry point for the `cli` role. `args` is the argv after the binary name
+/// Entry point for either executable. `args` is the argv after the binary name
 /// (i.e. the subcommand and its flags). Returns a process exit code.
 pub async fn run(args: Vec<String>) -> i32 {
     let parsed = match Parsed::from_args(&args) {
@@ -367,6 +368,44 @@ pub(crate) fn print_remote_error(error: &RemoteError) {
     }
 }
 
+pub(crate) fn cli_client(endpoint: &str, token: &str) -> Result<Client, RemoteError> {
+    Client::with_user_agent(
+        endpoint,
+        token,
+        concat!("duckfleet/", env!("CARGO_PKG_VERSION")),
+    )
+}
+
+pub(crate) async fn open_cli(
+    endpoint: &str,
+    token: &str,
+    name: &str,
+    compute: Option<Value>,
+    context: Option<Value>,
+    retry_seconds: u64,
+) -> Result<RemoteConnection, RemoteError> {
+    RemoteConnection::open_with(
+        cli_client(endpoint, token)?,
+        name,
+        compute,
+        context,
+        retry_seconds,
+    )
+    .await
+}
+
+pub(crate) fn local_error(kind: &str, message: impl Into<String>) -> RemoteError {
+    RemoteError {
+        status: None,
+        failure_kind: Some(kind.into()),
+        retry_safe: true,
+        message: message.into(),
+        request_id: None,
+        acceptance: Some("not_accepted".into()),
+        status_url: None,
+    }
+}
+
 fn job_local_error(id: Option<uuid::Uuid>, message: impl Into<String>) -> RemoteError {
     RemoteError {
         status: None,
@@ -386,7 +425,7 @@ fn print_json(value: &Value) {
 }
 
 async fn run_job(url: &str, token: &str, parsed: &Parsed) -> Result<(), RemoteError> {
-    let client = crate::client::cli_client(url, token)?;
+    let client = cli_client(url, token)?;
     if parsed.is_job_submit() {
         let request = parsed
             .job_request(uuid::Uuid::new_v4())
@@ -452,7 +491,7 @@ async fn run_advise_dbt(parsed: &Parsed, url: Option<&str>, token: Option<&str>)
             );
             return 2;
         };
-        let history = match crate::client::cli_client(url, token) {
+        let history = match cli_client(url, token) {
             Ok(client) => client
                 .request(
                     reqwest::Method::GET,
@@ -545,7 +584,7 @@ async fn run_catalog(url: &str, token: &str, parsed: &Parsed) -> Result<(), Remo
         token,
         request,
         parsed.value("format").unwrap_or("table"),
-        crate::query::DEFAULT_QUEUE_TIMEOUT,
+        duckfleet::protocol::DEFAULT_QUEUE_TIMEOUT,
     )
     .await
 }
@@ -620,7 +659,7 @@ async fn print_system_query(
     sql: &str,
     parameters: &[Value],
 ) -> Result<(), RemoteError> {
-    let result = crate::client::cli_client(url, token)?
+    let result = cli_client(url, token)?
         .system_sql(sql, parameters, None)
         .await?;
     if parsed.value("format") == Some("json") {
@@ -685,7 +724,7 @@ async fn run_policy(url: &str, token: &str, parsed: &Parsed) -> Result<(), Remot
             if !policy.is_object() {
                 return Err(invalid("policy file must contain a JSON object".into()));
             }
-            let client = crate::client::cli_client(url, token)?;
+            let client = cli_client(url, token)?;
             let bytes = client
                 .request(
                     reqwest::Method::PUT,
@@ -746,7 +785,7 @@ async fn run_sql(url: &str, token: &str, parsed: &Parsed) -> Result<(), RemoteEr
     if statements.is_empty() {
         return Ok(());
     }
-    let mut connection = crate::client::open_cli(url, token, "cli", compute, None, 90).await?;
+    let mut connection = open_cli(url, token, "cli", compute, None, 90).await?;
     if parsed.flags.contains(&"placement".to_owned()) {
         eprintln!("{}", connection.placement);
     }
@@ -815,7 +854,7 @@ async fn request(
     method: reqwest::Method,
     path: &str,
 ) -> Result<(), RemoteError> {
-    let client = crate::client::cli_client(url, token)?;
+    let client = cli_client(url, token)?;
     let bytes = client
         .request(method, path, None, std::time::Duration::from_secs(75))
         .await?;
@@ -1731,7 +1770,7 @@ impl Parsed {
 
     fn queue_timeout(&self) -> Result<u64, String> {
         self.value("queue-timeout")
-            .map_or(Ok(crate::query::DEFAULT_QUEUE_TIMEOUT), |text| {
+            .map_or(Ok(duckfleet::protocol::DEFAULT_QUEUE_TIMEOUT), |text| {
                 text.parse::<u64>()
                     .ok()
                     .filter(|n| (1..=120).contains(n))

@@ -1,7 +1,7 @@
 //! Real HTTP/pgwire platform permissions; no policy or database mocks.
 use super::{Ctx, expect_status, request_json, require, rows_eq, sql};
-use crate::client::{Client, RemoteConnection};
 use anyhow::{Context, Result};
+use duckfleet::client::{Client, RemoteConnection};
 use reqwest::Method;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};

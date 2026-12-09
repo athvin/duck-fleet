@@ -3,7 +3,7 @@
 //! interleaving requests across two sessions rather than racing threads.
 
 use super::{Ctx, require, rows_eq, sql};
-use crate::client::{RemoteConnection, RemoteError};
+use duckfleet::client::{RemoteConnection, RemoteError};
 
 /// Asserts a statement lost a commit race and said so usefully.
 async fn expect_conflict(

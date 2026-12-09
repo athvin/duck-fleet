@@ -2,7 +2,6 @@
 mod advise_cli;
 mod advise_dbt;
 mod artifacts;
-#[allow(dead_code)]
 mod audit;
 mod auth_failures;
 mod authz;
@@ -11,8 +10,6 @@ mod bootstrap_token;
 mod catalog;
 mod cli;
 mod cli_config;
-#[allow(dead_code)]
-mod client;
 mod compute;
 mod compute_groups;
 mod compute_history;

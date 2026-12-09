@@ -436,7 +436,7 @@ duckfleet profile <query-id> --metrics
 duckfleet profile <query-id> --raw
 ```
 
-The CLI uses the HTTP/Arrow client in `server/src/client.rs`. The external dbt
+The CLI uses the HTTP/Arrow client in `server/sdk/src/client.rs`. The external dbt
 adapter speaks the same API; its supported selection fields depend on the pinned
 adapter release described above.
 

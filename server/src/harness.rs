@@ -1,7 +1,7 @@
 //! The `harness` role: the real dbt + HTTP + Postgres + S3 integration gate,
 //! ported from the former Python `tests/` harness. No mocks.
 //!
-//! It reuses [`crate::client`] to speak to the gateway and shells out to the
+//! It reuses [`duckfleet::client`] to speak to the gateway and shells out to the
 //! prebuilt `dbt` binary for the dbt lifecycle. Invoked as
 //! `DUCKFLEET_ROLE=harness duckfleet-server [--stage ...]`; with no stage flag it
 //! runs the full protocol + dbt lifecycle.
@@ -17,7 +17,7 @@ use anyhow::Context as _;
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::client::{self, Client, RemoteConnection, RemoteError};
+use duckfleet::client::{self, Client, RemoteConnection, RemoteError};
 
 mod accounting_trial;
 mod api_workflow;

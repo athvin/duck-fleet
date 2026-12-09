@@ -4,7 +4,8 @@
 //! and storage credentials allow. Nothing here expires snapshots, deletes
 //! files, or changes current data.
 
-use crate::client::{QueryResult, RemoteConnection, RemoteError};
+use crate::cli::local_error;
+use duckfleet::client::{QueryResult, RemoteConnection, RemoteError};
 use serde_json::{Value, json};
 
 pub const DEFAULT_PAGE: u32 = 50;
@@ -69,7 +70,7 @@ pub async fn run(
             ),
         ));
     }
-    let mut connection = crate::client::open_cli(url, token, "snapshots", None, None, 90).await?;
+    let mut connection = crate::cli::open_cli(url, token, "snapshots", None, None, 90).await?;
     let result = tokio::select! {
         result = execute(&connection, command, format) => result,
         _ = tokio::signal::ctrl_c() => {
@@ -356,18 +357,6 @@ fn missing(id: u64) -> RemoteError {
 
 fn literal(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
-}
-
-fn local_error(kind: &str, message: impl Into<String>) -> RemoteError {
-    RemoteError {
-        status: None,
-        failure_kind: Some(kind.into()),
-        retry_safe: true,
-        message: message.into(),
-        request_id: None,
-        acceptance: Some("not_accepted".into()),
-        status_url: None,
-    }
 }
 
 #[cfg(test)]

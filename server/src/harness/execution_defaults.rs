@@ -7,8 +7,8 @@
 //! statements here are sized by measuring the pod first: a fixed row count is too
 //! quick on a fast runner to prove anything, and too slow on a slow one to finish.
 use super::{Ctx, expect_status, require};
-use crate::client::{RemoteConnection, RemoteError};
 use anyhow::{Context, Result};
+use duckfleet::client::{RemoteConnection, RemoteError};
 use reqwest::Method;
 use serde_json::json;
 use std::time::{Duration, Instant};

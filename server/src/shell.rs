@@ -1,4 +1,4 @@
-use crate::client::{QueryResult, RemoteConnection};
+use duckfleet::client::{QueryResult, RemoteConnection};
 use rustyline::completion::{Completer, Pair};
 use rustyline::error::ReadlineError;
 use rustyline::highlight::Highlighter;
@@ -63,7 +63,7 @@ const KEYWORDS: &[&str] = &[
 ];
 
 pub async fn run(options: ShellOptions) -> i32 {
-    let mut connection = match crate::client::open_cli(
+    let mut connection = match crate::cli::open_cli(
         &options.url,
         &options.token,
         "shell",
@@ -235,7 +235,7 @@ enum Outcome {
 }
 
 fn finish_catalog(
-    result: Result<QueryResult, crate::client::RemoteError>,
+    result: Result<QueryResult, duckfleet::client::RemoteError>,
     format: &str,
 ) -> Outcome {
     match result {
@@ -330,7 +330,7 @@ async fn execute(
 pub(crate) async fn wait_for_terminal(
     connection: &RemoteConnection,
     request_id: &str,
-) -> Result<Value, crate::client::RemoteError> {
+) -> Result<Value, duckfleet::client::RemoteError> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         let bytes = connection
@@ -343,7 +343,7 @@ pub(crate) async fn wait_for_terminal(
             )
             .await?;
         let value: Value =
-            serde_json::from_slice(&bytes).map_err(|_| crate::client::RemoteError {
+            serde_json::from_slice(&bytes).map_err(|_| duckfleet::client::RemoteError {
                 status: None,
                 failure_kind: Some("invalid_response".into()),
                 retry_safe: false,
@@ -356,7 +356,7 @@ pub(crate) async fn wait_for_terminal(
             return Ok(value);
         }
         if std::time::Instant::now() >= deadline {
-            return Err(crate::client::RemoteError {
+            return Err(duckfleet::client::RemoteError {
                 status: None,
                 failure_kind: Some("cancellation_timeout".into()),
                 retry_safe: false,

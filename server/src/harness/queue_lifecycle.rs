@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{Ctx, expect_status, request_json, require, rows_eq, sql};
-use crate::client::{Client, RemoteConnection};
+use duckfleet::client::{Client, RemoteConnection};
 
 const BUSY_SQL: &str = "SELECT sum(range % 7) FROM range(500000000000)";
 
@@ -46,7 +46,7 @@ async fn cancel(client: &Client, id: Uuid) -> Result<Value> {
 fn submit(
     connection: &RemoteConnection,
     body: Value,
-) -> tokio::task::JoinHandle<Result<Vec<u8>, crate::client::RemoteError>> {
+) -> tokio::task::JoinHandle<Result<Vec<u8>, duckfleet::client::RemoteError>> {
     let client = connection.client().clone();
     let path = format!("{}/queries", connection.path());
     tokio::spawn(async move {

@@ -7,7 +7,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use super::{Ctx, request_json, require, write_artifact};
-use crate::client::{Client, RemoteConnection};
+use duckfleet::client::{Client, RemoteConnection};
 
 pub(super) async fn checks(ctx: &Ctx) -> anyhow::Result<()> {
     let client = ctx.client()?;
@@ -55,7 +55,7 @@ pub(super) async fn checks(ctx: &Ctx) -> anyhow::Result<()> {
             Some(
                 &json!({"request_id": failed_id, "sql": "select * from table_that_does_not_exist"}),
             ),
-            crate::client::STATEMENT_TIMEOUT,
+            duckfleet::client::STATEMENT_TIMEOUT,
         )
         .await;
     let failed = request_json(
@@ -279,7 +279,7 @@ pub(super) async fn worker_status(ctx: &Ctx) -> anyhow::Result<()> {
                     "sql": BUSY_SQL,
                     "timeout_seconds": 30,
                 })),
-                crate::client::STATEMENT_TIMEOUT,
+                duckfleet::client::STATEMENT_TIMEOUT,
             )
             .await
     });
@@ -305,7 +305,7 @@ pub(super) async fn worker_status(ctx: &Ctx) -> anyhow::Result<()> {
                         "sql": "select 1",
                         "queue_timeout_seconds": 30,
                     })),
-                    crate::client::STATEMENT_TIMEOUT,
+                    duckfleet::client::STATEMENT_TIMEOUT,
                 )
                 .await
         }));

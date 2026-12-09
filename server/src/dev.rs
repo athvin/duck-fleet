@@ -113,7 +113,7 @@ fn checked(
 }
 
 async fn ready_workers(settings: &DevelopmentSettings) -> Result<usize, String> {
-    let client = crate::client::cli_client(&settings.url, &settings.token)
+    let client = crate::cli::cli_client(&settings.url, &settings.token)
         .map_err(|error| error.to_string())?;
     let bytes = client
         .request(

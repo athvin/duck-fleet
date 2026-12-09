@@ -4,9 +4,9 @@
 //! sibling `<output>.duckfleet-partial` directory, are converted one chunk at a
 //! time, and the final file is published only after every chunk verified.
 
-use crate::client::{Client, RemoteError};
 use arrow_array::RecordBatch;
 use arrow_schema::{DataType, Schema, SchemaRef};
+use duckfleet::client::{Client, RemoteError};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -118,7 +118,7 @@ pub async fn run(url: &str, token: &str, options: Options) -> Result<(), RemoteE
             output.display()
         )));
     }
-    let client = crate::client::cli_client(url, token)?;
+    let client = crate::cli::cli_client(url, token)?;
     let id = match &options.source {
         Source::Sql(request) => {
             let id = request.request_id;

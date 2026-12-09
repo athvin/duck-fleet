@@ -4,7 +4,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use super::{Ctx, request_json};
-use crate::client::{QueryResult, RemoteError};
+use duckfleet::client::{QueryResult, RemoteError};
 
 struct Case {
     id: &'static str,
