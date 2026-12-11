@@ -1286,7 +1286,7 @@ mod tests {
                     "duckfleet-session-held-gone".into(),
                     "duckfleet-session-held-gone".into(),
                 ],
-                Duration::from_millis(100),
+                Duration::from_secs(1),
                 Duration::from_secs(2),
                 &BTreeSet::new(),
                 &BTreeSet::from(["duckfleet-session-sibling-live".into()]),
